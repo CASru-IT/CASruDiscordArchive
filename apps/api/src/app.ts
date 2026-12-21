@@ -9,7 +9,15 @@ import { eq, lte, sql } from "drizzle-orm";
 import Fastify from "fastify";
 import { Type as t } from "typebox";
 import { sessions } from "./auth/schema.js";
-import { active, digest, lifetime, localHost, newToken, trustedRequest } from "./auth/session.js";
+import {
+  active,
+  cookieName,
+  digest,
+  lifetime,
+  localHost,
+  newToken,
+  trustedRequest,
+} from "./auth/session.js";
 import { guildPath, guilds, messages, nodePath, ok, rule } from "./schemas.js";
 
 type Runtime = {
@@ -32,7 +40,8 @@ type Runtime = {
     }[]
   >;
 };
-const cookieName = "casru_session";
+const writeHeaders = t.Object({ "x-casru": t.Literal("1") });
+const authErrors = { 401: ok, 403: ok };
 const cookieOptions = { httpOnly: true, sameSite: "strict", path: "/api" } as const;
 const nodeRoute = "/api/guilds/:guildId/channels/:channelId";
 const loginRoute = "/api/session";
@@ -68,7 +77,7 @@ export async function buildApp(runtime?: Runtime) {
     }
     const route = req.routeOptions.url;
     if (route === healthRoute || (route === loginRoute && req.method === "POST")) return;
-    const token = req.cookies[cookieName];
+    const token = req.cookies[cookieName(host)];
     if (token) {
       const [session] = await getRuntime()
         .db.select()
@@ -87,8 +96,9 @@ export async function buildApp(runtime?: Runtime) {
     {
       config: { rateLimit: { max: 8, timeWindow: "1 minute" } },
       schema: {
+        headers: writeHeaders,
         body: t.Object({ password: t.String({ minLength: 1, maxLength: 256 }) }),
-        response: { 200: ok, 401: ok },
+        response: { 200: ok, ...authErrors, 429: ok },
       },
     },
     async (req, reply) => {
@@ -100,18 +110,22 @@ export async function buildApp(runtime?: Runtime) {
       await db
         .insert(sessions)
         .values({ digest: digest(token), expires: new Date(Date.now() + lifetime * 1000) });
-      reply.setCookie(cookieName, token, { ...cookieOptions, maxAge: lifetime });
+      reply.setCookie(cookieName(req.host), token, { ...cookieOptions, maxAge: lifetime });
       return { ok: true };
     },
   );
-  app.delete(loginRoute, { schema: { response: { 200: ok } } }, async (req, reply) => {
-    await getRuntime()
-      .db.delete(sessions)
-      .where(eq(sessions.digest, digest(req.cookies[cookieName] ?? "")));
-    reply.clearCookie(cookieName, cookieOptions);
-    return { ok: true };
-  });
-  app.get("/api/guilds", { schema: { response: { 200: guilds } } }, async () => {
+  app.delete(
+    loginRoute,
+    { schema: { headers: writeHeaders, response: { 200: ok, ...authErrors } } },
+    async (req, reply) => {
+      await getRuntime()
+        .db.delete(sessions)
+        .where(eq(sessions.digest, digest(req.cookies[cookieName(req.host)] ?? "")));
+      reply.clearCookie(cookieName(req.host), cookieOptions);
+      return { ok: true };
+    },
+  );
+  app.get("/api/guilds", { schema: { response: { 200: guilds, ...authErrors } } }, async () => {
     const all = await getRuntime().listGuilds();
     return all.map((guild) => ({
       ...guild,
@@ -123,8 +137,9 @@ export async function buildApp(runtime?: Runtime) {
     {
       schema: {
         params: guildPath,
+        headers: writeHeaders,
         body: t.Object({ enabled: t.Boolean() }),
-        response: { 200: ok, 404: ok },
+        response: { 200: ok, 404: ok, ...authErrors },
       },
     },
     async (req, reply) => {
@@ -135,7 +150,14 @@ export async function buildApp(runtime?: Runtime) {
   );
   app.put(
     `${nodeRoute}/rule`,
-    { schema: { params: nodePath, body: t.Object({ rule }), response: { 200: ok, 404: ok } } },
+    {
+      schema: {
+        params: nodePath,
+        headers: writeHeaders,
+        body: t.Object({ rule }),
+        response: { 200: ok, 404: ok, ...authErrors },
+      },
+    },
     async (req, reply) => {
       const { guildId, channelId } = req.params;
       if (!(await getRuntime().setRule(guildId, channelId, req.body.rule)))
@@ -145,7 +167,7 @@ export async function buildApp(runtime?: Runtime) {
   );
   app.get(
     `${nodeRoute}/messages`,
-    { schema: { params: nodePath, response: { 200: messages } } },
+    { schema: { params: nodePath, response: { 200: messages, ...authErrors } } },
     async (req) => {
       const { guildId, channelId } = req.params;
       const rows = await getRuntime().timeline(guildId, channelId);

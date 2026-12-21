@@ -21,3 +21,22 @@ it("未ログインならサーバーを列挙できない", async () => {
     await app.close();
   }
 });
+it("変更に必要なヘッダーと認証エラーを契約に含める", async () => {
+  const app = await buildApp();
+  try {
+    await app.ready();
+    const spec = app.swagger();
+    const post = spec.paths?.["/api/session"]?.post;
+    expect(post?.parameters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ in: "header", name: "x-casru", required: true }),
+      ]),
+    );
+    expect(spec.paths?.["/api/guilds"]?.get?.responses).toMatchObject({
+      401: expect.anything(),
+      403: expect.anything(),
+    });
+  } finally {
+    await app.close();
+  }
+});

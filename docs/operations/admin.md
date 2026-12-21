@@ -12,7 +12,7 @@ ssh -N -L 127.0.0.1:4100:127.0.0.1:49152 username@server
 
 - 開発環境の共通パスワードは初回起動時に生成する。保存先は `.local/sessions/dev/admin_password`。PR確認用環境では起動時に表示された専用ファイルを使う。パスワードもCookieもGitやログに残さない。
 - `POST /api/session` にJSONの `password` を渡す。変更要求には `X-Casru: 1` が必要で、ブラウザーのOriginがある場合は同一のホストとポートに限定する。ログインは1分につき8回まで。認証後の操作権限は全員共通。
-- セッションCookieはHTTPから利用するローカル専用。HttpOnly、SameSite=Strict、パスは `/api`、期限は8時間。DBにはトークンのダイジェストと期限を保存する。`DELETE /api/session` で当該セッションを破棄する。未ログイン、期限切れ、失効後の管理APIは401を返す。
+- セッションCookieはHTTPから利用するローカル専用。異なる転送ポートでは別名を使って開発環境同士の上書きを避ける。同一ホストのCookieは別ポートにも送られるため、本番を確認するときは開発やPR確認とブラウザープロファイルを分ける。HttpOnly、SameSite=Strict、パスは `/api`、期限は8時間。DBにはトークンのダイジェストと期限を保存する。`DELETE /api/session` で当該セッションを破棄する。未ログイン、期限切れ、失効後の管理APIは401を返す。
 
 ## WebとAPIの変更手順
 

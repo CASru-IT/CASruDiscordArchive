@@ -1,6 +1,9 @@
 import { expect, it } from "vitest";
-import { active, trustedRequest } from "./session.js";
+import { active, cookieName, trustedRequest } from "./session.js";
 
+it("同じブラウザーで2つの開発環境にログインできる", () => {
+  expect(cookieName("127.0.0.1:4100")).not.toBe(cookieName("127.0.0.1:4101"));
+});
 it("ループバックかつ同一オリジンの変更要求に限定する", () => {
   expect(trustedRequest("127.0.0.1:4100", "http://127.0.0.1:4100", "1")).toBe(true);
   expect(trustedRequest("localhost:4100", "http://localhost:9000", "1")).toBe(false);

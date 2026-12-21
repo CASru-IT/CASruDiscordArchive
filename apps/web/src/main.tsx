@@ -48,36 +48,47 @@ function App() {
     );
   if (guilds === null) return <Login refresh={refresh} />;
   const { guild, node } = selectLocation(guilds ?? [], selected);
+  const logout = () =>
+    api
+      .logout()
+      .then(() => setGuilds(null))
+      .catch(fail);
+  const servers = guild && (
+    <Servers guilds={guilds ?? []} active={guild} select={(g) => select(g, firstChannel(g))} />
+  );
   if (!guild || !node)
     return (
-      <main className="loading">
-        {error || "検出済みのサーバーがありません"}
-        <button type="button" onClick={() => refresh().catch(fail)}>
-          再読み込み
-        </button>
-      </main>
+      <div className="empty-workspace">
+        {servers}
+        <main className="loading">
+          {error ||
+            (guild ? `${guild.name} にはチャンネルがありません` : "検出済みのサーバーがありません")}
+          <button type="button" onClick={() => refresh().catch(fail)}>
+            再読み込み
+          </button>
+          {guilds && (
+            <button type="button" onClick={logout}>
+              ログアウト
+            </button>
+          )}
+        </main>
+      </div>
     );
   function select(g: Guild, n: Channel | undefined) {
-    if (!n) return;
-    const path = `${g.id}/${n.id}`;
+    const path = `${g.id}/${n?.id ?? ""}`;
     history.replaceState(null, "", `#${path}`);
     setSelected(path);
-    if (n.kind === "category") setOpen(true);
+    if (n?.kind === "category") setOpen(true);
   }
   return (
     <div className="workspace enter" data-panel={open}>
-      <Servers guilds={guilds ?? []} active={guild} select={(g) => select(g, firstChannel(g))} />
+      {servers}
       <Channels
         key={guild.id}
         guild={guild}
         selected={node}
         select={(n) => select(guild, n)}
-        logout={() =>
-          api
-            .logout()
-            .then(() => setGuilds(null))
-            .catch(fail)
-        }
+        logout={logout}
       />
       <Timeline
         key={`${guild.id}/${node.id}`}

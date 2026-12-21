@@ -103,6 +103,16 @@ b {
   background: linear-gradient(145deg, #1b1b1d, #080808);
   color: #eee;
 }
+.empty-workspace {
+  display: flex;
+}
+.empty-workspace .servers {
+  width: 64px;
+}
+.empty-workspace main {
+  flex: 1;
+  gap: 12px;
+}
 .workspace {
   display: grid;
   grid-template-columns: 64px clamp(218px, 19vw, 250px) minmax(0, 1fr) var(--width);

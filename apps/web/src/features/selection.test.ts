@@ -15,6 +15,11 @@ const second = {
     { id: "22", kind: "thread" },
   ],
 };
+it("先頭が空でもチャンネルのあるサーバーへ移動できる", () => {
+  const empty = { id: "3", nodes: [] };
+  expect(selectLocation([empty, second], "").guild).toEqual(second);
+  expect(selectLocation([empty, second], "3/").guild).toEqual(empty);
+});
 it("再読込後はURLのサーバーとチャンネルへ戻る", () => {
   expect(selectLocation([first, second], "2/22")).toEqual({ guild: second, node: second.nodes[1] });
 });

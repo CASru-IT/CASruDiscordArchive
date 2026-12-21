@@ -1,8 +1,11 @@
 **
 !.gitignore
 !.dependency-cruiser.cjs
-!*.json
-!*.yaml
+!package.json
+!biome.json
+!turbo.json
+!pnpm-workspace.yaml
+!pnpm-lock.yaml
 !README.md
 !docs/**/*.md
 !AGENTS.md

@@ -14,7 +14,7 @@ services:
     networks: [private]
     volumes: [pg-data:/var/lib/postgresql/data]
     healthcheck:
-      test: [CMD, pg_isready, -U, archive, -d, archive]
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, archive, -d, archive]
       interval: 2s
       timeout: 3s
       retries: 40

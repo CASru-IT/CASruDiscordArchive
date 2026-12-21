@@ -28,3 +28,13 @@ When("委任先が一時障害も記録したが認証失敗で終了する", as
 Then("次の候補に渡さず認証の確認を求める", async ({ delegation }) => {
   expect(delegation.at(-1)).toEqual({ action: "stop", reason: "auth" });
 });
+
+When("委任先が別の担当を呼び出して承認を返す", async ({ delegation }) => {
+  const run = trial(["antigravity/nested-success", "codex/other"]);
+  expect(run.calls.map((c) => c.name)).toEqual(["agy"]);
+  delegation.push(...run.messages);
+});
+Then("未承認のまま終了し次の候補を呼び出さない", async ({ delegation }) => {
+  expect(delegation.at(-1)?.action).toBe("stop");
+  expect(delegation.at(-1)).not.toHaveProperty("result");
+});

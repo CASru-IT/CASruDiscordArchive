@@ -17,6 +17,23 @@ appendFileSync(
     secret: Object.values(process.env).includes("private-probe"),
   })}\n`,
 );
+const log = (row: unknown) => console.log(JSON.stringify(row));
+if (model.startsWith("nested-")) {
+  if (name === "agy") {
+    log({
+      event: "step_update",
+      step_update: {
+        step_type: "tool",
+        tool_name: "invoke_subagent",
+        subagent_info: { subagents: [{ type_name: "self" }] },
+      },
+    });
+  } else if (name === "codex") {
+    log({ type: "item.started", item: { type: "command_execution", command: "echo test" } });
+  } else if (args.includes("stream-json")) {
+    log({ type: "assistant", message: { content: [{ type: "tool_use", name: "Agent" }] } });
+  }
+}
 const failures = new Map([
   ["transient", "HTTP 503 Service Unavailable"],
   ["auth", "HTTP 401 Unauthorized"],
@@ -33,8 +50,12 @@ if (failures.has(model)) {
   console.error(failures.get(model));
   process.exit(1);
 }
-if (model.startsWith("diagnostic-")) {
+if (model.startsWith("diagnostic-") || model === "nested-error") {
   const diagnostic = {
+    "diagnostic-ambiguous": "HTTP 429 Too Many Requests",
+    "diagnostic-spending": "HTTP 429: Your monthly spending limit has been exceeded",
+    "diagnostic-rate": "HTTP 429 rate_limit_exceeded. Retry after 30 seconds.",
+    "nested-error": "HTTP 503 Service Unavailable",
     "diagnostic-temporary": "HTTP 503 Service Unavailable",
     "diagnostic-unknown": "The request was rejected",
     "diagnostic-auth": "HTTP 401 Unauthorized",
@@ -69,7 +90,6 @@ if (model === "review-text") {
 }
 if (model === "report") result.decision = "report";
 const text = model === "invalid" ? "approved" : JSON.stringify(result);
-const log = (row: unknown) => console.log(JSON.stringify(row));
 if (name === "codex") {
   log({ type: "item.completed", item: { type: "agent_message", text } });
   if (model !== "incomplete") log({ type: "turn.completed" });

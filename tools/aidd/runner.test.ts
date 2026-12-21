@@ -29,6 +29,15 @@ for (const [harness, program] of [
     expect(prompt).toContain(exampleRequest.target);
     expect(prompt).not.toContain("private-probe");
   });
+  it.each(["nested-success", "nested-error"])(
+    `${harness}はツール利用や再委任を検知したら停止する %s`,
+    (model) => {
+      const t = trial([`${harness}/${model}`, "codex/other"]);
+      expect(t.calls).toHaveLength(1);
+      expect(t.last).toMatchObject({ action: "stop" });
+      expect(t.status).not.toBe(0);
+    },
+  );
   it(`${harness}は失敗欄で一時障害を確認できれば次の候補に渡す`, () => {
     const t = trial([`${harness}/diagnostic-temporary`, "codex/other"]);
     expect(t.calls).toHaveLength(2);
@@ -63,6 +72,19 @@ it.each(["wrong", "stale", "empty", "invalid", "auth", "unknown", "quota", "mixe
     expect(t.status).not.toBe(0);
   },
 );
+it.each([
+  ["ambiguous", "unknown"],
+  ["spending", "billing"],
+])("429を安易に再試行しない %s", (kind, reason) => {
+  const t = trial([`codex/diagnostic-${kind}`, "claude/other"]);
+  expect(t.calls).toHaveLength(1);
+  expect(t.last).toEqual({ action: "stop", reason });
+});
+it("短期レート制限が明示された429なら次の候補に依頼する", () => {
+  const t = trial(["codex/diagnostic-rate", "claude/other"]);
+  expect(t.calls.map((c) => c.name)).toEqual(["codex", "claude"]);
+  expect(t.last?.action).toBe("finish");
+});
 it("課金条件未確認、再委任、機密を含む依頼では起動しない", () => {
   for (const opts of [
     { verified: [] },

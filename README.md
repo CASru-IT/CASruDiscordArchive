@@ -43,7 +43,7 @@ Discord入力の検証には合成データを使います。実際の接続、�
 
 ## 継続的インテグレーション
 
-[Workspace](.github/workflows/workspace.yml) で、main向けのPRとmainへの反映時にDockerを使った検査を実行します。実行権限はリポジトリの読み取りに限定します。
+[Validation](.github/workflows/pr.yml) で、main向けのPRとmainへの反映時に[書式・依存境界・影響範囲の検査](docs/operations/ci.md)を実行します。実行権限はリポジトリの読み取りに限定します。
 
 ## ローカル環境
 

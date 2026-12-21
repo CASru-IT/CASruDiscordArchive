@@ -18,3 +18,5 @@
 2. [仕様のルール](../features/AGENTS.md) に沿って例を追加する。`pnpm bdd:gen` は未定義のステップを行番号付きで報告する。生成先の `.features-gen/` は直接編集しない。
 3. ステップを用意して `pnpm test:bdd` でドメインとAPIを検証する。画面を含むときは `pnpm test:acceptance` を使う。実装前に期待値の不一致を確認する。設定ミスや未定義ステップだけでは振る舞いのテストにならない。
 4. `pnpm test` で各パッケージ、`pnpm test:tools` で開発ツールの単体テストを実行する。失敗を確認したテストを通し、整理後に同じ条件で再検査する。確認した内容をPRに残す。
+
+[PRの検査とローカルでの再現方法](operations/ci.md) には、[書式確認のGherkin](../features/workflow/policy.feature) と依存境界テストの使い分けを記載しています。

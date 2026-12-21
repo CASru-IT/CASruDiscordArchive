@@ -1,0 +1,44 @@
+name: Validation
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  issues: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: 固定したpnpmと依存パッケージをインストール
+        run: |
+          npm install -g pnpm@11.25.0
+          pnpm install --frozen-lockfile
+      - name: 書式と変更の影響範囲を検証
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TURBO_TELEMETRY_DISABLED: 1
+        run: node tools/ci.ts
+  pr-ci:
+    if: always()
+    needs: [validate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: 検証の失敗・中断・スキップを拒否
+        env:
+          RESULT: ${{ needs.validate.result }}
+        run: test "$RESULT" = success

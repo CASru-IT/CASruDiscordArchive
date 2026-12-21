@@ -36,6 +36,16 @@
           }
         }
       }
+    },
+    {
+      "includes": ["tools/ci.ts"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noUndeclaredEnvVars": "off"
+          }
+        }
+      }
     }
   ]
 }

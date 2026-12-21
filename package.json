@@ -25,7 +25,8 @@
     "bdd:gen": "bddgen",
     "test:bdd": "pnpm bdd:gen && playwright test --project=domain --project=api",
     "test:acceptance": "pnpm bdd:gen && playwright test",
-    "context": "node tools/context.ts"
+    "context": "node tools/context.ts",
+    "ci:verify": "node tools/ci.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",

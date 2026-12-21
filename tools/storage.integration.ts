@@ -1,9 +1,9 @@
 import { strict as assert } from "node:assert";
 import { setTimeout as wait } from "node:timers/promises";
 import type { Observation } from "@casru/archive";
-import { persist, timeline } from "@casru/archive/postgres";
+import { history, persist, timeline } from "@casru/archive/postgres";
 import { connect } from "@casru/db";
-import { discover, enable, readGuild, setRule } from "@casru/scope/postgres";
+import { discover, enable, markSource, readGuild, setRule } from "@casru/scope/postgres";
 
 if (process.env.APP_ENV !== "verify") throw Error("検証用の隔離環境でのみ実行できます");
 const { db, sql } = connect();
@@ -57,6 +57,47 @@ try {
   assert.equal(await save({ ...edit, id: "9103" }), "skipped");
   assert.equal(await save({ ...event, kind: "delete" }), "deleted");
   assert.ok((await timeline(db, guildId, channelId))[0]?.deletedAt);
+  assert.equal(await save({ ...event, kind: "delete" }), "existing");
+  assert.deepEqual(
+    (await history(db, guildId, channelId, event.id)).map((r) => [r.current, r.content]),
+    [
+      [true, "新版"],
+      [false, "中間"],
+      [false, "本文"],
+    ],
+  );
+  assert.deepEqual(await history(db, guildId, "9123", event.id), []);
+  assert.deepEqual(await history(db, "9123", channelId, event.id), []);
+  // First observed as edited: this is the earliest known version, not an invented original.
+  const already = { ...event, id: "9119", editedAt: edit.editedAt };
+  assert.equal(await save(already, "manual"), "new");
+  assert.equal(
+    (await timeline(db, guildId, channelId)).find((m) => m.id === already.id)?.edited,
+    true,
+  );
+  assert.equal(
+    await save(
+      { ...already, content: "", editedAt: new Date(Date.now() + 10000).toISOString() },
+      "manual",
+    ),
+    "revision",
+  );
+  assert.equal(await save(already, "manual"), "existing");
+  assert.deepEqual(
+    (await history(db, guildId, channelId, already.id)).map((r) => r.content),
+    ["", "本文"],
+  );
+  assert.equal(await save({ ...event, id: already.id, content: "遅れた初版" }), "revision");
+  assert.deepEqual(
+    (await history(db, guildId, channelId, already.id)).map((r) => [r.content, r.current]),
+    [
+      ["", true],
+      ["本文", false],
+      ["遅れた初版", false],
+    ],
+  );
+  await sql`INSERT INTO blocked_messages(guild_id,message_id) VALUES(${guildId}, ${already.id})`;
+  assert.deepEqual(await history(db, guildId, channelId, already.id), []);
   await sql`INSERT INTO blocked_messages(guild_id,message_id) VALUES(${guildId}, '9104')`;
   for (const source of ["live", "manual"] as const)
     assert.equal(await save({ ...event, id: "9104" }, source), "blocked");
@@ -91,11 +132,41 @@ try {
   });
   assert.equal(await save(firstPost), "new");
   await setRule(db, guildId, channelId, "exclude");
+  const deletion = {
+    kind: "delete" as const,
+    id: firstPost.id,
+    guildId,
+    channelId: firstPost.channelId,
+  };
+  assert.equal(await save({ ...deletion, id: "9876" }), "skipped");
+  assert.equal(await save({ ...deletion, channelId }), "skipped");
+  assert.equal(await save({ ...deletion, id: already.id, channelId }), "blocked");
+  assert.equal(await save(deletion), "deleted");
+  assert.ok((await timeline(db, guildId, firstPost.channelId))[0]?.deletedAt);
+  assert.equal(
+    (await history(db, guildId, firstPost.channelId, firstPost.id))[0]?.content,
+    firstPost.content,
+  );
   await wait(5);
   await setRule(db, guildId, channelId, "inherit");
   assert.equal(await save({ ...firstPost, id: "9108" }), "skipped");
   assert.equal(await save({ ...event, id: "9106" }), "skipped");
   assert.equal(await save({ ...event, id: "9106" }, "manual"), "new");
+  for (const state of ["unavailable", "left", "removed"] as const) {
+    await markSource(db, { guildId, channelId, state });
+    const guild = await db.transaction((tx) => readGuild(tx, guildId));
+    assert.ok(guild);
+    if (state === "removed")
+      assert.equal(guild.nodes.find((n) => n.id === channelId)?.removed, true);
+    else assert.equal(guild.source, state);
+    assert.equal(guild.nodes.find((n) => n.id === channelId)?.name, "試験");
+    assert.equal(
+      (await timeline(db, guildId, channelId)).find((row) => row.id === "9106")?.deletedAt,
+      null,
+    );
+    assert.equal((await history(db, guildId, channelId, event.id)).length, 3);
+    assert.equal(await save({ ...event, id: "9120" }, "manual"), "skipped");
+  }
 } finally {
   await sql.end();
 }

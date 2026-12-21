@@ -73,3 +73,10 @@ it("権限のない入力と本文のない部分編集を保存先に渡さな�
   expect(await receive(save, "create", message, flags.ViewChannel, true)).toBe(true);
   expect(saved).toBe(1);
 });
+
+it("初めて取得した投稿でも編集済みなら版の日時を記録する", () => {
+  expect(normalize("create", { ...message, editedTimestamp: 2345 })).toMatchObject({
+    createdAt: new Date(1234).toISOString(),
+    editedAt: new Date(2345).toISOString(),
+  });
+});

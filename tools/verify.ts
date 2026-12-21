@@ -30,9 +30,6 @@ export async function verify() {
   try {
     first.build();
     const firstUrl = await first.up();
-    await verifyAuth(firstUrl, first.adminSecret, () =>
-      query(first, "UPDATE admin_sessions SET expires_at = now() - interval '1 minute'"),
-    );
     const migrations = query(first, "SELECT count(*) FROM drizzle.__drizzle_migrations");
     assert.ok(Number(migrations) > 0);
     first.compose(
@@ -43,6 +40,9 @@ export async function verify() {
       "api",
       "node",
       "tools/storage.integration.ts",
+    );
+    await verifyAuth(firstUrl, first.adminSecret, () =>
+      query(first, "UPDATE admin_sessions SET expires_at = now() - interval '1 minute'"),
     );
     query(first, "CREATE TABLE test_probe(id int); INSERT INTO test_probe VALUES(1)");
     attachment(first, "require('node:fs').writeFileSync('/attachments/probe','synthetic')");

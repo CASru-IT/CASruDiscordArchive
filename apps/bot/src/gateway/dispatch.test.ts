@@ -18,7 +18,7 @@ it("キャッシュ済みの本文を含む編集済み投稿も、通知が本�
     channels: { cache: new Map([["2", channel]]) },
   });
   const save = vi.fn(async () => true);
-  bindGateway(client as unknown as Client, save);
+  bindGateway(client as unknown as Client, save, async () => {});
   const cached = {
     guild,
     channel,
@@ -43,4 +43,64 @@ it("キャッシュ済みの本文を含む編集済み投稿も、通知が本�
     content: "",
     editedAt: edited_timestamp,
   });
+});
+
+it("チャンネルとスレッドの消失・一時障害・離脱を投稿の削除と区別する", () => {
+  const ws = new EventEmitter();
+  const client = Object.assign(new EventEmitter(), { ws });
+  const save = vi.fn(async () => true);
+  const record = vi.fn(async () => {});
+  bindGateway(client as unknown as Client, save, record);
+  ws.emit("CHANNEL_DELETE", { guild_id: "1", id: "2" });
+  ws.emit("THREAD_DELETE", { guild_id: "1", id: "3" });
+  ws.emit("GUILD_DELETE", { id: "1", unavailable: true });
+  ws.emit("GUILD_DELETE", { id: "1" });
+  expect(save).not.toHaveBeenCalled();
+  expect(record.mock.calls).toEqual([
+    [{ guildId: "1", channelId: "2", state: "removed" }],
+    [{ guildId: "1", channelId: "3", state: "removed" }],
+    [{ guildId: "1", state: "unavailable" }],
+    [{ guildId: "1", state: "left" }],
+  ]);
+});
+
+it("同じ投稿の削除は作成の確定を待つが別の投稿を待たせない", async () => {
+  const ws = new EventEmitter();
+  const guild = { id: "1", members: { me: {} } };
+  const channel = {
+    guild,
+    isTextBased: () => true,
+    isDMBased: () => false,
+    permissionsFor: () => ({ bitfield: PermissionFlagsBits.ViewChannel }),
+  };
+  const client = Object.assign(new EventEmitter(), {
+    ws,
+    channels: { cache: new Map([["2", channel]]) },
+    options: { intents: { has: () => true } },
+  });
+  let finish!: (saved: boolean) => void;
+  const pending = new Promise<boolean>((resolve) => {
+    finish = resolve;
+  });
+  const events: string[] = [];
+  bindGateway(
+    client as unknown as Client,
+    async (event) => {
+      events.push(event.kind + event.id);
+      return event.kind === "create" ? pending : true;
+    },
+    async () => {},
+  );
+  client.emit(Events.MessageCreate, {
+    guildId: "1",
+    channelId: "2",
+    id: "3",
+    content: "合成",
+    author: { username: "葵" },
+    createdTimestamp: 1000,
+  });
+  ws.emit("MESSAGE_DELETE_BULK", { guild_id: "1", channel_id: "2", ids: ["3", "4"] });
+  expect(events).toEqual(["create3", "delete4"]);
+  finish(true);
+  await vi.waitFor(() => expect(events).toEqual(["create3", "delete4", "delete3"]));
 });

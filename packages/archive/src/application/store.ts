@@ -8,14 +8,16 @@ export type StorePort = {
 
 export async function store(port: StorePort, event: Observation, source: "live" | "manual") {
   const guild = await port.scope(event.guildId);
-  if (!guild?.enabledSince || decide(guild, event.channelId) !== "included") return "skipped";
+  // A deletion carries no new content. The adapter only marks a matching saved record.
+  if (!guild || (event.kind !== "delete" && decide(guild, event.channelId) !== "included"))
+    return "skipped";
   const target = guild.nodes.find((n) => n.id === event.channelId);
   if (guild.id !== event.guildId || !target || target.kind === "category") return "skipped";
   if (source === "live" && event.kind === "create") {
     const parentSince =
       target.kind === "thread" ? guild.nodes.find((n) => n.id === target.parentId)?.since : null;
     const start = Math.max(
-      Date.parse(guild.enabledSince),
+      Date.parse(guild.enabledSince ?? ""),
       target.since ? Date.parse(target.since) : 0,
       parentSince ? Date.parse(parentSince) : 0,
     );

@@ -10,21 +10,21 @@ async function append(tx: Transaction, event: Observation) {
   if (saved && (saved.channelId !== channelId || saved.guildId !== guildId)) return "skipped";
   if (!saved) {
     if (event.kind !== "create") return "skipped";
-    const at = new Date(event.createdAt);
+    const at = new Date(event.editedAt ?? event.createdAt);
     await tx.insert(messages).values({
       id,
       channelId,
       guildId,
       author: event.author,
       reference: event.reference,
-      createdAt: at,
+      createdAt: new Date(event.createdAt),
     });
     await tx.insert(revisions).values({ id, revision: 1, at, content: event.content });
   } else if (event.kind === "delete") {
     if (saved.deletedAt) return "existing";
     await tx.update(messages).set({ deletedAt: new Date() }).where(eq(messages.id, id));
-  } else if (event.kind === "edit") {
-    const at = new Date(event.editedAt);
+  } else {
+    const at = new Date(event.editedAt ?? saved.createdAt);
     const [same] = await tx
       .select({ revision: revisions.revision })
       .from(revisions)
@@ -39,7 +39,7 @@ async function append(tx: Transaction, event: Observation) {
     await tx.insert(revisions).values({ id, revision, at, content: event.content });
     if (!last?.at || at >= last.at)
       await tx.update(messages).set({ current: revision }).where(eq(messages.id, id));
-  } else return "existing";
+  }
   await tx.insert(outbox).values({ id });
   if (!saved) return "new";
   return event.kind === "delete" ? "deleted" : "revision";
@@ -69,6 +69,31 @@ export async function persist(
     source,
   );
 }
+function visible(db: Database, guildId: string, channelId: string) {
+  return and(
+    eq(messages.guildId, guildId),
+    eq(messages.channelId, channelId),
+    notExists(
+      db
+        .select()
+        .from(blocked)
+        .where(and(eq(blocked.id, messages.id), eq(blocked.guildId, messages.guildId))),
+    ),
+  );
+}
+export function history(db: Database, guildId: string, channelId: string, id: string) {
+  return db
+    .select({
+      revision: revisions.revision,
+      content: revisions.content,
+      at: revisions.at,
+      current: sql<boolean>`${messages.current} = ${revisions.revision}`,
+    })
+    .from(messages)
+    .innerJoin(revisions, eq(messages.id, revisions.id))
+    .where(and(visible(db, guildId, channelId), eq(messages.id, id)))
+    .orderBy(desc(revisions.at), desc(revisions.revision));
+}
 export function timeline(db: Database, guildId: string, channelId: string) {
   return db
     .select({
@@ -77,25 +102,14 @@ export function timeline(db: Database, guildId: string, channelId: string) {
       createdAt: messages.createdAt,
       deletedAt: messages.deletedAt,
       content: revisions.content,
-      edited: sql<boolean>`${messages.current} > 1`,
+      edited: sql<boolean>`${messages.current} > 1 OR ${revisions.at} <> ${messages.createdAt}`,
     })
     .from(messages)
     .innerJoin(
       revisions,
       and(eq(messages.id, revisions.id), eq(messages.current, revisions.revision)),
     )
-    .where(
-      and(
-        eq(messages.guildId, guildId),
-        eq(messages.channelId, channelId),
-        notExists(
-          db
-            .select()
-            .from(blocked)
-            .where(and(eq(blocked.id, messages.id), eq(blocked.guildId, messages.guildId))),
-        ),
-      ),
-    )
+    .where(visible(db, guildId, channelId))
     .orderBy(desc(messages.createdAt), desc(messages.id))
     .limit(100);
 }

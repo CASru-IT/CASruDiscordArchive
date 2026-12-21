@@ -1,4 +1,5 @@
 import type { Observation } from "@casru/archive";
+import type { SourceChange } from "@casru/scope";
 import {
   type Client,
   Events,
@@ -22,7 +23,26 @@ export function receive(
 }
 
 // The local entry point never creates or logs in a Discord client.
-export function bindGateway(client: Client, save: Accept) {
+export function bindGateway(
+  client: Client,
+  save: Accept,
+  markSource: (event: SourceChange) => Promise<void>,
+) {
+  // Serialize writes to one ID without making unrelated channels wait.
+  const pending = new Map<string, Promise<boolean>>();
+  function ordered(event: Observation) {
+    const previous = pending.get(event.id);
+    const task = (previous ? previous.then(() => save(event)) : save(event))
+      .catch(() => {
+        console.error("通知の保存に失敗しました");
+        return false;
+      })
+      .finally(() => {
+        if (pending.get(event.id) === task) pending.delete(event.id);
+      });
+    pending.set(event.id, task);
+    return task;
+  }
   function dispatch(kind: Observation["kind"], message: Parameters<typeof normalize>[1]) {
     const channel = client.channels.cache.get(message.channelId);
     if (
@@ -34,7 +54,7 @@ export function bindGateway(client: Client, save: Accept) {
       return;
     const permissions = channel.permissionsFor(channel.guild.members.me)?.bitfield ?? 0n;
     void receive(
-      save,
+      ordered,
       kind,
       message,
       permissions,
@@ -65,5 +85,24 @@ export function bindGateway(client: Client, save: Accept) {
       });
     },
   );
-  client.on(Events.MessageDelete, (message) => dispatch("delete", message));
+  // Raw deletion events contain IDs even when the cache has already evicted the message.
+  const deleted = (data: { guild_id?: string; channel_id: string }, id: string) => {
+    if (data.guild_id && data.channel_id && id)
+      void ordered({ kind: "delete", guildId: data.guild_id, channelId: data.channel_id, id });
+  };
+  client.ws.on(GatewayDispatchEvents.MessageDelete, (data) => deleted(data, data.id));
+  client.ws.on(GatewayDispatchEvents.MessageDeleteBulk, (data) => {
+    for (const id of data.ids) deleted(data, id);
+  });
+  function lost(event: SourceChange) {
+    void markSource(event).catch(() => console.error("取得元の状態を記録できませんでした"));
+  }
+  const removed = (data: { guild_id?: string; id: string }) => {
+    if (data.guild_id) lost({ guildId: data.guild_id, channelId: data.id, state: "removed" });
+  };
+  client.ws.on(GatewayDispatchEvents.ChannelDelete, removed);
+  client.ws.on(GatewayDispatchEvents.ThreadDelete, removed);
+  client.ws.on(GatewayDispatchEvents.GuildDelete, (data) =>
+    lost({ guildId: data.id, state: data.unavailable ? "unavailable" : "left" }),
+  );
 }

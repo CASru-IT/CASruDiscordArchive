@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { timeline } from "@casru/archive/postgres";
+import { history, timeline } from "@casru/archive/postgres";
 import { connect } from "@casru/db";
 import { enable, listGuilds, setRule } from "@casru/scope/postgres";
 import { openSimulator } from "@casru/simulator";
@@ -23,6 +23,7 @@ const app = await buildApp({
   listGuilds: () => listGuilds(db),
   enable: (guild, enabled) => enable(db, guild, enabled),
   setRule: (guild, node, rule) => setRule(db, guild, node, rule),
+  history: (guild, channel, message) => history(db, guild, channel, message),
   timeline: (guild, channel) => timeline(db, guild, channel),
 });
 app.addHook("onClose", () => sql.end());

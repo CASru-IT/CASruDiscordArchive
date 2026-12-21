@@ -28,6 +28,7 @@ export function normalize(kind: Observation["kind"], input: Input): Observation 
     kind,
     content,
     createdAt: new Date(createdTimestamp).toISOString(),
+    ...(editedTimestamp == null ? {} : { editedAt: new Date(editedTimestamp).toISOString() }),
     author: author.username,
     reference: reference
       ? { kind: reference.type === 1 ? "forward" : "reply", id: reference.messageId ?? null }

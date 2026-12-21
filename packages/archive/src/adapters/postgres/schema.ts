@@ -96,3 +96,13 @@ export const links = pgTable(
     }).onDelete("cascade"),
   ],
 );
+export const cleanup = pgTable(
+  "attachment_cleanup",
+  {
+    key: uuid("storage_key").primaryKey(),
+    writing: boolean().notNull().default(false),
+    attempts: integer().notNull().default(0),
+    next: timestamp("next_attempt", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("cleanup_due").on(t.next)],
+);

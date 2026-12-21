@@ -23,6 +23,8 @@ import {
 import {
   attachmentPath,
   attachmentPolicy,
+  cleanupStatus,
+  erased,
   guildPath,
   guilds,
   history,
@@ -34,6 +36,13 @@ import {
 } from "./schemas.js";
 
 type Runtime = {
+  erase: (
+    guild: string,
+    channel: string,
+    message: string,
+    prevent: boolean,
+  ) => Promise<{ blocked: boolean; pending: number } | undefined>;
+  pendingRemovals: () => Promise<number>;
   getPolicy: () => Promise<AttachmentPolicy>;
   setPolicy: (value: AttachmentPolicy) => Promise<AttachmentPolicy>;
   file: (
@@ -62,6 +71,8 @@ type Runtime = {
     {
       id: string;
       author: string;
+      referenceKind: "reply" | "forward" | null;
+      referenceTarget: { guildId: string; channelId: string; id: string } | null;
       content: string;
       createdAt: Date;
       deletedAt: Date | null;
@@ -217,6 +228,33 @@ export async function buildApp(runtime?: Runtime) {
       return versions.map((version) => ({ ...version, at: version.at.toISOString() }));
     },
   );
+  app.get(
+    "/api/attachment-cleanup",
+    { schema: { response: { 200: cleanupStatus, ...authErrors } } },
+    async () => ({ pending: await getRuntime().pendingRemovals() }),
+  );
+  const eraseSchema = {
+    params: messagePath,
+    headers: writeHeaders,
+    response: { 200: erased, 404: ok, ...authErrors },
+  };
+  const messageRoute = `${nodeRoute}/messages/:messageId`;
+  for (const [method, url, prevent] of [
+    ["DELETE", messageRoute, false],
+    ["POST", `${messageRoute}/erasure`, true],
+  ] as const) {
+    app.route({
+      method,
+      url,
+      schema: eraseSchema,
+      handler: async (req, reply) => {
+        const { guildId, channelId, messageId } = req.params;
+        const result = await getRuntime().erase(guildId, channelId, messageId, prevent);
+        if (!result) return reply.code(404).send({ ok: false });
+        return result;
+      },
+    });
+  }
   app.get(
     "/api/attachment-policy",
     { schema: { response: { 200: attachmentPolicy, ...authErrors } } },

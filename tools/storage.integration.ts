@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { setTimeout as wait } from "node:timers/promises";
-import type { Observation } from "@casru/archive";
+import type { IncomingObservation as Observation } from "@casru/archive";
 import { history, persist, timeline } from "@casru/archive/postgres";
 import { connect } from "@casru/db";
 import { discover, enable, markSource, readGuild, setRule } from "@casru/scope/postgres";
@@ -10,7 +10,9 @@ const { db, sql } = connect();
 const guildId = "9100",
   channelId = "9101";
 const save = (input: Observation, source: "live" | "manual" = "live") =>
-  db.transaction((tx) => persist(tx, input, source, (id) => readGuild(tx, id)));
+  db.transaction(
+    async (tx) => (await persist(tx, input, source, (id) => readGuild(tx, id))).status,
+  );
 
 async function counts(id: string, n: number) {
   const [row] = await sql`SELECT

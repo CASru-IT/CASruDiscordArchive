@@ -5,8 +5,44 @@ const nullable = t.Union([t.String(), t.Null()]);
 export const guildPath = t.Object({ guildId: id });
 export const nodePath = t.Object({ guildId: id, channelId: id });
 export const messagePath = t.Object({ guildId: id, channelId: id, messageId: id });
+export const attachmentPath = t.Object({
+  guildId: id,
+  channelId: id,
+  messageId: id,
+  attachmentId: id,
+});
+export const attachmentPolicy = t.Object({
+  maxBytes: t.Union([t.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }), t.Null()]),
+  excludedExtensions: t.Array(
+    t.String({
+      pattern: "^[a-zA-Z0-9][a-zA-Z0-9_+-]*(?:[.][a-zA-Z0-9][a-zA-Z0-9_+-]*)*$",
+      maxLength: 50,
+    }),
+    { maxItems: 100 },
+  ),
+});
+const attachment = t.Object({
+  id,
+  name: t.String(),
+  size: t.Integer(),
+  status: t.Union([
+    t.Literal("saved"),
+    t.Literal("pending"),
+    t.Literal("oversize"),
+    t.Literal("excluded"),
+    t.Literal("failed"),
+    t.Literal("interrupted"),
+    t.Literal("full"),
+  ]),
+});
 export const history = t.Array(
-  t.Object({ revision: t.Integer(), at: t.String(), current: t.Boolean(), content: t.String() }),
+  t.Object({
+    revision: t.Integer(),
+    attachments: t.Array(attachment),
+    at: t.String(),
+    current: t.Boolean(),
+    content: t.String(),
+  }),
 );
 export const rule = t.Union([t.Literal("inherit"), t.Literal("include"), t.Literal("exclude")]);
 export const ok = t.Object({ ok: t.Boolean() });

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
-import { history, timeline } from "@casru/archive/postgres";
+import { findFile, getPolicy, history, setPolicy, timeline } from "@casru/archive/postgres";
+import { volume } from "@casru/archive/volume";
 import { connect } from "@casru/db";
 import { enable, listGuilds, setRule } from "@casru/scope/postgres";
 import { openSimulator } from "@casru/simulator";
@@ -16,7 +17,15 @@ const passwordHash = await hash(password, {
   timeCost: 2,
   parallelism: 1,
 });
+const storage = volume("/attachments");
 const app = await buildApp({
+  getPolicy: () => getPolicy(db),
+  setPolicy: (input) => setPolicy(db, input),
+  file: async (g, c, m, id) => {
+    const file = await findFile(db, g, c, m, id);
+    if (!file) return;
+    return { name: file.name, size: file.size, bytes: await storage.read(file.key) };
+  },
   simulate: await openSimulator(sql),
   db,
   passwordHash,

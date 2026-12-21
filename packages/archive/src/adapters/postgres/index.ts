@@ -1,16 +1,24 @@
 import type { Database, Transaction } from "@casru/db";
-import { and, desc, eq, max, notExists, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { type StorePort, store } from "../../application/store.js";
+import type { IncomingFile, Transfer } from "../../application/transfer.js";
+import type { ArchivedFile } from "../../domain/attachments.js";
 import type { Observation } from "../../domain/observation.js";
-import { blocked, messages, outbox, revisions } from "./schema.js";
+import { lock, visible } from "./access.js";
+import { fileColumns, linkedFile } from "./files.js";
+import { blocked, files, links, messages, outbox, revisions } from "./schema.js";
+import { appendVersion } from "./versions.js";
 
-async function append(tx: Transaction, event: Observation) {
+export { completeFiles, findFile, getPolicy, recoverFiles, setPolicy } from "./files.js";
+
+type Input = Observation<IncomingFile>;
+
+async function append(tx: Transaction, event: Input, manual: boolean, transfers: Transfer[]) {
   const { id, channelId, guildId } = event;
   const [saved] = await tx.select().from(messages).where(eq(messages.id, id));
   if (saved && (saved.channelId !== channelId || saved.guildId !== guildId)) return "skipped";
   if (!saved) {
     if (event.kind !== "create") return "skipped";
-    const at = new Date(event.editedAt ?? event.createdAt);
     await tx.insert(messages).values({
       id,
       channelId,
@@ -19,41 +27,28 @@ async function append(tx: Transaction, event: Observation) {
       reference: event.reference,
       createdAt: new Date(event.createdAt),
     });
-    await tx.insert(revisions).values({ id, revision: 1, at, content: event.content });
-  } else if (event.kind === "delete") {
-    if (saved.deletedAt) return "existing";
-    await tx.update(messages).set({ deletedAt: new Date() }).where(eq(messages.id, id));
-  } else {
-    const at = new Date(event.editedAt ?? saved.createdAt);
-    const [same] = await tx
-      .select({ revision: revisions.revision })
-      .from(revisions)
-      .where(and(eq(revisions.id, id), eq(revisions.at, at), eq(revisions.content, event.content)))
-      .limit(1);
-    if (same) return "existing";
-    const [last] = await tx
-      .select({ at: max(revisions.at), n: max(revisions.revision) })
-      .from(revisions)
-      .where(eq(revisions.id, id));
-    const revision = (last?.n ?? 0) + 1;
-    await tx.insert(revisions).values({ id, revision, at, content: event.content });
-    if (!last?.at || at >= last.at)
-      await tx.update(messages).set({ current: revision }).where(eq(messages.id, id));
   }
-  await tx.insert(outbox).values({ id });
-  if (!saved) return "new";
-  return event.kind === "delete" ? "deleted" : "revision";
+  if (event.kind === "delete") {
+    if (saved?.deletedAt) return "existing";
+    await tx.update(messages).set({ deletedAt: new Date() }).where(eq(messages.id, id));
+    await tx.insert(outbox).values({ id });
+    return "deleted";
+  }
+  const result = await appendVersion(tx, event, !saved, manual, transfers);
+  if (result === "new" || result === "revision") await tx.insert(outbox).values({ id });
+  return result;
 }
 
-// Callers own the transaction so a future history job can also commit its cursor atomically.
+// Callers own the transaction. Transfer the bytes only after it has committed.
 export async function persist(
   tx: Transaction,
-  event: Observation,
+  event: Input,
   source: "live" | "manual",
   scope: StorePort["scope"],
 ) {
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${event.id}, 0))`);
-  return store(
+  await lock(tx, event.id);
+  const transfers: Transfer[] = [];
+  const status = await store(
     {
       scope,
       blocked: async (guildId, id) => {
@@ -63,36 +58,38 @@ export async function persist(
           .where(and(eq(blocked.guildId, guildId), eq(blocked.id, id)));
         return rows.length > 0;
       },
-      append: (event) => append(tx, event),
+      append: () => append(tx, event, source === "manual", transfers),
     },
     event,
     source,
   );
+  return { status, transfers };
 }
-function visible(db: Database, guildId: string, channelId: string) {
-  return and(
-    eq(messages.guildId, guildId),
-    eq(messages.channelId, channelId),
-    notExists(
-      db
-        .select()
-        .from(blocked)
-        .where(and(eq(blocked.id, messages.id), eq(blocked.guildId, messages.guildId))),
-    ),
-  );
-}
-export function history(db: Database, guildId: string, channelId: string, id: string) {
-  return db
+export async function history(db: Database, guildId: string, channelId: string, id: string) {
+  const rows = await db
     .select({
       revision: revisions.revision,
       content: revisions.content,
       at: revisions.at,
       current: sql<boolean>`${messages.current} = ${revisions.revision}`,
+      attachment: fileColumns,
     })
     .from(messages)
     .innerJoin(revisions, eq(messages.id, revisions.id))
+    .leftJoin(links, and(eq(links.messageId, revisions.id), eq(links.revision, revisions.revision)))
+    .leftJoin(files, linkedFile)
     .where(and(visible(db, guildId, channelId), eq(messages.id, id)))
-    .orderBy(desc(revisions.at), desc(revisions.revision));
+    .orderBy(desc(revisions.at), desc(revisions.revision), files.id);
+  const result = new Map<
+    number,
+    { revision: number; content: string; at: Date; current: boolean; attachments: ArchivedFile[] }
+  >();
+  for (const { attachment, ...row } of rows) {
+    const version = result.get(row.revision) ?? { ...row, attachments: [] as ArchivedFile[] };
+    if (attachment) version.attachments.push(attachment);
+    result.set(row.revision, version);
+  }
+  return [...result.values()];
 }
 export function timeline(db: Database, guildId: string, channelId: string) {
   return db

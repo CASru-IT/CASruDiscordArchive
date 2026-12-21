@@ -4,6 +4,7 @@
   "private": true,
   "exports": {
     ".": "./dist/index.js",
+    "./volume": "./dist/adapters/volume/index.js",
     "./postgres": "./dist/adapters/postgres/index.js"
   },
   "scripts": {

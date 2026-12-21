@@ -1,4 +1,4 @@
-import type { Observation } from "@casru/archive";
+import type { IncomingObservation as Observation } from "@casru/archive";
 import type { SourceChange } from "@casru/scope";
 import {
   type Client,
@@ -61,7 +61,19 @@ export function bindGateway(
       client.options.intents.has(GatewayIntentBits.MessageContent),
     ).catch(() => console.error("新着の保存に失敗しました"));
   }
-  client.on(Events.MessageCreate, (message) => dispatch("create", message));
+  client.on(Events.MessageCreate, (message) =>
+    dispatch("create", {
+      id: message.id,
+      channelId: message.channelId,
+      guildId: message.guildId,
+      author: message.author,
+      content: message.content,
+      createdTimestamp: message.createdTimestamp,
+      editedTimestamp: message.editedTimestamp,
+      reference: message.reference,
+      attachments: message.attachments?.values() ?? [],
+    }),
+  );
   // The high-level MessageUpdate has already merged omitted fields from the cache.
   client.ws.on(
     GatewayDispatchEvents.MessageUpdate,
@@ -70,7 +82,7 @@ export function bindGateway(
         !data.guild_id ||
         !data.id ||
         !data.channel_id ||
-        typeof data.content !== "string" ||
+        (typeof data.content !== "string" && !Array.isArray(data.attachments)) ||
         !data.edited_timestamp
       )
         return;
@@ -80,7 +92,17 @@ export function bindGateway(
         guildId: data.guild_id,
         channelId: data.channel_id,
         id: data.id,
-        content: data.content,
+        ...(data.content === undefined ? {} : { content: data.content }),
+        ...(data.attachments
+          ? {
+              attachments: data.attachments.map((f) => ({
+                id: f.id,
+                name: f.filename,
+                size: f.size,
+                url: f.url,
+              })),
+            }
+          : {}),
         editedTimestamp,
       });
     },

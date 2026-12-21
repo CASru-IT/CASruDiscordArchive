@@ -29,6 +29,13 @@
       "when": 1797879680361,
       "tag": "0003_source_state",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797880508805,
+      "tag": "0004_attachments",
+      "breakpoints": true
     }
   ]
 }

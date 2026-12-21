@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { verifyAuth } from "./auth.integration.ts";
+import { verifyJobRequest } from "./backfill.integration.ts";
 import { environment, sessionId } from "./environment.ts";
 
 export async function verify() {
@@ -45,6 +46,11 @@ export async function verify() {
     await verifyAuth(firstUrl, first.adminSecret, () =>
       query(first, "UPDATE admin_sessions SET expires_at = now() - interval '1 minute'"),
     );
+    const checkJobs = await verifyJobRequest(
+      firstUrl,
+      readFileSync(first.adminSecret, "utf8").trim(),
+      (sql) => query(first, sql),
+    );
     query(first, "CREATE TABLE test_probe(id int); INSERT INTO test_probe VALUES(1)");
     attachment(first, "require('node:fs').writeFileSync('/attachments/probe','synthetic')");
     search(
@@ -70,6 +76,7 @@ export async function verify() {
     first.down();
     assert.ok((await fetch(`${secondUrl}/api/health`)).ok);
     await first.up();
+    checkJobs();
     assert.equal(query(first, "SELECT count(*) FROM drizzle.__drizzle_migrations"), migrations);
     assert.equal(query(first, "SELECT id FROM test_probe"), "1");
     assert.equal(

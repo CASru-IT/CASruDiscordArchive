@@ -4,6 +4,7 @@ import { buildApp } from "../apps/api/src/app.js";
 import type { Feedback } from "../tools/confirmation.ts";
 import { environment, sessionId } from "../tools/environment.ts";
 export const test = base.extend<{
+  backfill: { requests: unknown[]; status: number };
   gate: import("../tools/registration.ts").Gate;
   mergeLog: string[];
   delegation: Record<string, unknown>[];
@@ -16,6 +17,7 @@ export const test = base.extend<{
   archive: { blocked: Set<string>; calls: number; results: string[] };
   scope: { guild?: import("../packages/scope/src/index.js").Guild; selected?: string[] };
 }>({
+  backfill: async ({}, use) => use({ requests: [], status: 0 }),
   gate: async ({}, use) =>
     use({ pr: 0, sha: "", branch: "", requested: false, checked: false, pending: true }),
   mergeLog: async ({}, use) => use([]),

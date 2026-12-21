@@ -74,10 +74,14 @@ export const guilds = t.Array(
     ),
   }),
 );
+export const cleanupStatus = t.Object({ pending: t.Integer({ minimum: 0 }) });
+export const erased = t.Object({ blocked: t.Boolean(), pending: t.Integer({ minimum: 0 }) });
 export const messages = t.Array(
   t.Object({
     id,
     author: t.String(),
+    referenceKind: t.Union([t.Literal("reply"), t.Literal("forward"), t.Null()]),
+    referenceTarget: t.Union([t.Object({ guildId: id, channelId: id, id }), t.Null()]),
     content: t.String(),
     createdAt: t.String(),
     edited: t.Boolean(),

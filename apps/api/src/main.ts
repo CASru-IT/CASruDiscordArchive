@@ -1,5 +1,14 @@
 import { readFileSync } from "node:fs";
-import { findFile, getPolicy, history, setPolicy, timeline } from "@casru/archive/postgres";
+import {
+  erase,
+  findFile,
+  getPolicy,
+  history,
+  pendingRemovals,
+  retryRemovals,
+  setPolicy,
+  timeline,
+} from "@casru/archive/postgres";
 import { volume } from "@casru/archive/volume";
 import { connect } from "@casru/db";
 import { enable, listGuilds, setRule } from "@casru/scope/postgres";
@@ -19,6 +28,8 @@ const passwordHash = await hash(password, {
 });
 const storage = volume("/attachments");
 const app = await buildApp({
+  erase: (g, c, m, block) => erase(db, storage, g, c, m, block),
+  pendingRemovals: () => pendingRemovals(db),
   getPolicy: () => getPolicy(db),
   setPolicy: (input) => setPolicy(db, input),
   file: async (g, c, m, id) => {
@@ -35,6 +46,23 @@ const app = await buildApp({
   history: (guild, channel, message) => history(db, guild, channel, message),
   timeline: (guild, channel) => timeline(db, guild, channel),
 });
-app.addHook("onClose", () => sql.end());
+let cleanup: Promise<void> | undefined;
+function retry() {
+  cleanup ??= retryRemovals(db, storage)
+    .catch(() => {
+      console.error("添付の消去を再試行します");
+    })
+    .finally(() => {
+      cleanup = undefined;
+    });
+}
+retry();
+const timer = setInterval(retry, 30000);
+timer.unref();
+app.addHook("onClose", async () => {
+  clearInterval(timer);
+  await cleanup;
+  await sql.end();
+});
 process.once("SIGTERM", () => void app.close());
 await app.listen({ port: 3000, host: "0.0.0.0" });

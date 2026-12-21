@@ -14,6 +14,7 @@ import {
   unrestricted,
 } from "../../domain/attachments.js";
 import { allowed, lock, visible } from "./access.js";
+import { discardUnpublished } from "./erase.js";
 import { files, links, messages, outbox, policy } from "./schema.js";
 
 export async function getPolicy(db: Database | Transaction): Promise<AttachmentPolicy> {
@@ -93,7 +94,7 @@ export async function completeFiles(db: Database, storage: Storage, transfers: T
         .select({ id: files.id })
         .from(files)
         .where(and(fileKey(messageId, file.id), eq(files.key, key), eq(files.status, "saved")));
-      if (!known) await storage.remove(key);
+      if (!known) await discardUnpublished(db, storage, key);
     }
   }
 }

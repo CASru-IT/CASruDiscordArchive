@@ -36,6 +36,13 @@
       "when": 1797880508805,
       "tag": "0004_attachments",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797880826491,
+      "tag": "0005_attachment_cleanup",
+      "breakpoints": true
     }
   ]
 }

@@ -1,14 +1,16 @@
 import type { Database, Transaction } from "@casru/db";
 import { and, desc, eq, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { type StorePort, store } from "../../application/store.js";
 import type { IncomingFile, Transfer } from "../../application/transfer.js";
 import type { ArchivedFile } from "../../domain/attachments.js";
 import type { Observation } from "../../domain/observation.js";
-import { lock, visible } from "./access.js";
+import { allowed, lock, visible } from "./access.js";
 import { fileColumns, linkedFile } from "./files.js";
 import { blocked, files, links, messages, outbox, revisions } from "./schema.js";
 import { appendVersion } from "./versions.js";
 
+export { erase, pendingRemovals, retryRemovals } from "./erase.js";
 export { completeFiles, findFile, getPolicy, recoverFiles, setPolicy } from "./files.js";
 
 type Input = Observation<IncomingFile>;
@@ -92,10 +94,13 @@ export async function history(db: Database, guildId: string, channelId: string, 
   return [...result.values()];
 }
 export function timeline(db: Database, guildId: string, channelId: string) {
+  const origin = alias(messages, "origin");
   return db
     .select({
       id: messages.id,
       author: messages.author,
+      referenceKind: sql<"reply" | "forward" | null>`${messages.reference}->>'kind'`,
+      referenceTarget: { guildId: origin.guildId, channelId: origin.channelId, id: origin.id },
       createdAt: messages.createdAt,
       deletedAt: messages.deletedAt,
       content: revisions.content,
@@ -106,6 +111,7 @@ export function timeline(db: Database, guildId: string, channelId: string) {
       revisions,
       and(eq(messages.id, revisions.id), eq(messages.current, revisions.revision)),
     )
+    .leftJoin(origin, and(eq(origin.id, sql`${messages.reference}->>'id'`), allowed(db, origin)))
     .where(visible(db, guildId, channelId))
     .orderBy(desc(messages.createdAt), desc(messages.id))
     .limit(100);

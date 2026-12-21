@@ -113,8 +113,18 @@ function failure(diagnostic: string): Attempt {
     )
   )
     return { status: "unsupported" };
+  if (/\b(?:429|rate[_ -]limit(?:ed|[_ -]exceeded)?)\b/i.test(diagnostic)) {
+    // A rate limit can be a long-lived account cap. Accept only an explicit short window.
+    if (/\b(?:hour|day|week|month|year|annual|daily)(?:s|ly)?\b/i.test(diagnostic))
+      return { status: "unknown" };
+    const retry = /\b(?:retry-after:\s*(\d+)|retry after\s+(\d+)\s*(?:s|seconds?))\.?\s*$/i.exec(
+      diagnostic,
+    );
+    const seconds = Number(retry?.[1] ?? retry?.[2]);
+    return { status: seconds >= 1 && seconds <= 60 ? "transient" : "unknown" };
+  }
   if (
-    /\b(?:HTTP(?:\/\d(?:\.\d)?)?\s+(?:502|503|504)|ECONNRESET|ETIMEDOUT|EAI_AGAIN|rate_limit_exceeded|rate limit(?:ed| exceeded))\b/i.test(
+    /\b(?:HTTP(?:\/\d(?:\.\d)?)?\s+(?:502|503|504)|ECONNRESET|ETIMEDOUT|EAI_AGAIN)\b/i.test(
       diagnostic,
     )
   )
@@ -219,7 +229,9 @@ export function invoke(
     if (!trace) return { status: "invalid" };
     if (run.error) {
       const code = (run.error as NodeJS.ErrnoException).code;
-      if (code === "ETIMEDOUT") return { status: "transient" };
+      if (code === "ETIMEDOUT" && !run.stdout?.trim() && !run.stderr?.trim()) {
+        return { status: "transient" };
+      }
       return { status: code === "ENOENT" ? "unsupported" : "unknown" };
     }
     if (run.signal) return { status: "unknown" };

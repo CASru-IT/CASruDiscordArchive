@@ -7,10 +7,12 @@ export const test = base.extend<{
   discord: { event?: unknown };
   healthUrl: string;
   exchange: { response?: APIResponse };
+  scope: { guild?: import("../packages/scope/src/index.js").Guild; selected?: string[] };
 }>({
   history: async ({}, use) => use([]),
   discord: async ({}, use) => use({}),
   exchange: async ({}, use) => use({}),
+  scope: async ({}, use) => use({}),
   healthUrl: async ({}, use) => {
     const app = buildApp();
     try {

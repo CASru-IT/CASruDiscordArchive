@@ -6,6 +6,7 @@ COPY apps/api/package.json apps/api/
 COPY apps/bot/package.json apps/bot/
 COPY packages/archive/package.json packages/archive/
 COPY packages/db/package.json packages/db/
+COPY packages/scope/package.json packages/scope/
 COPY packages/tsconfig/package.json packages/tsconfig/
 RUN npm install --global "$(node -p 'require("./package.json").packageManager')" \
     && pnpm install --frozen-lockfile

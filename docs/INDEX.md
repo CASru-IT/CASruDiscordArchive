@@ -14,6 +14,8 @@
 
 [Discord入力の権限と変換](discord-input.md) は [合成イベントの例](../features/discord/input.feature) で確認します。
 
+管理画面の状態変化には原則すべて短く滑らかなアニメーションを使い、文字の切り替えはクロスフェードします。[Web実装の指針](../apps/web/AGENTS.md)と[切り替えの検証](operations/preview.md#画面の切り替えを検証する)を参照してください。
+
 ## 仕様からテストまで
 
 [README](../README.md) に従って依存を入れ、ブラウザーテストの初回のみ `pnpm exec playwright install chromium` を実行する。開発環境でのGitHub参照には認証済みのGitHub CLIを使う。

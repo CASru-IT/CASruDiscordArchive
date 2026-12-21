@@ -9,6 +9,11 @@
 - `main` から `<type>/<issue番号>-<英語の短い概要>` を作る。概要は小文字の単語をハイフンでつなぐ。親Issueは `[Epic] 目的`、子・単独Issue、全コミット、PRタイトルは `type(scope): 日本語の要約` とする。リポジトリ全体の変更ではscopeを省略できる。
 - 変更種別は `feat`、`fix`、`refactor`、`perf`、`test`、`docs`、`style`、`build`、`ci`、`chore`、`revert`、`spec`、`ai`、`arch` から選ぶ。
 
+## UIの変更で必ず守る原則
+
+- 管理画面では、大小を問わずすべての状態変化に短く滑らかなアニメーションを使うことを原則とする。切り替えは Linear や Vercel のように素早く、連続操作でも点滅、瞬間的な入れ替え、位置の飛びを起こさない。変わるラベルはクロスフェードする。
+- UIを変更するときは[Web実装の指針](apps/web/AGENTS.md)を読み、着手時に変化する状態を列挙する。完了前に[切り替えの検証](docs/operations/preview.md#画面の切り替えを検証する)を行い、独立レビューで途中の動きと例外の妥当性を確認する。開始前と完了後の静止画だけで合格にしない。
+
 ## 実装と確認
 
 - [資料の索引](docs/INDEX.md) から対象の仕様をたどる。着手・引き継ぎは [casru-development](.agents/skills/casru-development/SKILL.md)、成果確認と反復改善は [casru-preview](.agents/skills/casru-preview/SKILL.md) を使う。

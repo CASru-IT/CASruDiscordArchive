@@ -1,7 +1,9 @@
 import type { Channel, Guild } from "@casru/api-client";
-import { Check, SlidersHorizontal, X } from "lucide-react";
+import { SlidersHorizontal, X } from "lucide-react";
 import { CrossfadeText } from "../components/CrossfadeText";
+import { RadioChoice } from "../components/RadioChoice";
 import { Switch } from "../components/switch";
+import { AttachmentSettings } from "./AttachmentSettings";
 import { CaptureStatus } from "./CaptureStatus";
 import { ChannelIcon } from "./ChannelIcon";
 
@@ -16,11 +18,12 @@ type Props = {
   node: Channel;
   open: boolean;
   busy: boolean;
+  fail: (error: unknown) => void;
   close: () => void;
   enable: (enabled: boolean) => void;
   change: (rule: Channel["rule"]) => void;
 };
-export function Settings({ guild, node, open, busy, close, enable, change }: Props) {
+export function Settings({ guild, node, open, busy, fail, close, enable, change }: Props) {
   const parent = guild.nodes.find((n) => n.id === node.parentId);
   return (
     <aside className="settings" inert={!open} aria-label="保存設定">
@@ -64,29 +67,18 @@ export function Settings({ guild, node, open, busy, close, enable, change }: Pro
               <fieldset disabled={busy || node.kind === "thread"}>
                 <legend className="sr-only">保存ルール</legend>
                 {choices.map(([value, name, description]) => (
-                  <label key={value} className="choice">
-                    <input
-                      className="sr-only"
-                      type="radio"
-                      name="rule"
-                      value={value}
-                      checked={node.rule === value}
-                      onChange={() => change(value)}
-                    />
-                    <span>
-                      <b>{name}</b>
-                      <small>
-                        <CrossfadeText>
-                          {value === "inherit" && !parent
-                            ? "既定では全件を保存します"
-                            : description}
-                        </CrossfadeText>
-                      </small>
-                    </span>
-                    <span className="radio">
-                      <Check size={11} strokeWidth={3} />
-                    </span>
-                  </label>
+                  <RadioChoice
+                    key={value}
+                    group="rule"
+                    value={value}
+                    name={name}
+                    checked={node.rule === value}
+                    change={() => change(value)}
+                  >
+                    <CrossfadeText>
+                      {value === "inherit" && !parent ? "既定では全件を保存します" : description}
+                    </CrossfadeText>
+                  </RadioChoice>
                 ))}
               </fieldset>
             </div>
@@ -108,6 +100,7 @@ export function Settings({ guild, node, open, busy, close, enable, change }: Pro
             </div>
           </div>
         </section>
+        <AttachmentSettings fail={fail} />
       </div>
     </aside>
   );

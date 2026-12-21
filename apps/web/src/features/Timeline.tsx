@@ -1,8 +1,10 @@
-import type { Channel, Guild } from "@casru/api-client";
-import { PanelRight } from "lucide-react";
-import { useLayoutEffect, useRef } from "react";
+import type { Channel, Erasure, Guild, Message } from "@casru/api-client";
+import { History, PanelRight, Trash2 } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { CrossfadeText } from "../components/CrossfadeText";
 import { ChannelIcon } from "./ChannelIcon";
+import { EraseMessage } from "./EraseMessage";
+import { MessageHistory } from "./MessageHistory";
 import { Simulation } from "./Simulation";
 import { useConversation } from "./useConversation";
 
@@ -21,8 +23,16 @@ const time = new Intl.DateTimeFormat("ja-JP", {
   minute: "2-digit",
 });
 export function Timeline({ guild, node, open, toggle, fail }: Props) {
-  const { rows, pending, note, simulate } = useConversation(guild.id, node, fail);
-  const list = useMessageList(rows?.at(-1)?.id);
+  const { rows, pending, note, simulate, remove } = useConversation(guild.id, node, fail);
+  const list = useMessageList(rows?.at(-1)?.id, rows?.length);
+  const conversation = useRef<HTMLDivElement>(null);
+  function removed(id: string, result: Erasure) {
+    remove(id, result);
+    const viewport = conversation.current;
+    requestAnimationFrame(() => {
+      if (viewport?.isConnected) viewport.focus({ preventScroll: true });
+    });
+  }
   const summary =
     node.kind === "category"
       ? "カテゴリの保存設定は、配下のチャンネルに引き継がれます。"
@@ -46,7 +56,12 @@ export function Timeline({ guild, node, open, toggle, fail }: Props) {
           <PanelRight size={18} />
         </button>
       </header>
-      <div className="scroll conversation">
+      <section
+        ref={conversation}
+        className="scroll conversation"
+        aria-label="メッセージ一覧"
+        tabIndex={-1}
+      >
         <div ref={list} className="message-list">
           <div className="intro">
             <div className="large-icon">
@@ -60,31 +75,112 @@ export function Timeline({ guild, node, open, toggle, fail }: Props) {
             </p>
           </div>
           {rows?.map((row) => (
-            <article data-message-id={row.id} key={row.id} className="enter">
-              <span className="avatar" aria-hidden="true">
-                {row.author.slice(0, 1)}
-              </span>
-              <div>
-                <b>{row.author}</b>
-                <time dateTime={row.createdAt}>{time.format(new Date(row.createdAt))}</time>
-                {row.edited && <small>編集済み</small>}
-                {row.deletedAt && <small>削除済み</small>}
-                <p>{row.content}</p>
-              </div>
-            </article>
+            <MessageItem
+              key={row.id}
+              guild={guild.id}
+              channel={node.id}
+              row={row}
+              fail={fail}
+              pending={pending}
+              removed={removed}
+            />
           ))}
         </div>
-      </div>
+      </section>
       <Simulation node={node} ready={!!rows} pending={pending} note={note} simulate={simulate} />
     </main>
   );
 }
 
+function MessageItem({
+  guild,
+  channel,
+  row,
+  fail,
+  pending,
+  removed,
+}: {
+  guild: string;
+  channel: string;
+  row: Message;
+  fail: Props["fail"];
+  pending: boolean;
+  removed: (id: string, result: Erasure) => void;
+}) {
+  const [action, setAction] = useState<"history" | "erase" | "source">();
+  const dismiss = () => setAction(undefined);
+  const target =
+    action === "source" ? row.referenceTarget : { guildId: guild, channelId: channel, id: row.id };
+  return (
+    <>
+      <article data-message-id={row.id} className="enter">
+        <span className="avatar" aria-hidden="true">
+          {row.author.slice(0, 1)}
+        </span>
+        <div className="post">
+          <b>{row.author}</b>
+          <time dateTime={row.createdAt}>{time.format(new Date(row.createdAt))}</time>
+          {row.edited && <small>編集済み</small>}
+          {row.deletedAt && <small className="removed">Discordで削除済み</small>}
+          {row.referenceKind && (
+            <button
+              type="button"
+              className="reference"
+              disabled={!row.referenceTarget || pending}
+              onClick={() => setAction("source")}
+            >
+              {row.referenceKind === "reply" ? "返信元" : "転送元"}
+              {row.referenceTarget ? "を表示" : "は参照できません"}
+            </button>
+          )}
+          <p>{row.content}</p>
+          <div className="post-actions">
+            <button type="button" disabled={pending} onClick={() => setAction("history")}>
+              <History size={13} />
+              履歴と添付
+            </button>
+            <button
+              type="button"
+              className="delete-icon"
+              aria-label="投稿を削除"
+              title="投稿を削除"
+              disabled={pending}
+              onClick={() => setAction("erase")}
+            >
+              <Trash2 size={14} />
+            </button>
+          </div>
+        </div>
+      </article>
+      {action === "erase" && (
+        <EraseMessage
+          guild={guild}
+          channel={channel}
+          row={row}
+          removed={(result) => removed(row.id, result)}
+          fail={fail}
+          dismiss={dismiss}
+        />
+      )}
+      {(action === "history" || action === "source") && target && (
+        <MessageHistory
+          guild={target.guildId}
+          channel={target.channelId}
+          id={target.id}
+          fail={fail}
+          dismiss={dismiss}
+        />
+      )}
+    </>
+  );
+}
+
 // Short conversations are anchored to the bottom. Ease the change in height
 // without retaining any previous message text or moving a scrolled history.
-function useMessageList(latest: string | undefined) {
+function useMessageList(latest: string | undefined, count: number | undefined) {
   const list = useRef<HTMLDivElement>(null);
   const previous = useRef(0);
+  const previousCount = useRef(0);
   useLayoutEffect(() => {
     const content = list.current;
     const viewport = content?.parentElement;
@@ -92,7 +188,9 @@ function useMessageList(latest: string | undefined) {
     const before = previous.current;
     const height = content.offsetHeight;
     previous.current = height;
-    if (latest) viewport.scrollTop = viewport.scrollHeight;
+    if (latest && count && count >= previousCount.current)
+      viewport.scrollTop = viewport.scrollHeight;
+    previousCount.current = count ?? 0;
     if (!before || Math.max(before, height) > viewport.clientHeight || before === height) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const transform = getComputedStyle(content).transform;
@@ -104,6 +202,6 @@ function useMessageList(latest: string | undefined) {
       ],
       { duration: 160, easing: "cubic-bezier(0.2, 0.7, 0.25, 1)" },
     );
-  }, [latest]);
+  }, [latest, count]);
   return list;
 }

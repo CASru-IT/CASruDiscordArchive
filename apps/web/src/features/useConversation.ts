@@ -1,4 +1,4 @@
-import type { Channel, Message } from "@casru/api-client";
+import type { Channel, Erasure, Message } from "@casru/api-client";
 import { useLayoutEffect, useState } from "react";
 import { api } from "../client";
 import { createRequestScope } from "../requestScope";
@@ -7,12 +7,14 @@ export function useConversation(guildId: string, node: Channel, fail: (error: un
   const [rows, setRows] = useState<Message[]>();
   const [pending, setPending] = useState(false);
   const [receipt, setReceipt] = useState<{ decision: Channel["decision"]; saved: boolean }>();
+  const [removal, setRemoval] = useState<Erasure>();
   const [selection] = useState(createRequestScope);
   const { id, kind, decision } = node;
 
   useLayoutEffect(() => {
     const active = selection.track();
     setReceipt(undefined);
+    setRemoval(undefined);
     setRows(undefined);
     setPending(false);
     if (kind !== "category") {
@@ -32,6 +34,7 @@ export function useConversation(guildId: string, node: Channel, fail: (error: un
 
   async function simulate() {
     const active = selection.track();
+    setRemoval(undefined);
     setPending(true);
     try {
       const { saved } = await api.simulate(guildId, id);
@@ -49,10 +52,26 @@ export function useConversation(guildId: string, node: Channel, fail: (error: un
       if (active()) setPending(false);
     }
   }
-  const note = receipt
-    ? receipt.saved
-      ? "新着を1件保存しました"
-      : "保存対象外のため記録しませんでした"
-    : "";
-  return { rows, pending, note, simulate };
+  function remove(message: string, result: Erasure) {
+    selection.invalidate();
+    setRows((previous) =>
+      previous
+        ?.filter((row) => row.id !== message)
+        .map((row) =>
+          row.referenceTarget?.id === message ? { ...row, referenceTarget: null } : row,
+        ),
+    );
+    setPending(false);
+    setReceipt(undefined);
+    setRemoval(result);
+  }
+  const note = removal
+    ? (removal.blocked ? "削除し、再取得を禁止しました" : "保存した投稿を削除しました") +
+      (removal.pending ? `（添付の消去待ち ${removal.pending} 件）` : "")
+    : receipt
+      ? receipt.saved
+        ? "新着を1件保存しました"
+        : "保存対象外のため記録しませんでした"
+      : "";
+  return { rows, pending, note, simulate, remove };
 }

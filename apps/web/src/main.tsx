@@ -108,6 +108,7 @@ function App() {
       <Channels guild={guild} selected={node} select={(n) => select(guild, n)} logout={logout} />
       <Timeline guild={guild} node={node} open={open} toggle={() => setOpen(!open)} fail={fail} />
       <Settings
+        fail={fail}
         guild={guild}
         node={node}
         open={open}

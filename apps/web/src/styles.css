@@ -1,10 +1,12 @@
 @import "tailwindcss";
 @import "./components/CrossfadeText.css";
+@import "./components/Dialog.css";
 @import "./features/Login.css";
 @import "./features/Navigation.css";
 @import "./features/Timeline.css";
 @import "./features/Settings.css";
 @import "./features/Simulation.css";
+@import "./features/Management.css";
 
 :root {
   color-scheme: dark;

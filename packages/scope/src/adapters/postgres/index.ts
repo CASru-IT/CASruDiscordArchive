@@ -94,6 +94,30 @@ export function discover(
   });
 }
 
+// A thread listing is partial. It must not replace a snapshot or restore revoked access.
+export async function addThreads(
+  tx: Transaction,
+  guildId: string,
+  parentId: string,
+  threads: { id: string; name: string }[],
+) {
+  for (let i = 0; i < threads.length; i += 500) {
+    await tx
+      .insert(channels)
+      .values(
+        threads.slice(i, i + 500).map(({ id, name }) => ({
+          id,
+          name,
+          parentId,
+          guildId,
+          kind: "thread" as const,
+          accessible: true,
+        })),
+      )
+      .onConflictDoNothing();
+  }
+}
+
 // Never discard a recorded hierarchy or infer message deletion from loss of access.
 export function markSource(db: Database, change: SourceChange) {
   return db.transaction(async (tx) => {

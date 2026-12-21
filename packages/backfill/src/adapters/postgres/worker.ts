@@ -1,0 +1,183 @@
+import type { Transfer } from "@casru/archive";
+import type { Database, Transaction } from "@casru/db";
+import { decide, type Guild } from "@casru/scope";
+import { and, asc, eq, exists, inArray, notExists } from "drizzle-orm";
+import {
+  consume,
+  firstBefore,
+  HistoryDenied,
+  type HistorySource,
+  type PageCursor,
+  type Place,
+  type Post,
+  type Reason,
+  type Thread,
+} from "../../application/history.js";
+import { jobs, targets } from "./schema.js";
+
+export type Services = {
+  source: HistorySource;
+  readGuild(tx: Transaction, id: string, lock?: "update" | "share"): Promise<Guild | undefined>;
+  addThreads(tx: Transaction, guildId: string, parentId: string, threads: Thread[]): Promise<void>;
+  save(
+    tx: Transaction,
+    event: Post,
+    guild: Guild,
+  ): Promise<{ status: string; transfers: Transfer[] }>;
+  finish(transfers: Transfer[]): Promise<void>;
+};
+type Work = Place & { jobId: string; limit: number | null; cursor: PageCursor };
+function key(work: Place & { jobId: string }) {
+  return and(
+    eq(targets.jobId, work.jobId),
+    eq(targets.guildId, work.guildId),
+    eq(targets.channelId, work.channelId),
+  );
+}
+
+// Serialize targets of a job, but let another worker take a different job.
+async function claim(db: Database): Promise<Work | undefined> {
+  return db.transaction(async (tx) => {
+    const inJob = eq(targets.jobId, jobs.id);
+    const [job] = await tx
+      .select()
+      .from(jobs)
+      .where(
+        and(
+          exists(
+            tx
+              .select()
+              .from(targets)
+              .where(and(inJob, eq(targets.state, "queued"))),
+          ),
+          notExists(
+            tx
+              .select()
+              .from(targets)
+              .where(and(inJob, inArray(targets.state, ["running", "interrupted"]))),
+          ),
+        ),
+      )
+      .orderBy(asc(jobs.requestedAt), asc(jobs.id))
+      .limit(1)
+      .for("update", { skipLocked: true });
+    if (!job) return;
+    const [row] = await tx
+      .select()
+      .from(targets)
+      .where(and(eq(targets.jobId, job.id), eq(targets.state, "queued")))
+      .orderBy(targets.guildId, targets.channelId)
+      .limit(1)
+      .for("update");
+    if (!row) return;
+    const before = row.before ?? firstBefore(job.requestedAt);
+    await tx.update(targets).set({ state: "running", before }).where(key(row));
+    const { jobId, guildId, channelId, scanned, added } = row;
+    return { jobId, guildId, channelId, limit: job.limit, cursor: { before, scanned, added } };
+  });
+}
+async function stop(db: Database | Transaction, work: Work, reason: Reason) {
+  await db
+    .update(targets)
+    .set({ state: reason === "interrupted" ? "interrupted" : "skipped", reason })
+    .where(and(key(work), eq(targets.state, "running")));
+}
+async function check(tx: Transaction, work: Work, services: Services, adding = false) {
+  const guild = await services.readGuild(tx, work.guildId, adding ? "update" : "share");
+  const decision = guild ? decide(guild, work.channelId) : "unknown";
+  if (decision !== "included") {
+    await stop(tx, work, decision);
+    return;
+  }
+  if (!services.source.readable(work)) {
+    await stop(tx, work, "denied");
+    return;
+  }
+  return guild;
+}
+
+async function discoverThreads(db: Database, services: Services, work: Work) {
+  const threads = await services.source.threads(work);
+  if (!threads.length) return true;
+  return db.transaction(async (tx) => {
+    const guild = await check(tx, work, services, true);
+    if (!guild) return false;
+    const known = new Map(guild.nodes.map((n) => [n.id, n]));
+    const unique = new Map(threads.map((t) => [t.id, t]));
+    const fresh = [...unique.values()].filter((t) => !known.has(t.id));
+    await services.addThreads(tx, guild.id, work.channelId, fresh);
+    const rows = [...unique.keys()]
+      .filter((id) => {
+        const node = known.get(id);
+        return !node || (node.kind === "thread" && node.parentId === work.channelId);
+      })
+      .map((channelId) => ({
+        jobId: work.jobId,
+        guildId: guild.id,
+        channelId,
+        state: "queued" as const,
+      }));
+    for (let i = 0; i < rows.length; i += 500)
+      await tx
+        .insert(targets)
+        .values(rows.slice(i, i + 500))
+        .onConflictDoNothing();
+    return true;
+  });
+}
+
+async function record(db: Database, services: Services, work: Work, posts: Post[]) {
+  return db.transaction(async (tx) => {
+    const guild = await check(tx, work, services);
+    if (!guild) return;
+    const transfers: Transfer[] = [];
+    const next = await consume(
+      work.cursor,
+      work.limit,
+      posts,
+      () => services.source.readable(work),
+      async (post) => {
+        if (post.channelId !== work.channelId || post.guildId !== work.guildId)
+          throw Error("取得元が一致しません");
+        const saved = await services.save(tx, post, guild);
+        transfers.push(...saved.transfers);
+        return saved.status === "new";
+      },
+    );
+    const state =
+      next.reason === null ? "running" : next.reason === "denied" ? "skipped" : "completed";
+    await tx
+      .update(targets)
+      .set({ ...next, state })
+      .where(key(work));
+    return { next, transfers };
+  });
+}
+
+export async function runNext(db: Database, services: Services) {
+  const work = await claim(db);
+  if (!work) return false;
+  try {
+    let first = true;
+    for (;;) {
+      const guild = await db.transaction((tx) => check(tx, work, services));
+      if (!guild) break;
+      if (
+        first &&
+        guild.nodes.find((n) => n.id === work.channelId)?.kind === "channel" &&
+        !(await discoverThreads(db, services, work))
+      )
+        break;
+      first = false;
+      const page = await services.source.page(work, work.cursor.before);
+      const result = await record(db, services, work, page);
+      if (!result) break;
+      await services.finish(result.transfers);
+      if (result.next.reason) break;
+      work.cursor = result.next;
+    }
+  } catch (error) {
+    await stop(db, work, error instanceof HistoryDenied ? "denied" : "interrupted");
+  }
+  return true;
+}

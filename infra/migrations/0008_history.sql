@@ -1,0 +1,1 @@
+ALTER TABLE "backup_job_targets" ADD COLUMN "before_id" text;

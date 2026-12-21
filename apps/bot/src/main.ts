@@ -1,19 +1,47 @@
 import { writeFileSync } from "node:fs";
 import { completeFiles, persist, recoverFiles } from "@casru/archive/postgres";
 import { volume } from "@casru/archive/volume";
+import { runNext, type Services } from "@casru/backfill/postgres";
 import { connect } from "@casru/db";
-import { discover, readGuild } from "@casru/scope/postgres";
+import { addThreads, discover, listGuilds, readGuild } from "@casru/scope/postgres";
 import { listenMock } from "@casru/simulator";
 import { PermissionFlagsBits } from "discord.js";
 import { receive } from "./gateway/dispatch.js";
 import { sample, sampleFile } from "./gateway/sample.js";
 import { servers } from "./gateway/servers.js";
+import { archived, synthetic } from "./history/synthetic.js";
 
 if (!["local", "verify"].includes(process.env.APP_ENV ?? "")) throw Error("合成データ専用です");
 const { db, sql } = connect();
 const storage = volume("/attachments");
 await recoverFiles(db, storage);
-for (const server of servers) await discover(db, server);
+const previous = await listGuilds(db);
+for (const server of servers) {
+  const known = previous.find((g) => g.id === server.id);
+  const parentId = server.id + "21";
+  const restored = archived({ guildId: server.id, channelId: parentId })
+    .filter((t) => known?.nodes.some((n) => n.id === t.id && !n.removed && n.accessible))
+    .map((t) => ({ ...t, kind: "thread" as const, parentId, accessible: true }));
+  await discover(db, { ...server, nodes: [...server.nodes, ...restored] });
+}
+const history: Services = {
+  source: synthetic,
+  readGuild,
+  addThreads,
+  save: (tx, post, guild) => persist(tx, post, "manual", async () => guild),
+  finish: (transfers) => completeFiles(db, storage, transfers),
+};
+let stopping = false;
+async function poll() {
+  let busy = false;
+  try {
+    busy = await runNext(db, history);
+  } catch {
+    console.error("手動取得のDB接続を再試行します");
+  }
+  if (!stopping) setTimeout(poll, busy ? 0 : 750).unref();
+}
+void poll();
 await listenMock(sql, async (guildId, channelId) => {
   const node = servers.find((s) => s.id === guildId)?.nodes.find((n) => n.id === channelId);
   if (!node || node.kind === "category") return false;
@@ -50,5 +78,6 @@ await listenMock(sql, async (guildId, channelId) => {
 writeFileSync("/tmp/bot.ready", "mock");
 console.log("模擬Gatewayを開始しました");
 process.once("SIGTERM", async () => {
+  stopping = true;
   await sql.end({ timeout: 2 });
 });

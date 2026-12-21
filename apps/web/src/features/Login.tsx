@@ -2,6 +2,7 @@ import { ArrowRight, KeyRound, Terminal } from "lucide-react";
 import { useState } from "react";
 import { ApiError, api } from "../client";
 import { CrossfadeText } from "../components/CrossfadeText";
+import { TextField } from "../components/TextField";
 
 export function Login({ refresh }: { refresh: () => Promise<void> }) {
   const [pending, setPending] = useState(false);
@@ -37,8 +38,8 @@ export function Login({ refresh }: { refresh: () => Promise<void> }) {
         </div>
         <h1>管理画面にログイン</h1>
         <p>アーカイブの共通パスワードを入力してください。</p>
-        <label htmlFor="password">パスワード</label>
-        <input
+        <TextField
+          label="パスワード"
           id="password"
           type="password"
           name="password"

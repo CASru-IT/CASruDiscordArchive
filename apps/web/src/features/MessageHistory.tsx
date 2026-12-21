@@ -38,55 +38,57 @@ export function MessageHistory({ guild, channel, id, fail, dismiss, missing }: P
   }, [guild, channel, id, run]);
   return (
     <Dialog title="履歴と添付" dismiss={dismiss}>
-      {error ? (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      ) : !versions ? (
-        <p>読み込み中…</p>
-      ) : (
-        <ol className="version-list enter">
-          {versions.map((version) => (
-            <li key={version.revision}>
-              <div className="version-title">
-                <strong>{version.current ? "現在の版" : "以前の版"}</strong>
-                <time dateTime={version.at}>{timestamp.format(new Date(version.at))}</time>
-              </div>
-              <p>{version.content || "（本文なし）"}</p>
-              {version.attachments.map((file) => {
-                const saved = file.status === "saved";
-                const info = (
-                  <>
-                    <Paperclip size={15} />
-                    <span className="truncate">{file.name}</span>
-                    <small>{file.size.toLocaleString("ja-JP")} B</small>
-                    {saved ? (
-                      <ArrowDownToLine size={15} />
-                    ) : (
-                      <small>{fileStates[file.status]}</small>
-                    )}
-                  </>
-                );
-                return saved ? (
-                  <a
-                    download={file.name}
-                    className="file-line"
-                    title={file.name}
-                    key={file.id}
-                    href={api.attachment(guild, channel, id, file.id)}
-                  >
-                    {info}
-                  </a>
-                ) : (
-                  <div className="file-line" key={file.id} title={file.name}>
-                    {info}
-                  </div>
-                );
-              })}
-            </li>
-          ))}
-        </ol>
-      )}
+      <div className="history-body" aria-busy={!versions && !error}>
+        {error ? (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        ) : !versions ? (
+          <p className="delayed">履歴を読み込んでいます…</p>
+        ) : (
+          <ol className="version-list enter">
+            {versions.map((version) => (
+              <li key={version.revision}>
+                <div className="version-title">
+                  <strong>{version.current ? "現在の版" : "以前の版"}</strong>
+                  <time dateTime={version.at}>{timestamp.format(new Date(version.at))}</time>
+                </div>
+                <p>{version.content || "（本文なし）"}</p>
+                {version.attachments.map((file) => {
+                  const saved = file.status === "saved";
+                  const info = (
+                    <>
+                      <Paperclip size={15} />
+                      <span className="truncate">{file.name}</span>
+                      <small>{file.size.toLocaleString("ja-JP")} B</small>
+                      {saved ? (
+                        <ArrowDownToLine size={15} />
+                      ) : (
+                        <small>{fileStates[file.status]}</small>
+                      )}
+                    </>
+                  );
+                  return saved ? (
+                    <a
+                      download={file.name}
+                      className="file-line"
+                      title={file.name}
+                      key={file.id}
+                      href={api.attachment(guild, channel, id, file.id)}
+                    >
+                      {info}
+                    </a>
+                  ) : (
+                    <div className="file-line" key={file.id} title={file.name}>
+                      {info}
+                    </div>
+                  );
+                })}
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
     </Dialog>
   );
 }

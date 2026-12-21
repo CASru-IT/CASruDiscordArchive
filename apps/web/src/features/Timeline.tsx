@@ -1,7 +1,8 @@
 import type { Channel, Erasure, Guild, Message } from "@casru/api-client";
 import { History, PanelRight, Trash2 } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { CrossfadeText } from "../components/CrossfadeText";
+import { useDialog } from "../components/Dialog";
 import { ChannelIcon } from "./ChannelIcon";
 import { EraseMessage } from "./EraseMessage";
 import { MessageHistory } from "./MessageHistory";
@@ -23,7 +24,7 @@ const time = new Intl.DateTimeFormat("ja-JP", {
   minute: "2-digit",
 });
 export function Timeline({ guild, node, open, toggle, fail }: Props) {
-  const { rows, pending, note, simulate, remove } = useConversation(guild.id, node, fail);
+  const { rows, pending, simulate, remove } = useConversation(guild.id, node, fail);
   const list = useMessageList(rows?.at(-1)?.id, rows?.length);
   const conversation = useRef<HTMLDivElement>(null);
   function removed(id: string, result: Erasure | null) {
@@ -81,13 +82,12 @@ export function Timeline({ guild, node, open, toggle, fail }: Props) {
               channel={node.id}
               row={row}
               fail={fail}
-              pending={pending}
               removed={removed}
             />
           ))}
         </div>
       </section>
-      <Simulation node={node} ready={!!rows} pending={pending} note={note} simulate={simulate} />
+      <Simulation node={node} ready={!!rows} pending={pending} simulate={simulate} />
     </main>
   );
 }
@@ -97,23 +97,20 @@ function MessageItem({
   channel,
   row,
   fail,
-  pending,
   removed,
 }: {
   guild: string;
   channel: string;
   row: Message;
   fail: Props["fail"];
-  pending: boolean;
   removed: (id: string, result: Erasure | null) => void;
 }) {
-  const [action, setAction] = useState<"history" | "erase" | "source">();
-  const dismiss = () => setAction(undefined);
+  const { action, open, key, dismiss } = useDialog<"history" | "erase" | "source">();
   const target =
     action === "source" ? row.referenceTarget : { guildId: guild, channelId: channel, id: row.id };
   return (
     <>
-      <article data-message-id={row.id} className="enter">
+      <article data-message-id={row.id} data-deleted={!!row.deletedAt} className="enter">
         <span className="avatar" aria-hidden="true">
           {row.author.slice(0, 1)}
         </span>
@@ -126,8 +123,8 @@ function MessageItem({
             <button
               type="button"
               className="reference"
-              disabled={!row.referenceTarget || pending}
-              onClick={() => setAction("source")}
+              disabled={!row.referenceTarget}
+              onClick={() => open("source")}
             >
               {row.referenceKind === "reply" ? "返信元" : "転送元"}
               {row.referenceTarget ? "を表示" : "は参照できません"}
@@ -135,7 +132,7 @@ function MessageItem({
           )}
           <p>{row.content}</p>
           <div className="post-actions">
-            <button type="button" disabled={pending} onClick={() => setAction("history")}>
+            <button type="button" onClick={() => open("history")}>
               <History size={13} />
               履歴と添付
             </button>
@@ -144,8 +141,7 @@ function MessageItem({
               className="delete-icon"
               aria-label="投稿を削除"
               title="投稿を削除"
-              disabled={pending}
-              onClick={() => setAction("erase")}
+              onClick={() => open("erase")}
             >
               <Trash2 size={14} />
             </button>
@@ -154,6 +150,7 @@ function MessageItem({
       </article>
       {action === "erase" && (
         <EraseMessage
+          key={key}
           guild={guild}
           channel={channel}
           row={row}
@@ -164,6 +161,7 @@ function MessageItem({
       )}
       {(action === "history" || action === "source") && target && (
         <MessageHistory
+          key={key}
           guild={target.guildId}
           channel={target.channelId}
           id={target.id}

@@ -49,14 +49,23 @@ const target = (guild: string, id: string) => `guilds/${guild}/channels/${id}`;
 export type EraseMode = "normal" | "prevent";
 const messagePath = (guild: string, channel: string, id: string) =>
   `${target(guild, channel)}/messages/${id}`;
+export function byteLimitError(value: number | null) {
+  if (value === null) return "";
+  if (value > Number.MAX_SAFE_INTEGER) return "上限は 9,007,199,254,740,991 バイトです。";
+  return Number.isSafeInteger(value) && value >= 0 ? "" : "0 以上の整数を入力してください。";
+}
+
 export const api = {
   history: (guild: string, channel: string, id: string) =>
     requestMessage<Revision[]>(messagePath(guild, channel, id)),
   attachment: (guild: string, channel: string, id: string, file: string) =>
     `/api/${messagePath(guild, channel, id)}/attachments/${file}`,
   getPolicy: () => request<AttachmentPolicy>("attachment-policy"),
-  setPolicy: (policy: AttachmentPolicy) =>
-    request<AttachmentPolicy>("attachment-policy", "PUT", policy),
+  setPolicy: async (policy: AttachmentPolicy) => {
+    const error = byteLimitError(policy.maxBytes);
+    if (error) throw new RangeError(error);
+    return request<AttachmentPolicy>("attachment-policy", "PUT", policy);
+  },
   cleanup: () => request<Cleanup>("attachment-cleanup"),
   erase: (guild: string, channel: string, id: string, mode: EraseMode) => {
     const path = messagePath(guild, channel, id);

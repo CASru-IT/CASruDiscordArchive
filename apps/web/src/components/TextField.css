@@ -1,0 +1,78 @@
+.text-field {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+}
+.text-field label {
+  font-weight: 500;
+  color: #d5d5d7;
+}
+.field-surface {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 0 13px;
+  border-radius: 10px;
+  border: 1px solid #2b2b2f;
+  background: #0c0c0e;
+  color: #929298;
+  transition:
+    background-color var(--motion),
+    border-color var(--panel),
+    box-shadow var(--panel),
+    color var(--panel);
+}
+.field-surface:hover {
+  border-color: #414146;
+}
+.field-surface:focus-within {
+  background: #101012;
+  border-color: #68686e;
+  box-shadow: 0 0 0 3px #ffffff09;
+  color: #c0c0c4;
+}
+.field-surface input {
+  min-width: 0;
+  flex: 1;
+  height: 42px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #eeeeef;
+  font-size: 14px;
+  caret-color: #eee;
+  font-variant-numeric: tabular-nums;
+}
+.field-surface input:disabled {
+  opacity: 0.5;
+}
+.field-surface input::placeholder {
+  color: #83838a;
+  font-size: 13px;
+}
+.field-surface > span {
+  font-size: 12px;
+  font-weight: 500;
+}
+.field-hint {
+  font-size: 12px;
+  line-height: 18px;
+  min-height: 18px;
+  color: var(--muted);
+  transition: color var(--motion);
+}
+.text-field[data-invalid="true"] .field-surface {
+  border-color: #9c5454;
+  box-shadow: 0 0 0 3px #fa666609;
+}
+.text-field[data-invalid="true"] .field-hint {
+  color: #f5a2a2;
+}
+@media (forced-colors: active) {
+  .field-surface:focus-within {
+    outline: 2px solid Highlight;
+  }
+}

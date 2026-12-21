@@ -37,6 +37,10 @@ pnpm check
 
 Bot、管理画面、投稿の保存と索引への反映は後続の開発対象です。実際の投稿や認証情報はGitにも公開Issueにも含めないでください。
 
+## 仕様とテスト
+
+[開発資料の索引](docs/INDEX.md) から、Issueを起点にした作業、GherkinとVitest、ブラウザーでの確認手順をたどれます。`pnpm check` はブラウザー不要の受け入れテストも実行します。
+
 ## 継続的インテグレーション
 
 [Workspace](.github/workflows/workspace.yml) で、main向けのPRとmainへの反映時にDockerを使った検査を実行します。実行権限はリポジトリの読み取りに限定します。

@@ -1,0 +1,22 @@
+import type { APIResponse } from "@playwright/test";
+import { test as base, createBdd } from "playwright-bdd";
+import { buildApp } from "../apps/api/src/app.js";
+import type { Feedback } from "../tools/confirmation.ts";
+export const test = base.extend<{
+  history: Feedback[];
+  healthUrl: string;
+  exchange: { response?: APIResponse };
+}>({
+  history: async ({}, use) => use([]),
+  exchange: async ({}, use) => use({}),
+  healthUrl: async ({}, use) => {
+    const app = buildApp();
+    try {
+      const url = await app.listen({ host: "127.0.0.1", port: 0 });
+      await use(`${url}/api/health`);
+    } finally {
+      await app.close();
+    }
+  },
+});
+export const { Given, When, Then } = createBdd(test);

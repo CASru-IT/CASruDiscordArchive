@@ -1,0 +1,18 @@
+# 開発資料と検証方法
+
+| 作業                  | 仕様・判断の根拠                                                                                             | 検証                                 |
+| --------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------ |
+| モノレポの構成        | [開発環境](../README.md)                                                                                     | `pnpm check`                         |
+| DB移行とPR別の環境    | [ローカル環境](operations/local.md)                                                                          | `pnpm dev:verify`                    |
+| Codexの着手と引き継ぎ | [作業手順](../AGENTS.md)・[開発Skill](../.agents/skills/casru-development/SKILL.md)                          | `pnpm context 4`                     |
+| 成果確認の有効範囲    | [成果確認の仕様](../features/workflow/review.feature)・[確認Skill](../.agents/skills/casru-preview/SKILL.md) | `pnpm test:tools` と `pnpm test:bdd` |
+| 起動確認              | [APIとブラウザーの例](../features/workflow/health.feature)                                                   | `pnpm test:acceptance`               |
+
+## 仕様からテストまで
+
+[README](../README.md) に従って依存を入れ、ブラウザーテストの初回のみ `pnpm exec playwright install chromium` を実行する。開発環境でのGitHub参照には認証済みのGitHub CLIを使う。
+
+1. `pnpm context 4` を実行し、子Issue #4と親Issue #1の背景、受け入れ条件、判断の記録、資料の索引を確認する。番号を変えればほかのIssueも調べられる。
+2. [仕様のルール](../features/AGENTS.md) に沿って例を追加する。`pnpm bdd:gen` は未定義のステップを行番号付きで報告する。生成先の `.features-gen/` は直接編集しない。
+3. ステップを用意して `pnpm test:bdd` でドメインとAPIを検証する。画面を含むときは `pnpm test:acceptance` を使う。実装前に期待値の不一致を確認する。設定ミスや未定義ステップだけでは振る舞いのテストにならない。
+4. `pnpm test` で各パッケージ、`pnpm test:tools` で開発ツールの単体テストを実行する。失敗を確認したテストを通し、整理後に同じ条件で再検査する。確認した内容をPRに残す。

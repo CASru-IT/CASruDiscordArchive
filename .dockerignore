@@ -23,3 +23,10 @@
 **/node_modules
 **/.local
 **/dist
+
+!features/**/*.feature
+!features/**/*.ts
+!features/AGENTS.md
+!playwright.config.ts
+!.agents/skills/*/SKILL.md
+!.github/**/*.md

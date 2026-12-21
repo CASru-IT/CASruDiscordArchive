@@ -15,12 +15,17 @@
     "lint": "biome check .",
     "format": "biome check --write .",
     "arch": "depcruise --config .dependency-cruiser.cjs apps packages",
-    "check": "pnpm lint && pnpm arch && pnpm typecheck && pnpm build && pnpm test",
+    "check": "pnpm lint && pnpm arch && pnpm typecheck && pnpm build && pnpm test && pnpm test:tools && pnpm test:bdd",
     "dev:up": "node tools/local.ts up",
     "dev:down": "node tools/local.ts down",
     "dev:verify": "node tools/local.ts verify",
     "preview:pr": "node tools/local.ts preview",
-    "preview:stop": "node tools/local.ts stop"
+    "preview:stop": "node tools/local.ts stop",
+    "test:tools": "vitest run tools",
+    "bdd:gen": "bddgen",
+    "test:bdd": "pnpm bdd:gen && playwright test --project=domain --project=api",
+    "test:acceptance": "pnpm bdd:gen && playwright test",
+    "context": "node tools/context.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
@@ -28,6 +33,9 @@
     "@types/node": "24.10.1",
     "dependency-cruiser": "18.9.1",
     "turbo": "2.11.17",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "@playwright/test": "1.66.1",
+    "playwright-bdd": "10.0.0",
+    "vitest": "5.1.2"
   }
 }

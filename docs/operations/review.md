@@ -50,7 +50,7 @@ Node.js とGitHub CLIを[開発環境](../../README.md)のとおりに準備し�
   set -eu
   dir=$(mktemp -d)
   git fetch https://github.com/CASru-IT/CASruDiscordArchive.git refs/heads/main
-  git archive -o "$dir/trusted.tar" FETCH_HEAD tools/review.ts tools/registration.ts tools/confirmation.ts tools/policy.ts
+  git archive -o "$dir/trusted.tar" FETCH_HEAD tools/review.ts tools/registration.ts tools/confirmation.ts tools/policy.ts tools/cycle.ts
   tar -xf "$dir/trusted.tar" -C "$dir"
   cd "$dir"
   node tools/review.ts < "$OLDPWD/.local/review.json"

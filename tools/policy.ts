@@ -1,3 +1,5 @@
+import { type Revision, verifyCycle } from "./cycle.ts";
+
 const type = "(?:feat|fix|refactor|perf|test|docs|style|build|ci|chore|revert|spec|ai|arch)";
 const subject = new RegExp(`^${type}(?:\\([a-z][a-z0-9-]*\\))?!?: \\S[^\\r\\n]*$`, "u");
 const branch = new RegExp(`^${type}/([1-9]\\d*)-[a-z0-9]+(?:-[a-z0-9]+)*$`);
@@ -29,7 +31,14 @@ function section(body: string, heading: string) {
       .trim() ?? ""
   );
 }
-type Change = { title: string; branch: string; subjects: string[]; body: string; files: string[] };
+type Change = {
+  commits?: Revision[];
+  title: string;
+  branch: string;
+  subjects: string[];
+  body: string;
+  files: string[];
+};
 type Issue = { number: number; body: string | null; title: string; pull_request?: unknown };
 export function linked(body: string) {
   const links = [...plain(body).matchAll(/^Closes #([1-9]\d*)\s*$/gim)];
@@ -54,6 +63,8 @@ export function evaluate(change: Change, issue?: Issue, tracked: readonly string
     errors.push("すべてのコミットにConventional Commitsを適用してください");
   for (const label of ["変更内容", "検証", "関連資料"])
     if (!section(change.body, label)) errors.push(`未記入 ${label}`);
+  if (change.commits)
+    errors.push(...verifyCycle(change.title, change.commits, section(change.body, "検証")));
   const references = section(change.body, "関連資料");
   const paths = Array.from(
     references.matchAll(

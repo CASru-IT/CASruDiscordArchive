@@ -11,18 +11,16 @@ import type {
 
 export const missingRecord = "対象の記録が見つかりません。";
 
+const errorMessages: Partial<Record<number, string>> = {
+  400: "入力内容を確認してください。",
+  404: missingRecord,
+  429: "試行が多すぎます。1分後にもう一度お試しください。",
+};
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number) {
-    super(
-      status === 404
-        ? missingRecord
-        : status === 400
-          ? "入力内容を確認してください。"
-          : status === 429
-            ? "試行が多すぎます。1分後にもう一度お試しください。"
-            : "通信に失敗しました。もう一度お試しください。",
-    );
+    super(errorMessages[status] ?? "通信に失敗しました。もう一度お試しください。");
     this.status = status;
   }
 }

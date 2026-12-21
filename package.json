@@ -10,7 +10,7 @@
   },
   "scripts": {
     "build": "turbo run build",
-    "typecheck": "tsc -p tools && turbo run typecheck",
+    "typecheck": "turbo run typecheck && tsc -p tools",
     "test": "turbo run test",
     "lint": "biome check .",
     "format": "biome check --write .",

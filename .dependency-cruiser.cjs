@@ -7,5 +7,6 @@ module.exports = {
     doNotFollow: { path: "node_modules" },
     exclude: { path: "(^|/)(dist|coverage)/" },
     tsPreCompilationDeps: true,
+    tsConfig: { fileName: "tools/tsconfig.arch.json" },
   },
 };

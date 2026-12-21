@@ -46,7 +46,8 @@ function command({ harness, model, effort }: Candidate, prompt: string) {
           "-p",
           ...flags,
           "--output-format",
-          "json",
+          "stream-json",
+          "--verbose",
           "--no-session-persistence",
           "--safe-mode",
           "--tools",
@@ -94,7 +95,11 @@ function childEnvironment() {
 
 // Never infer a retry or approval from a reviewer's free-form reply.
 function failure(diagnostic: string): Attempt {
-  if (/insufficient[_ ]quota|billing|payment required|credit balance|usage limit/i.test(diagnostic))
+  if (
+    /quota|billing|payment required|credit (?:balance|limit)|(?:usage|spend(?:ing)?|cost|monthly|budget)[_ -]limit|exceeded (?:your )?budget/i.test(
+      diagnostic,
+    )
+  )
     return { status: "billing" };
   if (
     /\b(401|403|unauthorized|forbidden|auth(?:entication)?|permission denied|login|sign in|api key)\b/i.test(
@@ -109,7 +114,7 @@ function failure(diagnostic: string): Attempt {
   )
     return { status: "unsupported" };
   if (
-    /\b(?:HTTP(?:\/\d(?:\.\d)?)?\s+(?:429|502|503|504)|ECONNRESET|ETIMEDOUT|EAI_AGAIN|rate_limit_exceeded)\b/i.test(
+    /\b(?:HTTP(?:\/\d(?:\.\d)?)?\s+(?:502|503|504)|ECONNRESET|ETIMEDOUT|EAI_AGAIN|rate_limit_exceeded|rate limit(?:ed| exceeded))\b/i.test(
       diagnostic,
     )
   )
@@ -117,61 +122,78 @@ function failure(diagnostic: string): Attempt {
   return { status: "unknown" };
 }
 
-// For a failed process, a final error event takes precedence over stale retry logs.
-function failedAttempt(harness: Candidate["harness"], stdout: string, stderr: string): Attempt {
-  const log = failure(stderr);
-  const data = stdout.trim();
-  if (!data || log.status === "auth" || log.status === "billing") return log;
-  const end = JSON.parse(harness === "claude" ? data : data.slice(data.lastIndexOf("\n") + 1));
-  let message: unknown;
-  switch (harness) {
-    case "codex":
-      if (end.type === "turn.failed") message = end.error?.message;
-      if (end.type === "error") message = end.message;
-      break;
-    case "claude":
-      if (end.type === "result" && end.is_error === true) message = end.result;
-      break;
-    case "antigravity":
-      if (end.event === "result" && end.result?.status === "ERROR") message = end.result.error;
-      break;
-  }
-  if (typeof message !== "string") return { status: "invalid" };
-  const final = failure(message);
-  return final.status === "transient" && log.status === "unsupported" ? log : final;
-}
-
-function response(candidate: Candidate, stdout: string): string | undefined {
-  if (candidate.harness === "claude") {
-    const out = JSON.parse(stdout);
-    if (out.model && out.model !== candidate.model) return;
-    if (out.type === "result" && out.subtype === "success" && out.is_error === false)
-      return out.result;
-    return;
-  }
+// Inspect the entire trace, including failed attempts, before acting on the final event.
+function inspect(candidate: Candidate, stdout: string) {
   const events = stdout
     .trim()
     .split("\n")
+    .filter(Boolean)
     .map((line) => JSON.parse(line));
-  if (
-    events.some(
-      (e) =>
-        e.type === "error" ||
-        e.type === "turn.failed" ||
-        e.event === "error" ||
-        (e.init?.model && e.init.model !== candidate.model) ||
-        (e.model && e.model !== candidate.model),
+  for (const e of events) {
+    const step = e.step_update;
+    if (
+      (e.init?.model && e.init.model !== candidate.model) ||
+      (e.model && e.model !== candidate.model) ||
+      (e.item && !["agent_message", "reasoning"].includes(e.item.type)) ||
+      step?.step_type === "tool" ||
+      step?.tool_name ||
+      step?.tool_info ||
+      step?.subagent_info ||
+      e.parent_tool_use_id ||
+      e.type === "tool_progress" ||
+      e.type === "tool_use_summary" ||
+      (Array.isArray(e.message?.content) &&
+        e.message.content.some((block: { type?: string }) => block.type?.includes("tool_")))
     )
-  )
-    return;
-  const end = events.at(-1);
-  if (candidate.harness === "antigravity") {
-    if (end?.event === "result" && end.result?.status === "SUCCESS") return end.result.response;
-    return;
+      return;
   }
-  if (end?.type !== "turn.completed") return;
-  return events.findLast((e) => e.type === "item.completed" && e.item?.type === "agent_message")
-    ?.item.text;
+  const end = events.at(-1);
+  const failed = events.some(
+    (e) => e.type === "error" || e.type === "turn.failed" || e.event === "error",
+  );
+  switch (candidate.harness) {
+    case "codex":
+      return {
+        diagnostic:
+          end?.type === "turn.failed"
+            ? end.error?.message
+            : end?.type === "error"
+              ? end.message
+              : undefined,
+        reply:
+          !failed && end?.type === "turn.completed"
+            ? events.findLast(
+                (e) => e.type === "item.completed" && e.item?.type === "agent_message",
+              )?.item.text
+            : undefined,
+      };
+    case "claude": {
+      const result = end?.type === "result" ? end : undefined;
+      return {
+        diagnostic: result?.is_error === true ? result.result : undefined,
+        reply:
+          !failed && result?.subtype === "success" && result.is_error === false
+            ? result.result
+            : undefined,
+      };
+    }
+    case "antigravity": {
+      const result = end?.event === "result" ? end.result : undefined;
+      return {
+        diagnostic: result?.status === "ERROR" ? result.error : undefined,
+        reply: !failed && result?.status === "SUCCESS" ? result.response : undefined,
+      };
+    }
+  }
+}
+
+// For a failed process, a final error event takes precedence over stale retry logs.
+function failedAttempt(diagnostic: unknown, stdout: string, stderr: string): Attempt {
+  const log = failure(stderr);
+  if (!stdout.trim() || log.status === "auth" || log.status === "billing") return log;
+  if (typeof diagnostic !== "string") return { status: "invalid" };
+  const final = failure(diagnostic);
+  return final.status === "transient" && log.status === "unsupported" ? log : final;
 }
 
 export function invoke(
@@ -193,14 +215,16 @@ export function invoke(
       killSignal: "SIGKILL",
       maxBuffer: 4 * 1024 * 1024,
     });
+    const trace = inspect(candidate, run.stdout ?? "");
+    if (!trace) return { status: "invalid" };
     if (run.error) {
       const code = (run.error as NodeJS.ErrnoException).code;
       if (code === "ETIMEDOUT") return { status: "transient" };
       return { status: code === "ENOENT" ? "unsupported" : "unknown" };
     }
     if (run.signal) return { status: "unknown" };
-    if (run.status !== 0) return failedAttempt(candidate.harness, run.stdout, run.stderr);
-    const text = response(candidate, run.stdout);
+    if (run.status !== 0) return failedAttempt(trace.diagnostic, run.stdout, run.stderr);
+    const text = trace.reply;
     const result = typeof text === "string" && parseResult(text, request);
     if (!result) return { status: "invalid" };
     return {

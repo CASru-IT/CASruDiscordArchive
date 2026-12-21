@@ -64,6 +64,16 @@ export async function verifyAuth(url: string, passwordFile: string, expire: () =
     maxBytes: 1000,
     excludedExtensions: ["exe"],
   });
+  const headers = { origin: url, cookie: second, "x-casru": "1" };
+  const remove = `${url}/api/guilds/9210/channels/9211/messages/9212/erasure`;
+  assert.equal((await fetch(remove, { method: "POST", headers: { "x-casru": "1" } })).status, 401);
+  assert.equal((await fetch(remove, { method: "POST", headers: { cookie: second } })).status, 403);
+  for (let i = 0; i < 2; i++) {
+    const removed = await fetch(remove, { method: "POST", headers });
+    assert.equal(removed.status, 200);
+    assert.deepEqual(await removed.json(), { blocked: true, pending: 0 });
+  }
+  assert.equal((await fetch(download, { headers })).status, 404);
   const response = await fetch(`${url}/api/session`, {
     method: "DELETE",
     headers: { origin: url, "x-casru": "1", cookie: second },

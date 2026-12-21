@@ -32,7 +32,7 @@ export async function verify() {
     const firstUrl = await first.up();
     const migrations = query(first, "SELECT count(*) FROM drizzle.__drizzle_migrations");
     assert.ok(Number(migrations) > 0);
-    for (const suite of ["storage", "files"])
+    for (const suite of ["storage", "files", "erasure"])
       first.compose(
         "exec",
         "-T",

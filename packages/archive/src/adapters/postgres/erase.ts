@@ -12,7 +12,10 @@ export async function pendingRemovals(db: Database) {
 
 export async function discardUnpublished(db: Database, storage: Remove, key: string) {
   // The original erasure may already have finished before the transfer wrote its bytes.
-  await db.insert(cleanup).values({ key }).onConflictDoNothing();
+  await db
+    .insert(cleanup)
+    .values({ key })
+    .onConflictDoUpdate({ target: cleanup.key, set: { writing: false } });
   await removeKeys(db, storage, [key]);
 }
 
@@ -35,7 +38,7 @@ export async function retryRemovals(db: Database, storage: Remove) {
   const due = await db
     .select({ key: cleanup.key })
     .from(cleanup)
-    .where(lte(cleanup.next, sql`now()`))
+    .where(and(eq(cleanup.writing, false), lte(cleanup.next, sql`now()`)))
     .orderBy(cleanup.next)
     .limit(100);
   await removeKeys(
@@ -72,22 +75,25 @@ export async function erase(
     }
     if (prevent) await tx.insert(blocked).values({ guildId, id }).onConflictDoNothing();
     const rows = await tx
-      .select({ key: files.key })
+      .select({ key: files.key, status: files.status })
       .from(files)
       .where(and(eq(files.messageId, id), isNotNull(files.key)));
-    const keys = rows.flatMap((row) => (row.key ? [row.key] : []));
-    if (keys.length)
-      await tx
-        .insert(cleanup)
-        .values(keys.map((key) => ({ key })))
-        .onConflictDoNothing();
+    const tasks = rows.flatMap(({ key, status }) =>
+      key ? [{ key, writing: status === "pending" }] : [],
+    );
+    if (tasks.length) await tx.insert(cleanup).values(tasks).onConflictDoNothing();
+    const keys = tasks.map((task) => task.key);
     await tx.delete(messages).where(eq(messages.id, id));
     await tx.insert(outbox).values({ id });
-    return { blocked: prevent || !!prior, keys };
+    return {
+      blocked: prevent || !!prior,
+      keys,
+      ready: tasks.filter((t) => !t.writing).map((t) => t.key),
+    };
   });
   if (!result) return;
   const { keys } = result;
-  await removeKeys(db, storage, keys);
+  await removeKeys(db, storage, result.ready ?? []);
   const [row] = keys.length
     ? await db.select({ pending: count() }).from(cleanup).where(inArray(cleanup.key, keys))
     : [];

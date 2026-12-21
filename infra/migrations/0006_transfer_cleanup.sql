@@ -1,0 +1,1 @@
+ALTER TABLE "attachment_cleanup" ADD COLUMN "writing" boolean DEFAULT false NOT NULL;

@@ -14,8 +14,8 @@ import {
   unrestricted,
 } from "../../domain/attachments.js";
 import { allowed, lock, visible } from "./access.js";
-import { discardUnpublished } from "./erase.js";
-import { files, links, messages, outbox, policy } from "./schema.js";
+import { discardUnpublished, retryRemovals } from "./erase.js";
+import { cleanup, files, links, messages, outbox, policy } from "./schema.js";
 
 export async function getPolicy(db: Database | Transaction): Promise<AttachmentPolicy> {
   const [row] = await db
@@ -71,7 +71,11 @@ export async function completeFiles(db: Database, storage: Storage, transfers: T
       eq(files.status, "pending"),
     );
     const [reservation] = await db.select({ id: files.id }).from(files).where(pending);
-    if (!reservation) continue;
+    if (!reservation) {
+      // Erased while queued, before a writer received the reservation.
+      await db.update(cleanup).set({ writing: false }).where(eq(cleanup.key, key));
+      continue;
+    }
     const status = await copyFile(storage, item);
     const published = await db.transaction(async (tx) => {
       await lock(tx, messageId);
@@ -86,10 +90,11 @@ export async function completeFiles(db: Database, storage: Storage, transfers: T
         .where(pending)
         .returning({ id: files.id });
       if (!changed.length) return false;
+      if (status !== "saved") await tx.insert(cleanup).values({ key }).onConflictDoNothing();
       await tx.insert(outbox).values({ id: messageId });
       return true;
     });
-    if (!published && status === "saved") {
+    if (!published || status !== "saved") {
       const [known] = await db
         .select({ id: files.id })
         .from(files)
@@ -101,6 +106,9 @@ export async function completeFiles(db: Database, storage: Storage, transfers: T
 
 // The single ingest process runs recovery before accepting events. It never retries a download.
 export async function recoverFiles(db: Database, storage: Storage) {
+  // After process restart no previous transfer can create a file for these keys.
+  await db.update(cleanup).set({ writing: false }).where(eq(cleanup.writing, true));
+  await retryRemovals(db, storage);
   const pending = await db
     .select({ key: files.key })
     .from(files)

@@ -29,6 +29,24 @@ for (const [harness, program] of [
     expect(prompt).toContain(exampleRequest.target);
     expect(prompt).not.toContain("private-probe");
   });
+  it(`${harness}は失敗欄で一時障害を確認できれば次の候補に渡す`, () => {
+    const t = trial([`${harness}/diagnostic-temporary`, "codex/other"]);
+    expect(t.calls).toHaveLength(2);
+    expect(t.last).toMatchObject({ action: "finish", candidate: { model: "other" } });
+  });
+  it.each(["unknown", "auth", "quota"])(
+    `${harness}は失敗欄の%sを一時障害と取り違えない`,
+    (kind) => {
+      const t = trial([`${harness}/diagnostic-${kind}`, "codex/other"]);
+      expect(t.calls).toHaveLength(1);
+      expect(t.last).toMatchObject({ action: "stop", reason: kind === "quota" ? "billing" : kind });
+    },
+  );
+  it(`${harness}は指摘文中の障害例を再試行の理由にしない`, () => {
+    const t = trial([`${harness}/review-text`, "codex/other"]);
+    expect(t.calls).toHaveLength(1);
+    expect(t.last).toMatchObject({ action: "finish", result: { decision: "changes" } });
+  });
   it(`${harness}は未完了の応答を承認しない`, () => {
     const t = trial([`${harness}/incomplete`, "claude/other"]);
     expect(t.status).not.toBe(0);

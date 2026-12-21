@@ -19,3 +19,12 @@ When("すべての候補が一時的に利用できない", async ({ delegation 
 Then("未承認のまま起動元に標準サブエージェントの手配を返す", async ({ delegation }) => {
   expect(delegation.at(-1)).toEqual({ action: "native" });
 });
+
+When("委任先が一時障害も記録したが認証失敗で終了する", async ({ delegation }) => {
+  const run = trial(["claude/diagnostic-auth", "antigravity/other"]);
+  expect(run.calls.map((c) => c.name)).toEqual(["claude"]);
+  delegation.push(...run.messages);
+});
+Then("次の候補に渡さず認証の確認を求める", async ({ delegation }) => {
+  expect(delegation.at(-1)).toEqual({ action: "stop", reason: "auth" });
+});

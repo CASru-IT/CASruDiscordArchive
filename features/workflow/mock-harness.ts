@@ -33,6 +33,26 @@ if (failures.has(model)) {
   console.error(failures.get(model));
   process.exit(1);
 }
+if (model.startsWith("diagnostic-")) {
+  const diagnostic = {
+    "diagnostic-temporary": "HTTP 503 Service Unavailable",
+    "diagnostic-unknown": "The request was rejected",
+    "diagnostic-auth": "HTTP 401 Unauthorized",
+    "diagnostic-quota": "HTTP 429 insufficient_quota",
+  }[model];
+  if (model !== "diagnostic-temporary") console.error("HTTP 503");
+  if (name === "codex")
+    console.log(JSON.stringify({ type: "turn.failed", error: { message: diagnostic } }));
+  if (name === "claude")
+    console.log(
+      JSON.stringify({ type: "result", subtype: "success", is_error: true, result: diagnostic }),
+    );
+  if (name === "agy")
+    console.log(
+      JSON.stringify({ event: "result", result: { status: "ERROR", error: diagnostic } }),
+    );
+  process.exit(1);
+}
 const result = {
   target: "PR #17",
   sha: "a".repeat(40),
@@ -43,6 +63,10 @@ if (model === "stale") result.sha = "b".repeat(40);
 if (model === "wrong") result.target = "PR #18";
 if (model === "empty") result.reason = "   ";
 if (model === "changes") result.decision = "changes";
+if (model === "review-text") {
+  result.decision = "changes";
+  result.reason = "HTTP 503 の事例をテストで確認できない";
+}
 if (model === "report") result.decision = "report";
 const text = model === "invalid" ? "approved" : JSON.stringify(result);
 const log = (row: unknown) => console.log(JSON.stringify(row));

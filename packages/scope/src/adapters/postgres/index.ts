@@ -1,6 +1,6 @@
 import type { Database, Transaction } from "@casru/db";
 import { and, asc, eq } from "drizzle-orm";
-import { decide, type Guild, type Rule } from "../../domain/selection.js";
+import { type Guild, type Rule, reopenedIds } from "../../domain/selection.js";
 import { channels, guilds, rules } from "./schema.js";
 
 function identity(guildId: string, id: string) {
@@ -51,10 +51,8 @@ async function markReopened(tx: Transaction, before: Guild) {
   const after = await readGuild(tx, before.id);
   if (!after) return;
   const since = new Date();
-  for (const node of after.nodes) {
-    if (decide(before, node.id) !== "included" && decide(after, node.id) === "included") {
-      await tx.update(channels).set({ since }).where(identity(before.id, node.id));
-    }
+  for (const id of reopenedIds(before, after)) {
+    await tx.update(channels).set({ since }).where(identity(before.id, id));
   }
 }
 export function discover(

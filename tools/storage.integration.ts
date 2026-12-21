@@ -74,9 +74,26 @@ try {
       (error.cause as { constraint_name?: string })?.constraint_name === "fail_outbox",
   );
   await counts("9105", 0);
+  const firstPost = {
+    ...event,
+    id: "9107",
+    channelId: "9110",
+    createdAt: new Date().toISOString(),
+  };
+  await wait(5);
+  await discover(db, {
+    id: guildId,
+    name: "試験",
+    nodes: [
+      { id: channelId, name: "試験", kind: "channel", parentId: null, accessible: true },
+      { id: "9110", name: "新規", kind: "thread", parentId: channelId, accessible: true },
+    ],
+  });
+  assert.equal(await save(firstPost), "new");
   await setRule(db, guildId, channelId, "exclude");
   await wait(5);
   await setRule(db, guildId, channelId, "inherit");
+  assert.equal(await save({ ...firstPost, id: "9108" }), "skipped");
   assert.equal(await save({ ...event, id: "9106" }), "skipped");
   assert.equal(await save({ ...event, id: "9106" }, "manual"), "new");
 } finally {

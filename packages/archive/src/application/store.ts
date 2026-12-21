@@ -12,8 +12,13 @@ export async function store(port: StorePort, event: Observation, source: "live" 
   const target = guild.nodes.find((n) => n.id === event.channelId);
   if (guild.id !== event.guildId || !target || target.kind === "category") return "skipped";
   if (source === "live" && event.kind === "create") {
-    const since = target.since;
-    const start = Math.max(Date.parse(guild.enabledSince), since ? Date.parse(since) : 0);
+    const parentSince =
+      target.kind === "thread" ? guild.nodes.find((n) => n.id === target.parentId)?.since : null;
+    const start = Math.max(
+      Date.parse(guild.enabledSince),
+      target.since ? Date.parse(target.since) : 0,
+      parentSince ? Date.parse(parentSince) : 0,
+    );
     if (!(Date.parse(event.createdAt) >= start)) return "skipped";
   }
   if (await port.blocked(event.guildId, event.id)) return "blocked";

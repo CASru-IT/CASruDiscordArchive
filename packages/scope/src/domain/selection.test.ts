@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { decide, type Guild, type Node } from "./selection.js";
+import { decide, type Guild, type Node, reopenedIds } from "./selection.js";
 
 const category: Node = {
   id: "10",
@@ -80,4 +80,10 @@ it("親不明とカテゴリなしを区別し、例外で閲覧権限を超え�
   expect(
     decide({ ...guild, nodes: [category, channel, { ...thread, rule: "include" }] }, "12"),
   ).toBe("excluded");
+});
+it("新しく検出したスレッドの初投稿は復帰時刻で切り捨てない", () => {
+  const before = { ...guild, nodes: [category, channel] };
+  const after: Guild = { ...guild, nodes: [category, { ...channel, rule: "include" }, thread] };
+  expect(reopenedIds(before, after)).toEqual(["11"]);
+  expect(reopenedIds(guild, after)).toEqual(["11", "12"]);
 });

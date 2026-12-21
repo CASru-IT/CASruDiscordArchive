@@ -28,3 +28,41 @@ When("途中のコミットの件名が「作業中」になっている", async
 Then("コミットの書式エラーで検査を止める", async ({ policy }) => {
   expect(policy.errors).toEqual([expect.stringContaining("コミット")]);
 });
+
+When("テストと実装が「{word}」のPRを検査する", async ({ policy }, order: string) => {
+  const red = {
+    sha: "a".repeat(40),
+    subject: "test(archive): 投稿の保存を検証する",
+    files: ["features/archive/save.feature"],
+    removed: [],
+  };
+  const green = {
+    sha: "b".repeat(40),
+    subject: title,
+    files: ["packages/archive/src/store.ts"],
+    removed: [],
+  };
+  const commits =
+    order === "実装先行"
+      ? [green, red]
+      : order === "同じコミット"
+        ? [{ ...green, files: [...red.files, ...green.files] }]
+        : [red, green];
+  const evidence = "- Red `aaaaaaaaaaaa` 0件\n- Green `bbbbbbbbbbbb` 1件\n- 再現　`pnpm test:bdd`";
+  if (order === "Web設定と混在") red.files.push("infra/web.conf");
+  const proof =
+    order === "準備のみ"
+      ? evidence.replace("pnpm test:bdd", "pnpm install --frozen-lockfile")
+      : evidence;
+  const input = {
+    ...change,
+    commits,
+    body: order === "検証の記録なし" ? change.body : change.body.replace("成功", proof),
+    subjects: commits.map((c) => c.subject),
+    files: [...change.files, ...green.files, ...red.files],
+  };
+  Object.assign(policy, evaluate(input, issue));
+});
+Then("開発順序の検査を「{word}」", async ({ policy }, result: string) => {
+  expect(policy.errors.length > 0).toEqual(result === "止める");
+});

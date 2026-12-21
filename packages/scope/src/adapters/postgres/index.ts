@@ -1,6 +1,6 @@
 import type { Database, Transaction } from "@casru/db";
 import { and, asc, eq } from "drizzle-orm";
-import { type Guild, type Rule, reopenedIds } from "../../domain/selection.js";
+import { type Guild, type Rule, reopenedIds, type SourceChange } from "../../domain/selection.js";
 import { channels, guilds, rules } from "./schema.js";
 
 function identity(guildId: string, id: string) {
@@ -22,16 +22,20 @@ export async function readGuild(
   return {
     id,
     name: row.name,
+    source: row.source,
     enabledSince: row.enabledSince?.toISOString() ?? null,
-    nodes: list.map(({ channel: { id, name, kind, accessible, parentId, since }, rule }) => ({
-      id,
-      name,
-      kind,
-      accessible,
-      parentId,
-      rule: rule ?? "inherit",
-      since: since?.toISOString() ?? null,
-    })),
+    nodes: list.map(
+      ({ channel: { id, name, kind, accessible, removed, parentId, since }, rule }) => ({
+        id,
+        name,
+        kind,
+        accessible,
+        removed,
+        parentId,
+        rule: rule ?? "inherit",
+        since: since?.toISOString() ?? null,
+      }),
+    ),
   };
 }
 export function listGuilds(db: Database) {
@@ -57,7 +61,9 @@ async function markReopened(tx: Transaction, before: Guild) {
 }
 export function discover(
   db: Database,
-  guild: Pick<Guild, "name" | "id"> & { nodes: Omit<Guild["nodes"][number], "rule" | "since">[] },
+  guild: Pick<Guild, "name" | "id"> & {
+    nodes: Omit<Guild["nodes"][number], "rule" | "since" | "removed">[];
+  },
 ) {
   return db.transaction(async (tx) => {
     const { id, name } = guild;
@@ -66,6 +72,7 @@ export function discover(
       .values({ id, name })
       .onConflictDoUpdate({ target: guilds.id, set: { name } });
     const before = await readGuild(tx, id, "update");
+    await tx.update(guilds).set({ source: "available" }).where(eq(guilds.id, id));
     // A discovery is a complete snapshot. Missing channels remain readable but cannot receive new events.
     await tx.update(channels).set({ accessible: false }).where(eq(channels.guildId, id));
     for (const node of guild.nodes) {
@@ -79,10 +86,27 @@ export function discover(
             kind: node.kind,
             parentId: node.parentId,
             accessible: node.accessible,
+            removed: false,
           },
         });
     }
     if (before) await markReopened(tx, before);
+  });
+}
+
+// Never discard a recorded hierarchy or infer message deletion from loss of access.
+export function markSource(db: Database, change: SourceChange) {
+  return db.transaction(async (tx) => {
+    const { guildId, state } = change;
+    if (state !== "removed") {
+      await tx.update(guilds).set({ source: state }).where(eq(guilds.id, guildId));
+      return;
+    }
+    await tx.select({ id: guilds.id }).from(guilds).where(eq(guilds.id, guildId)).for("update");
+    await tx
+      .update(channels)
+      .set({ removed: true, accessible: false })
+      .where(identity(guildId, change.channelId));
   });
 }
 

@@ -18,3 +18,9 @@
 返信・転送の元投稿から記録するのは種別と取得できたメッセージIDだけ。参照先IDが不明なら未解決として扱う。IDは文字列のまま渡す。本文のない転送について、スナップショットから元の本文や添付を補わない。
 
 `pnpm --filter @casru/bot test` と `pnpm test:bdd` を実行する。実際の権限と取得可否はBotの接続試験で別途確認する。
+
+## 削除通知と取得元の状態
+
+[DiscordのGatewayイベント](https://docs.discord.com/developers/events/gateway-events#message-delete)の `MESSAGE_DELETE` と `MESSAGE_DELETE_BULK` はキャッシュに依存しない。通知のIDを使い、同じ投稿への書き込みは受信順に処理する。DMと記録のない投稿に削除用の空のレコードは作らない。
+
+チャンネル・スレッドの削除通知では取得元に `removed` を設定する。スレッドのアーカイブ、閲覧権限の不足、一覧に見当たらないことだけでは削除と断定しない。サーバーの `source` は一時障害なら `unavailable`、Botが離脱した場合は `left` とする。どの場合も記録済みの階層と[投稿の履歴](storage.md#版の読み出し)は読める。完全な階層を再検出したらアクセス可否と対象復帰時刻を再評価する。

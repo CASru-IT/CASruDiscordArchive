@@ -1,4 +1,6 @@
+import { EventEmitter } from "node:events";
 import { expect } from "@playwright/test";
+import { bindGateway } from "../../apps/bot/src/gateway/dispatch.js";
 import { normalize } from "../../apps/bot/src/gateway/normalize.js";
 import { Then, When } from "../fixtures.ts";
 
@@ -29,4 +31,46 @@ Then("転送関係と参照先IDだけを元投稿の情報として残す", asy
     author: "送信者",
     reference: { kind: "forward", id: "42" },
   });
+});
+
+When("投稿の翌日に編集済みのメッセージを初めて取得する", async ({ discord }) => {
+  discord.event = normalize("create", {
+    ...base,
+    author: { username: "葵" },
+    content: "訂正版",
+    createdTimestamp: 0,
+    editedTimestamp: 86400000,
+  });
+});
+Then("投稿日時と取得できた版の編集日時を区別して残す", async ({ discord }) => {
+  expect(discord.event).toMatchObject({
+    content: "訂正版",
+    createdAt: "1970-01-01T00:00:00.000Z",
+    editedAt: "1970-01-02T00:00:00.000Z",
+  });
+});
+When("サーバーで1件の削除と2件の一括削除が届き、続いてDMの削除が届く", async ({ discord }) => {
+  const results: unknown[] = [];
+  const client = Object.assign(new EventEmitter(), {
+    ws: new EventEmitter(),
+    channels: { cache: new Map() },
+  });
+  bindGateway(
+    client as unknown as Parameters<typeof bindGateway>[0],
+    async (event) => {
+      results.push(event);
+      return true;
+    },
+    async () => {},
+  );
+  const where = { guild_id: "1", channel_id: "20" };
+  client.ws.emit("MESSAGE_DELETE", { ...where, id: "121" });
+  client.ws.emit("MESSAGE_DELETE_BULK", { ...where, ids: ["122", "123"] });
+  client.ws.emit("MESSAGE_DELETE", { channel_id: "21", id: "124" });
+  discord.event = results;
+});
+Then("サーバー内の3件だけが本文のない削除通知として保存先へ渡る", async ({ discord }) => {
+  await expect
+    .poll(() => discord.event, { timeout: 600 })
+    .toEqual(["121", "122", "123"].map((id) => ({ ...base, id, kind: "delete" })));
 });

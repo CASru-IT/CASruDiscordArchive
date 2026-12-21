@@ -12,3 +12,13 @@
 [テーブル定義の対象](../drizzle.config.ts) を変更したら `pnpm db:generate --name 変更名` でSQLとスナップショットを生成し、差分を確認する。今回の [0001_archive.sql](../infra/migrations/0001_archive.sql) はテーブルと索引の追加のみ。切り戻し時はデータを残して以前のアプリに戻せる。適用済みの移行ファイルを上書きしない。
 
 `pnpm check` で[禁止済みの例](../features/archive/storage.feature)を検証する。[開発環境](operations/local.md)で `pnpm dev:verify` を実行すると、[隔離したDBの検証](../tools/storage.integration.ts)で新着と手動の同時書き込み、編集の順序、削除、禁止、再開を確認する。索引依頼を拒否する制約をテスト用トランザクションだけに追加し、失敗時に3つのテーブルのいずれにも投稿が残らないことを確かめる。
+
+## 版の読み出し
+
+認証後、`GET /api/guilds/{guildId}/channels/{channelId}/messages/{messageId}` で取得できた版を新しい順に読む。閲覧には保存先の3つのIDが必要。保存先の不一致、未保存、再取得禁止はすべて404になる。認証の手順は[管理者認証](operations/admin.md)に従う。
+
+- `at` はその版の編集日時。編集がなければ投稿日時を使う。初めて取得した時点で既に編集されている場合、取得できなかった初版は作らない。
+- `revision` は受信順に割り当てる番号で、`current` が一覧に表示する版を示す。遅れて届いた過去の版は履歴だけに加える。時刻が同じで本文が異なる場合は後から受け取った版を優先する。
+- Discord側で削除通知を受けても一覧の `deletedAt` に検知時刻を記録し、本文と履歴は残す。取得元の一時障害や消失ではこの時刻を変更しない。
+
+[0003_source_state.sql](../infra/migrations/0003_source_state.sql) は取得元の状態を既定値付きの列で追加する。既存の投稿を書き換えず、切り戻し時は列を残したまま旧版を利用できる。`pnpm dev:verify` で順不同の更新と再送、取得元の消失、禁止後の非表示、認証と階層の照合をまとめて検査する。

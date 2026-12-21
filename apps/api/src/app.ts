@@ -18,7 +18,16 @@ import {
   newToken,
   trustedRequest,
 } from "./auth/session.js";
-import { guildPath, guilds, messages, nodePath, ok, rule } from "./schemas.js";
+import {
+  guildPath,
+  guilds,
+  history,
+  messagePath,
+  messages,
+  nodePath,
+  ok,
+  rule,
+} from "./schemas.js";
 
 type Runtime = {
   simulate: import("@casru/simulator").Simulate;
@@ -27,6 +36,11 @@ type Runtime = {
   listGuilds: () => Promise<Guild[]>;
   enable: (guildId: string, value: boolean) => Promise<boolean>;
   setRule: (guildId: string, nodeId: string, rule: Rule) => Promise<boolean>;
+  history: (
+    guildId: string,
+    channelId: string,
+    id: string,
+  ) => Promise<{ revision: number; at: Date; current: boolean; content: string }[]>;
   timeline: (
     guildId: string,
     channelId: string,
@@ -177,6 +191,16 @@ export async function buildApp(runtime?: Runtime) {
         createdAt: row.createdAt.toISOString(),
         deletedAt: row.deletedAt?.toISOString() ?? null,
       }));
+    },
+  );
+  app.get(
+    `${nodeRoute}/messages/:messageId`,
+    { schema: { params: messagePath, response: { 200: history, 404: ok, ...authErrors } } },
+    async (req, reply) => {
+      const { guildId, channelId, messageId } = req.params;
+      const versions = await getRuntime().history(guildId, channelId, messageId);
+      if (!versions.length) return reply.code(404).send({ ok: false });
+      return versions.map((version) => ({ ...version, at: version.at.toISOString() }));
     },
   );
   app.post(

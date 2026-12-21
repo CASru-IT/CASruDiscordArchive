@@ -1,8 +1,9 @@
 import { boolean, foreignKey, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
-import type { Node, Rule } from "../../domain/selection.js";
+import type { Guild, Node, Rule } from "../../domain/selection.js";
 export const guilds = pgTable("guilds", {
   id: text().primaryKey(),
   name: text().notNull(),
+  source: text().$type<NonNullable<Guild["source"]>>().notNull().default("available"),
   enabledSince: timestamp("enabled_since", { withTimezone: true }),
 });
 export const channels = pgTable(
@@ -15,6 +16,7 @@ export const channels = pgTable(
     name: text().notNull(),
     parentId: text("parent_id"),
     kind: text().$type<Node["kind"]>().notNull(),
+    removed: boolean().notNull().default(false),
     accessible: boolean().notNull(),
     since: timestamp("included_since", { withTimezone: true }),
   },

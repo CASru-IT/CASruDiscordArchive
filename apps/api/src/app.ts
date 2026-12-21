@@ -21,6 +21,7 @@ import {
 import { guildPath, guilds, messages, nodePath, ok, rule } from "./schemas.js";
 
 type Runtime = {
+  simulate: import("@casru/simulator").Simulate;
   db: Database;
   passwordHash: string;
   listGuilds: () => Promise<Guild[]>;
@@ -177,6 +178,19 @@ export async function buildApp(runtime?: Runtime) {
         deletedAt: row.deletedAt?.toISOString() ?? null,
       }));
     },
+  );
+  app.post(
+    `${nodeRoute}/simulate`,
+    {
+      schema: {
+        params: nodePath,
+        headers: writeHeaders,
+        response: { 200: t.Object({ saved: t.Boolean() }), ...authErrors },
+      },
+    },
+    async (req) => ({
+      saved: await getRuntime().simulate(req.params.guildId, req.params.channelId),
+    }),
   );
   return app;
 }

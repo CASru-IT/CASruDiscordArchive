@@ -4,8 +4,11 @@
   overflow-anchor: none;
   padding-bottom: 10px;
 }
-.intro {
+.message-list {
+  flex: none;
   margin-top: auto;
+}
+.intro {
   padding: 32px 24px 24px;
 }
 .large-icon {

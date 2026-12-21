@@ -1,0 +1,19 @@
+.crossfade {
+  display: grid;
+  min-width: 0;
+  isolation: isolate;
+  overflow: inherit;
+  text-overflow: inherit;
+}
+.crossfade > span {
+  grid-area: 1 / 1;
+  mix-blend-mode: plus-lighter;
+  min-width: 0;
+  overflow: inherit;
+  text-overflow: inherit;
+}
+.crossfade > [aria-hidden="true"] {
+  pointer-events: none;
+  user-select: none;
+  opacity: 0;
+}

@@ -3,7 +3,7 @@ import { expect, type Page } from "@playwright/test";
 import { Given, Then, test, When } from "../fixtures.ts";
 
 const toggle = (page: Page) => page.getByRole("switch", { name: "新着を保存" });
-const choose = (page: Page, name: string) =>
+export const choose = (page: Page, name: string) =>
   page
     .getByRole("navigation", { name: "チャンネル" })
     .getByRole("button", { name, exact: true })

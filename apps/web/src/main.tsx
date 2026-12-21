@@ -7,6 +7,7 @@ import { Channels, Servers } from "./features/Navigation";
 import { Settings } from "./features/Settings";
 import { firstChannel, selectLocation } from "./features/selection";
 import { Timeline } from "./features/Timeline";
+import { createRequestScope } from "./requestScope";
 import "./styles.css";
 
 function App() {
@@ -15,29 +16,46 @@ function App() {
   const [open, setOpen] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const fail = useCallback((e: unknown) => {
-    if (e instanceof ApiError && e.status === 401) {
-      setGuilds(null);
-      return;
-    }
-    setError(e instanceof ApiError ? e.message : "サーバーと通信できません。");
-  }, []);
-  const refresh = useCallback(async () => {
+  const [session] = useState(createRequestScope);
+  const endSession = useCallback(() => {
+    session.invalidate();
+    setBusy(false);
+    setGuilds(null);
     setError("");
-    setGuilds(await api.guilds());
-  }, []);
+  }, [session]);
+  const fail = useCallback(
+    (e: unknown) => {
+      if (e instanceof ApiError && e.status === 401) {
+        endSession();
+        return;
+      }
+      setError(e instanceof ApiError ? e.message : "サーバーと通信できません。");
+    },
+    [endSession],
+  );
+  const refresh = useCallback(async () => {
+    const active = session.track();
+    setError("");
+    try {
+      const data = await api.guilds();
+      if (active()) setGuilds(data);
+    } catch (error) {
+      if (active()) throw error;
+    }
+  }, [session]);
   useEffect(() => {
     void refresh().catch(fail);
   }, [refresh, fail]);
   async function apply(action: () => Promise<unknown>) {
+    const active = session.track();
     setBusy(true);
     try {
       await action();
-      await refresh();
+      if (active()) await refresh();
     } catch (e) {
-      fail(e);
+      if (active()) fail(e);
     } finally {
-      setBusy(false);
+      if (active()) setBusy(false);
     }
   }
   if (guilds === undefined && !error)
@@ -48,11 +66,15 @@ function App() {
     );
   if (guilds === null) return <Login refresh={refresh} />;
   const { guild, node } = selectLocation(guilds ?? [], selected);
-  const logout = () =>
-    api
-      .logout()
-      .then(() => setGuilds(null))
-      .catch(fail);
+  async function logout() {
+    const active = session.track();
+    try {
+      await api.logout();
+      if (active()) endSession();
+    } catch (error) {
+      if (active()) fail(error);
+    }
+  }
   const servers = guild && (
     <Servers guilds={guilds ?? []} active={guild} select={(g) => select(g, firstChannel(g))} />
   );
@@ -83,21 +105,8 @@ function App() {
   return (
     <div className="workspace enter" data-panel={open}>
       {servers}
-      <Channels
-        key={guild.id}
-        guild={guild}
-        selected={node}
-        select={(n) => select(guild, n)}
-        logout={logout}
-      />
-      <Timeline
-        key={`${guild.id}/${node.id}`}
-        guild={guild}
-        node={node}
-        open={open}
-        toggle={() => setOpen(!open)}
-        fail={fail}
-      />
+      <Channels guild={guild} selected={node} select={(n) => select(guild, n)} logout={logout} />
+      <Timeline guild={guild} node={node} open={open} toggle={() => setOpen(!open)} fail={fail} />
       <Settings
         guild={guild}
         node={node}

@@ -30,3 +30,5 @@
 [SSH転送・管理者認証とAPI契約](operations/admin.md) は `pnpm api:verify` と `pnpm dev:verify` で確認します。
 
 [サーバーごとの保存設定](settings.md) は `pnpm test:acceptance` で確認します。
+
+[新着と再起動後の動作確認](operations/preview.md) は `pnpm test:acceptance` で確認します。

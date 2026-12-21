@@ -18,7 +18,8 @@
     "drizzle-orm": "0.45.4",
     "@casru/db": "workspace:*",
     "@casru/scope": "workspace:*",
-    "@casru/archive": "workspace:*"
+    "@casru/archive": "workspace:*",
+    "@casru/simulator": "workspace:*"
   },
   "devDependencies": {
     "@casru/tsconfig": "workspace:*",

@@ -29,7 +29,12 @@ export function environment(id: string) {
       {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "inherit"],
-        env: { ...process.env, LOCAL_IMAGE: activeImage, SECRETS_DIR: dir },
+        env: {
+          ...process.env,
+          BOT_NODE_OPTIONS: id.startsWith("verify-") ? "--import=/app/tools/history-probe.ts" : "",
+          LOCAL_IMAGE: activeImage,
+          SECRETS_DIR: dir,
+        },
       },
     ).trim();
   const down = () => compose("down");

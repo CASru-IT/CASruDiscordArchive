@@ -11,7 +11,8 @@
     "discord.js": "14.28.1",
     "@casru/archive": "workspace:*",
     "@casru/db": "workspace:*",
-    "@casru/scope": "workspace:*"
+    "@casru/scope": "workspace:*",
+    "@casru/simulator": "workspace:*"
   },
   "devDependencies": {
     "@casru/tsconfig": "workspace:*",

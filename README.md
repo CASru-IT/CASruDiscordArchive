@@ -27,15 +27,18 @@ pnpm check
 
 ## 構成
 
-| 場所                                                       | 役割                                       |
-| ---------------------------------------------------------- | ------------------------------------------ |
-| [apps/api/src/app.ts](apps/api/src/app.ts)                 | Fastifyの組み立て                          |
-| [apps/api/src/app.test.ts](apps/api/src/app.test.ts)       | APIの起動確認                              |
-| [packages/tsconfig/node.json](packages/tsconfig/node.json) | Node.js用の厳格なTypeScript設定            |
-| [turbo.json](turbo.json)                                   | ワークスペース間のタスクの順序とキャッシュ |
-| [AGENTS.md](AGENTS.md)                                     | Issueに沿った作業範囲と検証の手順          |
+| 場所                                                           | 役割                                       |
+| -------------------------------------------------------------- | ------------------------------------------ |
+| [apps/web/src/main.tsx](apps/web/src/main.tsx)                 | 管理画面の起動と表示の切り替え             |
+| [apps/bot/src/main.ts](apps/bot/src/main.ts)                   | Botの起動と模擬投稿の受け取り              |
+| [packages/archive/src/index.ts](packages/archive/src/index.ts) | 投稿の保存処理の公開入口                   |
+| [apps/api/src/app.ts](apps/api/src/app.ts)                     | Fastifyの組み立て                          |
+| [apps/api/src/app.test.ts](apps/api/src/app.test.ts)           | APIの起動確認                              |
+| [packages/tsconfig/node.json](packages/tsconfig/node.json)     | Node.js用の厳格なTypeScript設定            |
+| [turbo.json](turbo.json)                                       | ワークスペース間のタスクの順序とキャッシュ |
+| [AGENTS.md](AGENTS.md)                                         | Issueに沿った作業範囲と検証の手順          |
 
-Discord入力の検証には合成データを使います。実際の接続、管理画面、投稿の保存と索引への反映は後続の開発対象です。実際の投稿や認証情報はGitにも公開Issueにも含めないでください。
+[新着保存の動作確認](docs/operations/preview.md)では、管理画面で対象を選び、模擬投稿が保存されるかを試せます。実際のDiscordへの接続、検索索引への反映、検索、エクスポートは後続の開発対象です。実際の投稿や認証情報はGitにも公開Issueにも含めないでください。
 
 ## 仕様とテスト
 

@@ -1,4 +1,4 @@
-import type { Channel, Guild, Message } from "@casru/api-client";
+import type { Channel, Guild, Message, Simulated } from "@casru/api-client";
 
 export class ApiError extends Error {
   status: number;
@@ -31,5 +31,7 @@ export const api = {
   enable: (guild: string, enabled: boolean) => request(`guilds/${guild}`, "PUT", { enabled }),
   rule: (guild: string, id: string, rule: Channel["rule"]) =>
     request(`${target(guild, id)}/rule`, "PUT", { rule }),
+  simulate: (guild: string, id: string) =>
+    request<Simulated>(`${target(guild, id)}/simulate`, "POST"),
   messages: (guild: string, id: string) => request<Message[]>(`${target(guild, id)}/messages`),
 };

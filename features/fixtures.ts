@@ -6,7 +6,7 @@ import { environment, sessionId } from "../tools/environment.ts";
 export const test = base.extend<{
   gate: import("../tools/registration.ts").Gate;
   mergeLog: string[];
-  demo: { env: ReturnType<typeof environment>; url: string };
+  demo: { env: ReturnType<typeof environment>; messageId?: string | null; url: string };
   history: Feedback[];
   policy: { errors: string[]; warnings: string[] };
   discord: { event?: unknown };

@@ -32,7 +32,12 @@
   color: #101010;
   border-color: #fff;
 }
-.servers [aria-current="true"]::before {
+.servers button::before {
+  transition:
+    opacity var(--motion),
+    transform var(--panel);
+  opacity: 0;
+  transform: scaleY(0.35);
   content: "";
   position: absolute;
   height: 23px;
@@ -41,6 +46,10 @@
   top: 8px;
   background: #eee;
   border-radius: 0 5px 5px 0;
+}
+.servers [aria-current="true"]::before {
+  opacity: 1;
+  transform: scaleY(1);
 }
 .servers button span {
   position: absolute;
@@ -102,17 +111,6 @@
 }
 .category [aria-current="true"] {
   color: #eee;
-}
-.channel-group {
-  display: grid;
-  grid-template-rows: 1fr;
-  transition: grid-template-rows var(--panel);
-}
-.channel-group[data-open="false"] {
-  grid-template-rows: 0fr;
-}
-.channel-group > div {
-  overflow: hidden;
 }
 .tree-row {
   border-radius: 7px;

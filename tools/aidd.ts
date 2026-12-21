@@ -10,5 +10,8 @@ if (import.meta.main) {
   const [command, ...args] = process.argv.slice(2);
   if (command === "schema") console.log(JSON.stringify(configSchema, null, 2));
   else if (command === "plan") console.log(JSON.stringify(preview(args), null, 2));
-  else throw Error("pnpm aidd plan <作業名> または pnpm aidd schema");
+  else if (command === "run" && args.length === 1) {
+    const { run } = await import("./aidd/run.ts");
+    process.exitCode = await run(args[0]);
+  } else throw Error("pnpm aidd plan <作業名>、pnpm aidd schema または pnpm aidd run <作業名>");
 }

@@ -23,8 +23,8 @@ async function append(tx: Transaction, event: Observation) {
   } else if (event.kind === "delete") {
     if (saved.deletedAt) return "existing";
     await tx.update(messages).set({ deletedAt: new Date() }).where(eq(messages.id, id));
-  } else if (event.editedAt) {
-    const at = new Date(event.editedAt);
+  } else {
+    const at = new Date(event.editedAt ?? saved.createdAt);
     const [same] = await tx
       .select({ revision: revisions.revision })
       .from(revisions)
@@ -39,7 +39,7 @@ async function append(tx: Transaction, event: Observation) {
     await tx.insert(revisions).values({ id, revision, at, content: event.content });
     if (!last?.at || at >= last.at)
       await tx.update(messages).set({ current: revision }).where(eq(messages.id, id));
-  } else return "existing";
+  }
   await tx.insert(outbox).values({ id });
   if (!saved) return "new";
   return event.kind === "delete" ? "deleted" : "revision";

@@ -87,6 +87,15 @@ try {
     (await history(db, guildId, channelId, already.id)).map((r) => r.content),
     ["", "本文"],
   );
+  assert.equal(await save({ ...event, id: already.id, content: "遅れた初版" }), "revision");
+  assert.deepEqual(
+    (await history(db, guildId, channelId, already.id)).map((r) => [r.content, r.current]),
+    [
+      ["", true],
+      ["本文", false],
+      ["遅れた初版", false],
+    ],
+  );
   await sql`INSERT INTO blocked_messages(guild_id,message_id) VALUES(${guildId}, ${already.id})`;
   assert.deepEqual(await history(db, guildId, channelId, already.id), []);
   await sql`INSERT INTO blocked_messages(guild_id,message_id) VALUES(${guildId}, '9104')`;
@@ -123,6 +132,21 @@ try {
   });
   assert.equal(await save(firstPost), "new");
   await setRule(db, guildId, channelId, "exclude");
+  const deletion = {
+    kind: "delete" as const,
+    id: firstPost.id,
+    guildId,
+    channelId: firstPost.channelId,
+  };
+  assert.equal(await save({ ...deletion, id: "9876" }), "skipped");
+  assert.equal(await save({ ...deletion, channelId }), "skipped");
+  assert.equal(await save({ ...deletion, id: already.id, channelId }), "blocked");
+  assert.equal(await save(deletion), "deleted");
+  assert.ok((await timeline(db, guildId, firstPost.channelId))[0]?.deletedAt);
+  assert.equal(
+    (await history(db, guildId, firstPost.channelId, firstPost.id))[0]?.content,
+    firstPost.content,
+  );
   await wait(5);
   await setRule(db, guildId, channelId, "inherit");
   assert.equal(await save({ ...firstPost, id: "9108" }), "skipped");

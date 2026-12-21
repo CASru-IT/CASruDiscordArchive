@@ -62,3 +62,15 @@ it("チャンネルと同じIDでもカテゴリには保存しない", async ()
   expect(await store({ ...tx, scope: async () => category }, event, "live")).toBe("skipped");
   expect(tx.append).not.toHaveBeenCalled();
 });
+it("除外後もIDだけの削除通知は照合し、禁止したIDは触らない", async () => {
+  const denied = { ...guild, nodes: guild.nodes.map((n) => ({ ...n, accessible: false })) };
+  const tx = {
+    ...port(),
+    scope: async () => denied,
+    append: vi.fn(async () => "deleted" as const),
+  };
+  const deletion = { kind: "delete" as const, guildId: "1", channelId: "2", id: "3" };
+  expect(await store(tx, deletion, "live")).toBe("deleted");
+  expect(await store({ ...tx, blocked: async () => true }, deletion, "live")).toBe("blocked");
+  expect(tx.append).toHaveBeenCalledOnce();
+});

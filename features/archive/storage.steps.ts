@@ -38,3 +38,28 @@ Then("どちらも再取得禁止となり保存処理も新規件数の加算�
   expect(archive.calls).toBe(0);
   expect(archive.results.filter((r) => r === "new")).toHaveLength(0);
 });
+
+When("「議事録」を除外してから保存済みの投稿の削除通知が来る", async ({ archive, scope }) => {
+  const guild = scope.guild;
+  if (!guild) throw Error("前提のサーバーがありません");
+  const node = guild.nodes.find((n) => n.id === "11");
+  if (!node) throw Error("議事録がありません");
+  node.rule = "exclude";
+  archive.results.push(
+    await store(
+      {
+        scope: async () => guild,
+        blocked: async () => false,
+        append: async (event) => {
+          expect(event).toEqual({ kind: "delete", guildId: "1", channelId: "11", id: "123" });
+          return "deleted";
+        },
+      },
+      { kind: "delete", guildId: "1", channelId: "11", id: "123" },
+      "live",
+    ),
+  );
+});
+Then("新たな本文を取得せず保存済みの投稿に削除を反映する", async ({ archive }) => {
+  expect(archive.results).toEqual(["deleted"]);
+});

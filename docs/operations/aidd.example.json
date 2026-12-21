@@ -1,0 +1,38 @@
+{
+  "tasks": {
+    "spec-review": [
+      {
+        "harness": "codex",
+        "model": "codex-model-id",
+        "effort": "medium"
+      }
+    ],
+    "design-review": [
+      {
+        "harness": "claude",
+        "model": "claude-model-id",
+        "effort": "high"
+      },
+      {
+        "harness": "antigravity",
+        "model": "antigravity-model-id",
+        "effort": "medium"
+      }
+    ],
+    "implementation-review": [
+      {
+        "harness": "codex",
+        "model": "codex-model-id",
+        "effort": "high"
+      },
+      {
+        "harness": "claude",
+        "model": "claude-model-id",
+        "effort": "high"
+      }
+    ]
+  },
+  "defaults": [],
+  "verifiedHarnesses": [],
+  "timeoutSeconds": 180
+}

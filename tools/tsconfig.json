@@ -5,5 +5,11 @@
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true
   },
-  "include": ["*.ts", "../playwright.config.ts", "../features/**/*.ts", "../drizzle.config.ts"]
+  "include": [
+    "*.ts",
+    "aidd/*.ts",
+    "../playwright.config.ts",
+    "../features/**/*.ts",
+    "../drizzle.config.ts"
+  ]
 }

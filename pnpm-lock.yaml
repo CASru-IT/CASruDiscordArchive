@@ -50,6 +50,9 @@ importers:
       turbo:
         specifier: 2.11.17
         version: 2.11.17
+      typebox:
+        specifier: 1.4.10
+        version: 1.4.10
       typescript:
         specifier: 5.9.3
         version: 5.9.3

@@ -45,6 +45,8 @@ services:
       db: { condition: service_healthy }
   api:
     <<: *runtime
+    environment: { APP_ENV: local }
+    secrets: [db_password, admin_password]
     command: [node, apps/api/dist/main.js]
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -81,5 +83,7 @@ configs:
   web:
     file: ./infra/web.conf
 secrets:
+  admin_password:
+    file: ${SECRETS_DIR:?Use tools/local.ts}/admin_password
   db_password:
     file: ${SECRETS_DIR:?Use tools/local.ts}/db_password

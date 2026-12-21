@@ -62,6 +62,8 @@ if (selection === "all" || selection.some((root) => !existsSync(`${root}/package
   pnpm("exec", "biome", "check", ...selection);
   pnpm("exec", "turbo", "run", "typecheck", "build", "test", ...filters);
   if (selection.some((dir) => dir !== "apps/web")) pnpm("test:bdd");
+  if (selection.some((dir) => dir === "apps/api" || dir.startsWith("packages/")))
+    pnpm("api:verify");
 }
 if (process.env.CI === "true") pnpm("exec", "playwright", "install", "--with-deps", "chromium");
 pnpm("bdd:gen");

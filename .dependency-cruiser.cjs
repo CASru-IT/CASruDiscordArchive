@@ -50,6 +50,10 @@ module.exports = {
     }),
   ],
   options: {
+    enhancedResolveOptions: {
+      exportsFields: ["exports"],
+      conditionNames: ["import", "require", "node", "default"],
+    },
     doNotFollow: { path: "node_modules" },
     exclude: { path: "(^|/)(dist|coverage)/" },
     tsConfig: { fileName: "tools/tsconfig.arch.json" },

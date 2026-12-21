@@ -37,7 +37,14 @@ export async function preview(pr?: string, sha?: string) {
     const url = await env.up();
     checkHead(pr, sha);
     writeFileSync(record, JSON.stringify({ ...info, url }));
-    console.log(`${url}/api/health`, sha, "終了コマンド", `pnpm preview:stop ${id}`);
+    console.log(
+      `${url}/api/health`,
+      "管理用パスワードのファイル",
+      env.adminSecret,
+      sha,
+      "終了コマンド",
+      `pnpm preview:stop ${id}`,
+    );
   } catch (error) {
     stopPreview(id);
     throw error;

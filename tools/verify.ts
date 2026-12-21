@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
+import { verifyAuth } from "./auth.integration.ts";
 import { environment, sessionId } from "./environment.ts";
 
 export async function verify() {
@@ -29,6 +30,9 @@ export async function verify() {
   try {
     first.build();
     const firstUrl = await first.up();
+    await verifyAuth(firstUrl, first.adminSecret, () =>
+      query(first, "UPDATE admin_sessions SET expires_at = now() - interval '1 minute'"),
+    );
     const migrations = query(first, "SELECT count(*) FROM drizzle.__drizzle_migrations");
     assert.ok(Number(migrations) > 0);
     first.compose(
@@ -54,6 +58,7 @@ export async function verify() {
     );
     const secondUrl = await second.up(first.image);
     assert.notEqual(firstUrl, secondUrl);
+    assert.ok(readFileSync(first.adminSecret, "utf8") !== readFileSync(second.adminSecret, "utf8"));
     assert.notEqual(readFileSync(first.secret, "utf8"), readFileSync(second.secret, "utf8"));
     assert.equal(query(second, "SELECT to_regclass('public.test_probe')"), "");
     attachment(second, "process.exit(Number(require('node:fs').existsSync('/attachments/probe')))");

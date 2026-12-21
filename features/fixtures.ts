@@ -21,7 +21,7 @@ export const test = base.extend<{
   archive: async ({}, use) => use({ blocked: new Set<string>(), calls: 0, results: [] }),
   scope: async ({}, use) => use({}),
   healthUrl: async ({}, use) => {
-    const app = buildApp();
+    const app = await buildApp();
     try {
       const url = await app.listen({ host: "127.0.0.1", port: 0 });
       await use(`${url}/api/health`);

@@ -20,6 +20,7 @@ export function environment(id: string) {
   const project = `casru-${workspace}-${id}`;
   const image = `${project}:local`;
   const secret = resolve(dir, "db_password");
+  const adminSecret = resolve(dir, "admin_password");
   let activeImage = image;
   const compose = (...args: string[]) =>
     execFileSync(
@@ -37,6 +38,7 @@ export function environment(id: string) {
     id,
     image,
     secret,
+    adminSecret,
     compose,
     down,
     build(source = root) {
@@ -49,8 +51,9 @@ export function environment(id: string) {
     async up(useImage = image) {
       activeImage = useImage;
       mkdirSync(dir, { mode: 0o700, recursive: true });
-      if (!existsSync(secret))
-        writeFileSync(secret, randomBytes(32).toString("base64url"), { flag: "wx", mode: 0o444 });
+      for (const file of [secret, adminSecret])
+        if (!existsSync(file))
+          writeFileSync(file, randomBytes(32).toString("base64url"), { flag: "wx", mode: 0o444 });
       compose("up", "--no-build", "--wait", "--wait-timeout", "210");
       const address = compose("port", "web", "80");
       if (!/^127\.0\.0\.1:\d+$/.test(address))
@@ -74,6 +77,7 @@ export function environment(id: string) {
         compose("down", "--volumes");
         unlinkSync(secret);
       }
+      if (existsSync(adminSecret)) unlinkSync(adminSecret);
       if (existsSync(dir)) rmdirSync(dir);
       if (command("docker", "image", "ls", "-q", image)) command("docker", "image", "rm", image);
     },

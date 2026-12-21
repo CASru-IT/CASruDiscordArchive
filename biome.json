@@ -7,7 +7,9 @@
       "!**/.turbo",
       "!**/.local",
       "!pnpm-lock.yaml",
-      "!infra/migrations"
+      "!infra/migrations",
+      "!packages/api-client/openapi.json",
+      "!packages/api-client/src/schema.ts"
     ]
   },
   "vcs": {

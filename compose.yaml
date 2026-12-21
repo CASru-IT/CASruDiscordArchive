@@ -45,8 +45,16 @@ services:
       db: { condition: service_healthy }
   bot:
     <<: *runtime
-    environment: { APP_ENV: local }
+    environment:
+      APP_ENV: local
+      NODE_OPTIONS: ${BOT_NODE_OPTIONS:-}
     command: [node, apps/bot/dist/main.js]
+    tmpfs: [/tmp]
+    healthcheck:
+      test: [CMD, node, -e, "require('node:fs').accessSync('/tmp/bot.ready')"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
     depends_on:
       migrate: { condition: service_completed_successfully }
   api:
@@ -55,7 +63,7 @@ services:
     secrets: [db_password, admin_password]
     command: [node, apps/api/dist/main.js]
     depends_on:
-      bot: { condition: service_completed_successfully }
+      bot: { condition: service_healthy }
     volumes: [attachments:/attachments]
     healthcheck:
       test:

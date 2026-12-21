@@ -2,6 +2,7 @@ import type { Channel, Guild, Message } from "@casru/api-client";
 import { Folder, Hash, MessagesSquare, PanelRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../client";
+import { Simulation } from "./Simulation";
 
 type Props = {
   guild: Guild;
@@ -74,7 +75,7 @@ export function Timeline({ guild, node, open, toggle, fail }: Props) {
           </p>
         </div>
         {rows?.map((row) => (
-          <article key={row.id} className="enter">
+          <article data-message-id={row.id} key={row.id} className="enter">
             <span className="avatar" aria-hidden="true">
               {row.author.slice(0, 1)}
             </span>
@@ -89,6 +90,16 @@ export function Timeline({ guild, node, open, toggle, fail }: Props) {
         ))}
         <div ref={end} />
       </div>
+      {!isCategory && (
+        <Simulation
+          key={node.decision}
+          guild={guild}
+          node={node}
+          ready={!!rows}
+          update={setRows}
+          fail={fail}
+        />
+      )}
     </main>
   );
 }

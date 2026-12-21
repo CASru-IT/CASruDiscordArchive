@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { timeline } from "@casru/archive/postgres";
 import { connect } from "@casru/db";
 import { enable, listGuilds, setRule } from "@casru/scope/postgres";
+import { openSimulator } from "@casru/simulator";
 import { hash } from "@node-rs/argon2";
 import { buildApp } from "./app.js";
 
@@ -16,6 +17,7 @@ const passwordHash = await hash(password, {
   parallelism: 1,
 });
 const app = await buildApp({
+  simulate: await openSimulator(sql),
   db,
   passwordHash,
   listGuilds: () => listGuilds(db),
@@ -24,4 +26,5 @@ const app = await buildApp({
   timeline: (guild, channel) => timeline(db, guild, channel),
 });
 app.addHook("onClose", () => sql.end());
+process.once("SIGTERM", () => void app.close());
 await app.listen({ port: 3000, host: "0.0.0.0" });

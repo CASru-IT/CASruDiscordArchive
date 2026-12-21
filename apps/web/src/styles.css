@@ -3,6 +3,7 @@
 @import "./features/Navigation.css";
 @import "./features/Timeline.css";
 @import "./features/Settings.css";
+@import "./features/Simulation.css";
 
 :root {
   color-scheme: dark;

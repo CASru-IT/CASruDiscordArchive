@@ -1,7 +1,160 @@
+import type { Database } from "@casru/db";
+import { decide, type Guild, type Rule } from "@casru/scope";
+import cookie from "@fastify/cookie";
+import rateLimit from "@fastify/rate-limit";
+import swagger from "@fastify/swagger";
+import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
+import { verify } from "@node-rs/argon2";
+import { eq, lte, sql } from "drizzle-orm";
 import Fastify from "fastify";
+import { Type as t } from "typebox";
+import { sessions } from "./auth/schema.js";
+import { active, digest, lifetime, localHost, newToken, trustedRequest } from "./auth/session.js";
+import { guildPath, guilds, messages, nodePath, ok, rule } from "./schemas.js";
 
-export function buildApp() {
-  const app = Fastify();
-  app.get("/api/health", async () => ({ ok: true }));
+type Runtime = {
+  db: Database;
+  passwordHash: string;
+  listGuilds: () => Promise<Guild[]>;
+  enable: (guildId: string, value: boolean) => Promise<boolean>;
+  setRule: (guildId: string, nodeId: string, rule: Rule) => Promise<boolean>;
+  timeline: (
+    guildId: string,
+    channelId: string,
+  ) => Promise<
+    {
+      id: string;
+      author: string;
+      content: string;
+      createdAt: Date;
+      deletedAt: Date | null;
+      edited: boolean;
+    }[]
+  >;
+};
+const cookieName = "casru_session";
+const cookieOptions = { httpOnly: true, sameSite: "strict", path: "/api" } as const;
+const nodeRoute = "/api/guilds/:guildId/channels/:channelId";
+const loginRoute = "/api/session";
+const healthRoute = "/api/health";
+
+export async function buildApp(runtime?: Runtime) {
+  const getRuntime = () => {
+    if (!runtime) throw Error("API接続設定が必要です");
+    return runtime;
+  };
+  const app = Fastify({
+    bodyLimit: 4096,
+    logger: false,
+    ajv: { customOptions: { coerceTypes: false } },
+  }).withTypeProvider<TypeBoxTypeProvider>();
+  await app.register(swagger, {
+    openapi: { openapi: "3.1.0", info: { title: "CASruDiscordArchive", version: "0.1.0" } },
+  });
+  await app.register(cookie);
+  await app.register(rateLimit, { global: false });
+  app.setErrorHandler((error, _, reply) => {
+    const status = error instanceof Error && "statusCode" in error ? Number(error.statusCode) : 500;
+    return reply.code(status >= 400 && status < 500 ? status : 500).send({ ok: false });
+  });
+  app.addHook("onRequest", async (req, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const host = req.headers.host ?? "";
+    if (
+      !localHost(host) ||
+      (req.method !== "GET" && !trustedRequest(host, req.headers.origin, req.headers["x-casru"]))
+    ) {
+      return reply.code(403).send({ ok: false });
+    }
+    const route = req.routeOptions.url;
+    if (route === healthRoute || (route === loginRoute && req.method === "POST")) return;
+    const token = req.cookies[cookieName];
+    if (token) {
+      const [session] = await getRuntime()
+        .db.select()
+        .from(sessions)
+        .where(eq(sessions.digest, digest(token)));
+      if (active(session?.expires)) return;
+    }
+    return reply.code(401).send({ ok: false });
+  });
+  app.get(healthRoute, { schema: { hide: true } }, async () => {
+    if (runtime) await runtime.db.execute(sql`select 1 from admin_sessions limit 1`);
+    return { ok: true };
+  });
+  app.post(
+    loginRoute,
+    {
+      config: { rateLimit: { max: 8, timeWindow: "1 minute" } },
+      schema: {
+        body: t.Object({ password: t.String({ minLength: 1, maxLength: 256 }) }),
+        response: { 200: ok, 401: ok },
+      },
+    },
+    async (req, reply) => {
+      const { db, passwordHash } = getRuntime();
+      if (!(await verify(passwordHash, req.body.password)))
+        return reply.code(401).send({ ok: false });
+      const token = newToken();
+      await db.delete(sessions).where(lte(sessions.expires, new Date()));
+      await db
+        .insert(sessions)
+        .values({ digest: digest(token), expires: new Date(Date.now() + lifetime * 1000) });
+      reply.setCookie(cookieName, token, { ...cookieOptions, maxAge: lifetime });
+      return { ok: true };
+    },
+  );
+  app.delete(loginRoute, { schema: { response: { 200: ok } } }, async (req, reply) => {
+    await getRuntime()
+      .db.delete(sessions)
+      .where(eq(sessions.digest, digest(req.cookies[cookieName] ?? "")));
+    reply.clearCookie(cookieName, cookieOptions);
+    return { ok: true };
+  });
+  app.get("/api/guilds", { schema: { response: { 200: guilds } } }, async () => {
+    const all = await getRuntime().listGuilds();
+    return all.map((guild) => ({
+      ...guild,
+      nodes: guild.nodes.map((node) => ({ ...node, decision: decide(guild, node.id) })),
+    }));
+  });
+  app.put(
+    "/api/guilds/:guildId",
+    {
+      schema: {
+        params: guildPath,
+        body: t.Object({ enabled: t.Boolean() }),
+        response: { 200: ok, 404: ok },
+      },
+    },
+    async (req, reply) => {
+      if (!(await getRuntime().enable(req.params.guildId, req.body.enabled)))
+        return reply.code(404).send({ ok: false });
+      return { ok: true };
+    },
+  );
+  app.put(
+    `${nodeRoute}/rule`,
+    { schema: { params: nodePath, body: t.Object({ rule }), response: { 200: ok, 404: ok } } },
+    async (req, reply) => {
+      const { guildId, channelId } = req.params;
+      if (!(await getRuntime().setRule(guildId, channelId, req.body.rule)))
+        return reply.code(404).send({ ok: false });
+      return { ok: true };
+    },
+  );
+  app.get(
+    `${nodeRoute}/messages`,
+    { schema: { params: nodePath, response: { 200: messages } } },
+    async (req) => {
+      const { guildId, channelId } = req.params;
+      const rows = await getRuntime().timeline(guildId, channelId);
+      return rows.reverse().map((row) => ({
+        ...row,
+        createdAt: row.createdAt.toISOString(),
+        deletedAt: row.deletedAt?.toISOString() ?? null,
+      }));
+    },
+  );
   return app;
 }

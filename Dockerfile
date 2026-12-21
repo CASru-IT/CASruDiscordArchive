@@ -4,6 +4,7 @@ ENV CI=true TURBO_TELEMETRY_DISABLED=1
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY apps/api/package.json apps/api/
 COPY apps/bot/package.json apps/bot/
+COPY packages/api-client/package.json packages/api-client/
 COPY packages/archive/package.json packages/archive/
 COPY packages/db/package.json packages/db/
 COPY packages/scope/package.json packages/scope/

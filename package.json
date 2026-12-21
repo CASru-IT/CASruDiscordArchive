@@ -15,7 +15,7 @@
     "lint": "biome check .",
     "format": "biome check --write .",
     "arch": "depcruise --config .dependency-cruiser.cjs apps packages",
-    "check": "pnpm lint && pnpm arch && pnpm typecheck && pnpm build && pnpm test && pnpm test:tools && pnpm test:bdd",
+    "check": "pnpm lint && pnpm arch && pnpm typecheck && pnpm build && pnpm test && pnpm test:tools && pnpm test:bdd && pnpm api:verify",
     "dev:up": "node tools/local.ts up",
     "dev:down": "node tools/local.ts down",
     "dev:verify": "node tools/local.ts verify",
@@ -27,7 +27,9 @@
     "test:acceptance": "pnpm bdd:gen && playwright test",
     "context": "node tools/context.ts",
     "ci:verify": "node tools/ci.ts",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate",
+    "api:generate": "pnpm --filter @casru/api... build && node tools/contract.ts --write",
+    "api:verify": "pnpm --filter @casru/api... build && node tools/contract.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
@@ -43,6 +45,7 @@
     "drizzle-kit": "0.31.11",
     "@casru/db": "workspace:*",
     "@casru/archive": "workspace:*",
-    "@casru/scope": "workspace:*"
+    "@casru/scope": "workspace:*",
+    "openapi-typescript": "7.13.0"
   }
 }

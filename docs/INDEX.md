@@ -26,3 +26,5 @@
 [PRの検査とローカルでの再現方法](operations/ci.md) には、[書式確認のGherkin](../features/workflow/policy.feature) と依存境界テストの使い分けを記載しています。
 
 [承認の登録](operations/review.md) は [自動マージの条件](../features/workflow/merge.feature) と `pnpm test:tools` で確認します。
+
+[SSH転送・管理者認証とAPI契約](operations/admin.md) は `pnpm api:verify` と `pnpm dev:verify` で確認します。

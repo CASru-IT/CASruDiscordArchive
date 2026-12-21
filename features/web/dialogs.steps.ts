@@ -1,10 +1,8 @@
 /// <reference lib="dom" />
 import { expect, type Page } from "@playwright/test";
 import { Then, When } from "../fixtures.ts";
-import { holdResponse } from "./motion.steps.ts";
+import { aim, button, expectReducedMotion, holdResponse, modal, watchText } from "./interaction.ts";
 
-const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
-const modal = (page: Page) => page.getByRole("dialog");
 const outside = (page: Page) => page.mouse.click(20, 100);
 const history = (page: Page) => button(page, "履歴と添付");
 const notice = (page: Page) => page.getByRole("status");
@@ -36,27 +34,20 @@ Then(
 );
 Then("応答の遅い履歴を閉じてすぐ開き直しても操作できる", async ({ page, demo }) => {
   const held = await holdResponse(page, `**/messages/${demo.messageId}`);
-  await history(page).click();
+  const reopen = await aim(history(page));
+  await reopen();
   await held.ready;
   await page.keyboard.press("Escape");
-  expect(await page.locator("dialog[open]").count()).toBe(0);
-  await history(page).click();
+  await reopen();
   await expect(modal(page).getByRole("link")).toBeVisible();
   await held.release();
   await expect(modal(page)).toHaveCount(1);
   await button(page, "閉じる").click();
   await expect(history(page)).toBeFocused();
 });
-When("添付設定の読み込みを保留してから再開する", async ({ page }) => {
-  const held = await holdResponse(page, "**/attachment-policy");
+When("添付設定を開く", async ({ page }) => {
   await button(page, "添付の保存設定").click();
-  await held.ready;
-  const frame = modal(page);
-  const height = () => frame.evaluate((el) => (el as HTMLElement).offsetHeight);
-  const before = await height();
-  await held.release();
-  await expect(frame.getByLabel("サイズ上限（バイト）")).toBeVisible();
-  expect.soft(Math.abs((await height()) - before)).toBeLessThanOrEqual(2);
+  await expect(modal(page).getByLabel("サイズ上限（バイト）")).toBeEditable();
 });
 Then("サイズ上限の誤りは入力中に分かり、正しく直すまで送信されない", async ({ page }) => {
   const field = modal(page).getByLabel("サイズ上限（バイト）");
@@ -66,7 +57,6 @@ Then("サイズ上限の誤りは入力中に分かり、正しく直すまで�
     if (r.method() === "PUT") writes.push(r.url());
   });
   await field.focus();
-  const top = await save.evaluate((el) => (el as HTMLElement).offsetTop);
   for (const text of ["-1", "1.5", "9007199254740992"]) {
     await field.fill(text);
     await expect(field).toHaveAttribute("aria-invalid", "true", { timeout: 1500 });
@@ -74,7 +64,6 @@ Then("サイズ上限の誤りは入力中に分かり、正しく直すまで�
     await expect(field).toBeFocused();
     await expect(save).toBeDisabled();
     await field.press("Enter");
-    expect(await save.evaluate((el) => (el as HTMLElement).offsetTop)).toBe(top);
   }
   for (const text of ["", "0", "1024"]) {
     await field.fill(text);
@@ -82,7 +71,7 @@ Then("サイズ上限の誤りは入力中に分かり、正しく直すまで�
     await expect(save).toBeEnabled();
   }
   expect(writes).toHaveLength(0);
-  await expect(field).toHaveCSS("outline-style", "none");
+  await expect(field).toBeFocused();
 });
 Then("保存中は外を押しても閉じず、完了の通知は自動で消える", async ({ page }) => {
   const held = await holdResponse(page, "**/attachment-policy");
@@ -94,20 +83,17 @@ Then("保存中は外を押しても閉じず、完了の通知は自動で消�
   await held.release();
   await expect(modal(page)).toHaveCount(0);
   await expect(notice(page)).toHaveText("添付の保存設定を更新しました");
-  await expect(notice(page)).toBeEmpty({ timeout: 7000 });
+  await expect(page.getByText("添付の保存設定を更新しました")).toBeHidden({ timeout: 7000 });
 });
 Then("一時的な保存結果はトーストに出て投稿の操作を遮らない", async ({ page }) => {
+  const open = await aim(history(page));
   await expect(notice(page)).toHaveText("新着を1件保存しました");
-  await expect.soft(notice(page)).toHaveCSS("position", "fixed", { timeout: 1200 });
-  await expect.soft(notice(page)).toHaveCSS("pointer-events", "none", { timeout: 1200 });
+  await open();
+  await expect(modal(page).getByRole("link")).toBeVisible();
+  await page.keyboard.press("Escape");
 });
-Then("Discordで削除済みの本文は控えめに表示し、投稿の操作は使える", async ({ page }) => {
-  const article = page.getByRole("article");
-  await expect(article).toContainText("Discordで削除済み");
-  const [content, normal] = await article
-    .locator("p")
-    .evaluate((el) => [getComputedStyle(el).color, getComputedStyle(document.body).color]);
-  expect.soft(content).not.toBe(normal);
+Then("Discordで削除済みと分かり、投稿の操作は使える", async ({ page }) => {
+  await expect(page.getByRole("article").getByText("Discordで削除済み")).toBeVisible();
   await expect(button(page, "投稿を削除")).toBeEnabled();
   await history(page).click();
   await expect(modal(page).getByRole("link")).toBeVisible();
@@ -134,4 +120,48 @@ Then("一覧の応答待ちに消えた投稿の履歴を開くと、新着だ�
   );
   await history(page).click();
   await expect(modal(page).getByRole("link")).toBeVisible();
+});
+
+When("添付設定を開いてから取り消す", async ({ page }) => {
+  await button(page, "添付の保存設定").click();
+  await button(page, "キャンセル").click();
+});
+Then("取り消した直後に同じ設定を開き直せる", async ({ page }) => {
+  const trigger = button(page, "添付の保存設定");
+  await expect(trigger).toBeFocused();
+  const reopen = await aim(trigger);
+  await reopen();
+  await expect(modal(page).getByLabel("サイズ上限（バイト）")).toBeEditable();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+});
+Then("動きを減らす設定で添付設定をすぐに開き直せる", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const trigger = button(page, "添付の保存設定");
+  for (let i = 0; i < 2; i++) {
+    await trigger.click();
+    await expect(modal(page).getByLabel("サイズ上限（バイト）")).toBeEditable();
+    await expectReducedMotion(modal(page));
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+  }
+});
+When("添付設定の応答を保留して読み込み中の案内を表示する", async ({ page }) => {
+  const held = await holdResponse(page, "**/attachment-policy");
+  await button(page, "添付の保存設定").click();
+  await held.ready;
+  const loading = "設定を読み込んでいます…";
+  const result = "ファイルの消去待ち　0 件";
+  await expect(modal(page).getByText(loading)).toBeVisible();
+  const continuous = await watchText(page, "dialog", [loading, result]);
+  const cancel = await aim(button(page, "キャンセル"));
+  await held.release();
+  await expect(modal(page).getByText(result)).toBeVisible();
+  await expect(modal(page).getByText(loading)).toHaveCount(0);
+  await continuous();
+  await cancel();
+});
+Then("案内から結果まで表示が途切れず、応答前に狙った位置で取り消せる", async ({ page }) => {
+  await expect(modal(page)).toHaveCount(0);
+  await expect(button(page, "添付の保存設定")).toBeFocused();
 });

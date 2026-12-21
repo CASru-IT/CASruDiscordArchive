@@ -1,10 +1,9 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page } from "@playwright/test";
 import { Then, When } from "../fixtures.ts";
+import { button, modal as dialog, expectReducedMotion } from "./interaction.ts";
 import { choose } from "./settings.steps.ts";
 
-const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
-const dialog = (page: Page) => page.getByRole("dialog");
 const article = (page: Page) => page.getByRole("article");
 async function submit(page: Page, name: string) {
   await choose(page, name);
@@ -84,8 +83,7 @@ When("「{word}」を選んでから削除を取り消す", async ({ page }, mod
     if (["POST", "DELETE"].includes(request.method())) changes.push(request.method());
   });
   await selectMode(page, mode);
-  await expect(dialog(page)).toHaveCSS("animation-name", "none");
-  await expect(dialog(page)).toHaveCSS("transition-duration", /^0s(, 0s)*$/);
+  await expectReducedMotion(dialog(page));
   await button(page, "キャンセル").click();
   await expect(dialog(page)).toHaveCount(0);
   expect(changes).toEqual([]);

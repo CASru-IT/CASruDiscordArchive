@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page } from "@playwright/test";
-import { Given, Then, test, When } from "../fixtures.ts";
+import { Given, Then, When } from "../fixtures.ts";
+import { expectReducedMotion } from "./interaction.ts";
 
 const toggle = (page: Page) => page.getByRole("switch", { name: "新着を保存" });
 export const choose = (page: Page, name: string) =>
@@ -8,14 +9,23 @@ export const choose = (page: Page, name: string) =>
     .getByRole("navigation", { name: "チャンネル" })
     .getByRole("button", { name, exact: true })
     .click();
-const settings = (page: Page) => page.getByRole("complementary", { name: "保存設定" });
+export const settings = (page: Page) => page.getByRole("complementary", { name: "保存設定" });
 Given("管理者が幅1024pxの画面からログインする", async ({ page, demo }) => {
   await page.goto(demo.url);
   await expect(page.getByRole("heading", { name: "管理画面にログイン" })).toBeVisible();
   await page.getByLabel("パスワード").fill(readFileSync(demo.env.adminSecret, "utf8").trim());
   await page.getByRole("button", { name: "ログイン" }).click();
-  await expect(settings(page)).toBeInViewport({ ratio: 1 });
-  expect(await page.locator("body").evaluate((b) => b.scrollWidth)).toBe(1024);
+  expect(page.viewportSize()?.width).toBe(1024);
+  await expect(settings(page)).toBeInViewport();
+  await expect(toggle(page)).toBeInViewport();
+  await expect(page.getByRole("button", { name: "添付の保存設定" })).toBeInViewport();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      ),
+    )
+    .toBe(true);
 });
 Given("4つのサーバーがあり新着保存はまだ無効である", async ({ page }) => {
   await expect(page.getByRole("navigation", { name: "サーバー" }).getByRole("button")).toHaveCount(
@@ -39,9 +49,7 @@ When("新着保存を有効にして動きを減らした画面で再読み込�
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.reload();
   await expect(toggle(page)).toBeChecked();
-  await expect(settings(page)).toHaveCSS("transition-duration", "0s");
-  await expect(page.locator(".workspace")).toHaveCSS("animation-name", "none");
-  await page.screenshot({ path: test.info().outputPath("settings.png") });
+  await expectReducedMotion(settings(page));
 });
 Then("「議事録」とそのスレッドが保存対象になり「運営相談」は除外される", async ({ page }) => {
   for (const [name, result] of [

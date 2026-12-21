@@ -5,3 +5,6 @@ minimumReleaseAge: 1440
 allowBuilds:
   esbuild: true
   "@biomejs/biome": true
+# Keep the transitive esbuild used by Drizzle Kit on its patched build.
+overrides:
+  "@esbuild-kit/core-utils>esbuild": "0.25.12"

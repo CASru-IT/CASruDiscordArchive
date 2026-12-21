@@ -13,5 +13,6 @@
       "outputs": []
     }
   },
+  "globalPassThroughEnv": ["CASRU_DELEGATED"],
   "globalDependencies": ["packages/tsconfig/*.json"]
 }

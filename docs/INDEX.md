@@ -14,15 +14,15 @@
 
 ## 開発の入口
 
-[作業別のAI委任設定](operations/aidd.md)は `pnpm context --delegation design-review` で外部に送らず確認できる。
+[作業別のAI委任設定](operations/aidd.md)は `pnpm context --delegation design-review` で外部に送らず確認できる。[委任の実行と結果の扱い](operations/aidd.md#別の担当へ依頼する)は `pnpm test:tools` と `pnpm test:bdd` で検査する。
 
-| 作業                  | 仕様・判断の根拠                                                                                             | 検証                                 |
-| --------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------ |
-| モノレポの構成        | [開発環境](../README.md)                                                                                     | `pnpm check`                         |
-| DB移行とPR別の環境    | [ローカル環境](operations/local.md)                                                                          | `pnpm dev:verify`                    |
-| Codexの着手と引き継ぎ | [作業手順](../AGENTS.md)・[開発Skill](../.agents/skills/casru-development/SKILL.md)                          | `pnpm context 4`                     |
-| 成果確認の有効範囲    | [成果確認の仕様](../features/workflow/review.feature)・[確認Skill](../.agents/skills/casru-preview/SKILL.md) | `pnpm test:tools` と `pnpm test:bdd` |
-| 起動確認              | [APIとブラウザーの例](../features/workflow/health.feature)                                                   | `pnpm test:acceptance`               |
+| 作業               | 仕様・判断の根拠                                                                                             | 検証                                 |
+| ------------------ | ------------------------------------------------------------------------------------------------------------ | ------------------------------------ |
+| モノレポの構成     | [開発環境](../README.md)                                                                                     | `pnpm check`                         |
+| DB移行とPR別の環境 | [ローカル環境](operations/local.md)                                                                          | `pnpm dev:verify`                    |
+| AIの着手と引き継ぎ | [作業手順](../AGENTS.md)・[開発Skill](../.agents/skills/casru-development/SKILL.md)                          | `pnpm context 4`                     |
+| 成果確認の有効範囲 | [成果確認の仕様](../features/workflow/review.feature)・[確認Skill](../.agents/skills/casru-preview/SKILL.md) | `pnpm test:tools` と `pnpm test:bdd` |
+| 起動確認           | [APIとブラウザーの例](../features/workflow/health.feature)                                                   | `pnpm test:acceptance`               |
 
 [投稿の保存と索引依頼](storage.md) は `pnpm check` と `pnpm dev:verify` で確認します。
 

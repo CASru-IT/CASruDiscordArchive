@@ -18,6 +18,13 @@ appendFileSync(
   })}\n`,
 );
 const log = (row: unknown) => console.log(JSON.stringify(row));
+if (model.startsWith("timeout-")) {
+  if (model === "timeout-auth")
+    log({ type: "result", is_error: true, result: "HTTP 401 Unauthorized" });
+  if (model === "timeout-billing") console.error("billing limit exceeded");
+  if (model === "timeout-incomplete") log({ type: "system", subtype: "init" });
+  if (model !== "timeout-changes") await new Promise((resolve) => setTimeout(resolve, 10000));
+}
 if (model.startsWith("nested-")) {
   if (name === "agy") {
     log({
@@ -54,6 +61,12 @@ if (model.startsWith("diagnostic-") || model === "nested-error") {
   const diagnostic = {
     "diagnostic-ambiguous": "HTTP 429 Too Many Requests",
     "diagnostic-spending": "HTTP 429: Your monthly spending limit has been exceeded",
+    "diagnostic-month": "HTTP 429: Monthly rate limit exceeded, retry next month",
+    "diagnostic-conflict": "HTTP 429 monthly rate limit exceeded. Retry-After: 30",
+    "diagnostic-long": "HTTP 429 rate_limit_exceeded. Retry-After: 86400",
+    "diagnostic-unknown-window": "HTTP 429 rate_limit_exceeded",
+    "diagnostic-edge": "HTTP 429 rate_limit_exceeded. Retry-After: 60",
+    "diagnostic-past-edge": "HTTP 429 rate_limit_exceeded. Retry-After: 61",
     "diagnostic-rate": "HTTP 429 rate_limit_exceeded. Retry after 30 seconds.",
     "nested-error": "HTTP 503 Service Unavailable",
     "diagnostic-temporary": "HTTP 503 Service Unavailable",
@@ -83,7 +96,7 @@ const result = {
 if (model === "stale") result.sha = "b".repeat(40);
 if (model === "wrong") result.target = "PR #18";
 if (model === "empty") result.reason = "   ";
-if (model === "changes") result.decision = "changes";
+if (model === "changes" || model === "timeout-changes") result.decision = "changes";
 if (model === "review-text") {
   result.decision = "changes";
   result.reason = "HTTP 503 の事例をテストで確認できない";
@@ -103,3 +116,4 @@ if (name === "agy") {
     result: { status: model === "incomplete" ? "ERROR" : "SUCCESS", response: text },
   });
 }
+if (model === "timeout-changes") await new Promise((resolve) => setTimeout(resolve, 10000));

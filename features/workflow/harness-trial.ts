@@ -18,6 +18,7 @@ export const exampleRequest = {
 };
 
 type Options = {
+  timeoutSeconds?: number;
   verified?: string[];
   reply?: string;
   nested?: boolean;
@@ -45,6 +46,7 @@ export function trial(order: string[], options: Options = {}) {
       join(cwd, ".local/aidd.json"),
       JSON.stringify({
         tasks: { review: candidates },
+        timeoutSeconds: options.timeoutSeconds,
         verifiedHarnesses: options.verified ?? ["codex", "claude", "antigravity"],
       }),
     );

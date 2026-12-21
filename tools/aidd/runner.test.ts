@@ -132,3 +132,30 @@ it("候補が変わるたびに課金条件を確認する", () => {
   expect(run.calls.map((c) => c.name)).toEqual(["codex"]);
   expect(run.last).toMatchObject({ action: "stop", reason: "billing" });
 });
+it.each(["auth", "billing", "incomplete", "changes"])(
+  "タイムアウトの前に応答や失敗の記録があれば停止する %s",
+  (event) => {
+    const t = trial([`claude/timeout-${event}`, "codex/other"], { timeoutSeconds: 1 });
+    expect(t.calls).toHaveLength(1);
+    expect(t.last?.action).toBe("stop");
+    expect(t.status).not.toBe(0);
+  },
+);
+it("何も返さなかった委任先のタイムアウト時だけ次の候補に進む", () => {
+  const t = trial(["claude/timeout-silent", "codex/other"], { timeoutSeconds: 1 });
+  expect(t.calls).toHaveLength(2);
+  expect(t.last?.action).toBe("finish");
+});
+it.each(["month", "conflict", "long", "unknown-window", "past-edge"])(
+  "長期または長さが分からない制限では次の候補に渡さない %s",
+  (kind) => {
+    const t = trial([`codex/diagnostic-${kind}`, "claude/other"]);
+    expect(t.calls).toHaveLength(1);
+    expect(t.last?.action).toBe("stop");
+  },
+);
+it("再試行まで60秒の明示的なレート制限を一時障害として扱う", () => {
+  const t = trial(["codex/diagnostic-edge", "claude/other"]);
+  expect(t.calls).toHaveLength(2);
+  expect(t.last?.action).toBe("finish");
+});

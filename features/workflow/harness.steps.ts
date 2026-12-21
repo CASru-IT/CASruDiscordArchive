@@ -1,0 +1,21 @@
+import { expect } from "@playwright/test";
+import { Then, When } from "../fixtures.ts";
+import { trial } from "./harness-trial.ts";
+
+When("Codexが一時停止し、Claude Codeで指摘が見つかる", async ({ delegation }) => {
+  const run = trial(["codex/transient", "claude/changes", "antigravity/other"]);
+  expect(run.calls.map((c) => c.name)).toEqual(["codex", "claude"]);
+  delegation.push(...run.messages);
+});
+Then("その指摘を受け取りAntigravityへ承認を求めない", async ({ delegation }) => {
+  expect(delegation.at(-1)).toMatchObject({ action: "finish", result: { decision: "changes" } });
+});
+When("すべての候補が一時的に利用できない", async ({ delegation }) => {
+  const run = trial(["antigravity/transient", "codex/transient"]);
+  expect(run.calls.map((c) => c.name)).toEqual(["agy", "codex"]);
+  expect(run.status).not.toBe(0);
+  delegation.push(...run.messages);
+});
+Then("未承認のまま起動元に標準サブエージェントの手配を返す", async ({ delegation }) => {
+  expect(delegation.at(-1)).toEqual({ action: "native" });
+});

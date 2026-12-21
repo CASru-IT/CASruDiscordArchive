@@ -32,15 +32,16 @@ export async function verify() {
     const firstUrl = await first.up();
     const migrations = query(first, "SELECT count(*) FROM drizzle.__drizzle_migrations");
     assert.ok(Number(migrations) > 0);
-    first.compose(
-      "exec",
-      "-T",
-      "-e",
-      "APP_ENV=verify",
-      "api",
-      "node",
-      "tools/storage.integration.ts",
-    );
+    for (const suite of ["storage", "files"])
+      first.compose(
+        "exec",
+        "-T",
+        "-e",
+        "APP_ENV=verify",
+        "api",
+        "node",
+        `tools/${suite}.integration.ts`,
+      );
     await verifyAuth(firstUrl, first.adminSecret, () =>
       query(first, "UPDATE admin_sessions SET expires_at = now() - interval '1 minute'"),
     );

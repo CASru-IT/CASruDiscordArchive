@@ -49,6 +49,7 @@ services:
       APP_ENV: local
       NODE_OPTIONS: ${BOT_NODE_OPTIONS:-}
     command: [node, apps/bot/dist/main.js]
+    volumes: [attachments:/attachments]
     tmpfs: [/tmp]
     healthcheck:
       test: [CMD, node, -e, "require('node:fs').accessSync('/tmp/bot.ready')"]

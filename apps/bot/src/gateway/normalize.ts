@@ -1,11 +1,13 @@
-import type { Observation } from "@casru/archive";
+import type { IncomingObservation as Observation } from "@casru/archive";
 import { PermissionFlagsBits as flags } from "discord.js";
+import { type DiscordFile, incomingFile } from "./attachment.js";
 
 type Input = {
   id: string;
   guildId: string | null;
   channelId: string;
   content?: string | null;
+  attachments?: Iterable<DiscordFile>;
   author?: { username: string } | null;
   createdTimestamp?: number;
   editedTimestamp?: number | null;
@@ -17,14 +19,23 @@ export function normalize(kind: Observation["kind"], input: Input): Observation 
   if (!guildId) return null;
   const key = { id, channelId, guildId };
   if (kind === "delete") return { ...key, kind };
-  if (content == null) return null;
-  if (kind === "edit")
-    return editedTimestamp == null
-      ? null
-      : { ...key, kind, content, editedAt: new Date(editedTimestamp).toISOString() };
-  if (!author || createdTimestamp === undefined) return null;
+  const files = input.attachments
+    ? { attachments: Array.from(input.attachments, incomingFile) }
+    : {};
+  if (kind === "edit") {
+    if (editedTimestamp == null || (content == null && !input.attachments)) return null;
+    return {
+      ...key,
+      ...files,
+      kind,
+      ...(content == null ? {} : { content }),
+      editedAt: new Date(editedTimestamp).toISOString(),
+    };
+  }
+  if (content == null || !author || createdTimestamp === undefined) return null;
   return {
     ...key,
+    ...files,
     kind,
     content,
     createdAt: new Date(createdTimestamp).toISOString(),

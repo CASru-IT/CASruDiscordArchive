@@ -45,6 +45,25 @@ export async function verifyAuth(url: string, passwordFile: string, expire: () =
       [false, "本文"],
     ],
   );
+  const download = `${url}/api/guilds/9210/channels/9211/messages/9212/attachments/44`;
+  assert.equal((await fetch(download)).status, 401);
+  const file = await fetch(download, { headers: { cookie: second } });
+  assert.equal(file.status, 200);
+  assert.ok(file.headers.get("content-disposition")?.startsWith("attachment;"));
+  assert.equal(await file.text(), "hello");
+  const policyUrl = `${url}/api/attachment-policy`;
+  const change = async (value: unknown) =>
+    fetch(policyUrl, {
+      method: "PUT",
+      headers: { origin: url, cookie: second, "x-casru": "1", "content-type": "application/json" },
+      body: JSON.stringify(value),
+    });
+  assert.equal((await change({ maxBytes: -1, excludedExtensions: [] })).status, 400);
+  assert.equal((await change({ maxBytes: 1000, excludedExtensions: ["EXE", "exe"] })).status, 200);
+  assert.deepEqual(await (await fetch(policyUrl, { headers: { cookie: second } })).json(), {
+    maxBytes: 1000,
+    excludedExtensions: ["exe"],
+  });
   const response = await fetch(`${url}/api/session`, {
     method: "DELETE",
     headers: { origin: url, "x-casru": "1", cookie: second },

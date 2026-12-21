@@ -1,3 +1,5 @@
+import { Readable } from "node:stream";
+import type { ArchivedFile, AttachmentPolicy, Bytes } from "@casru/archive";
 import type { Database } from "@casru/db";
 import { decide, type Guild, type Rule } from "@casru/scope";
 import cookie from "@fastify/cookie";
@@ -19,6 +21,8 @@ import {
   trustedRequest,
 } from "./auth/session.js";
 import {
+  attachmentPath,
+  attachmentPolicy,
   guildPath,
   guilds,
   history,
@@ -30,6 +34,14 @@ import {
 } from "./schemas.js";
 
 type Runtime = {
+  getPolicy: () => Promise<AttachmentPolicy>;
+  setPolicy: (value: AttachmentPolicy) => Promise<AttachmentPolicy>;
+  file: (
+    guild: string,
+    channel: string,
+    message: string,
+    file: string,
+  ) => Promise<{ bytes: Bytes; name: string; size: number } | undefined>;
   simulate: import("@casru/simulator").Simulate;
   db: Database;
   passwordHash: string;
@@ -40,7 +52,9 @@ type Runtime = {
     guildId: string,
     channelId: string,
     id: string,
-  ) => Promise<{ revision: number; at: Date; current: boolean; content: string }[]>;
+  ) => Promise<
+    { revision: number; attachments: ArchivedFile[]; at: Date; current: boolean; content: string }[]
+  >;
   timeline: (
     guildId: string,
     channelId: string,
@@ -201,6 +215,50 @@ export async function buildApp(runtime?: Runtime) {
       const versions = await getRuntime().history(guildId, channelId, messageId);
       if (!versions.length) return reply.code(404).send({ ok: false });
       return versions.map((version) => ({ ...version, at: version.at.toISOString() }));
+    },
+  );
+  app.get(
+    "/api/attachment-policy",
+    { schema: { response: { 200: attachmentPolicy, ...authErrors } } },
+    async () => getRuntime().getPolicy(),
+  );
+  app.put(
+    "/api/attachment-policy",
+    {
+      schema: {
+        headers: writeHeaders,
+        body: attachmentPolicy,
+        response: { 200: attachmentPolicy, ...authErrors },
+      },
+    },
+    async (req) => getRuntime().setPolicy(req.body),
+  );
+  app.get(
+    `${nodeRoute}/messages/:messageId/attachments/:attachmentId`,
+    {
+      schema: {
+        params: attachmentPath,
+        response: {
+          200: t.Unsafe<Readable>({ type: "string", format: "binary" }),
+          404: ok,
+          ...authErrors,
+        },
+        produces: ["application/octet-stream"],
+      },
+    },
+    async (req, reply) => {
+      const { guildId, channelId, messageId, attachmentId } = req.params;
+      const file = await getRuntime().file(guildId, channelId, messageId, attachmentId);
+      if (!file) return reply.code(404).send({ ok: false });
+      const name = encodeURIComponent(file.name.replace(/[\\/]/g, "_"))
+        .replaceAll("'", "%27")
+        .replaceAll("*", "%2A");
+      return reply
+        .type("application/octet-stream")
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Content-Length", file.size)
+        .header("Content-Disposition", `attachment; filename*=UTF-8''${name}`)
+        .send(Readable.from(file.bytes));
     },
   );
   app.post(

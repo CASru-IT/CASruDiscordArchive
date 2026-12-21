@@ -1,5 +1,8 @@
 import {
+  bigint,
   bigserial,
+  boolean,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -7,7 +10,9 @@ import {
   primaryKey,
   text,
   timestamp,
+  uuid,
 } from "drizzle-orm/pg-core";
+import type { AttachmentState } from "../../domain/attachments.js";
 import type { Reference } from "../../domain/observation.js";
 
 export const messages = pgTable(
@@ -32,6 +37,8 @@ export const revisions = pgTable(
       .references(() => messages.id, { onDelete: "cascade" }),
     revision: integer().notNull(),
     content: text().notNull(),
+    inheritContent: boolean("inherit_content").notNull().default(false),
+    inheritFiles: boolean("inherit_files").notNull().default(false),
     at: timestamp("version_at", { withTimezone: true }).notNull(),
   },
   (t) => [primaryKey({ columns: [t.id, t.revision] })],
@@ -49,4 +56,43 @@ export const blocked = pgTable(
     id: text("message_id").notNull(),
   },
   (t) => [primaryKey({ columns: [t.guildId, t.id] })],
+);
+export const policy = pgTable("attachment_policy", {
+  id: integer().primaryKey(),
+  maxBytes: bigint("max_bytes", { mode: "number" }),
+  excludedExtensions: text("excluded_extensions").array().notNull(),
+});
+
+export const files = pgTable(
+  "attachments",
+  {
+    messageId: text("message_id")
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    id: text().notNull(),
+    name: text().notNull(),
+    size: bigint({ mode: "number" }).notNull(),
+    status: text().$type<AttachmentState>().notNull(),
+    key: uuid("storage_key"),
+  },
+  (t) => [primaryKey({ columns: [t.messageId, t.id] }), index("file_state").on(t.status)],
+);
+export const links = pgTable(
+  "revision_attachments",
+  {
+    messageId: text("message_id").notNull(),
+    revision: integer().notNull(),
+    fileId: text("attachment_id").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.messageId, t.revision, t.fileId] }),
+    foreignKey({
+      columns: [t.messageId, t.revision],
+      foreignColumns: [revisions.id, revisions.revision],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.messageId, t.fileId],
+      foreignColumns: [files.messageId, files.id],
+    }).onDelete("cascade"),
+  ],
 );

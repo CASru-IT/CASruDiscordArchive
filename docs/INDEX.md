@@ -32,3 +32,5 @@
 [サーバーごとの保存設定](settings.md) は `pnpm test:acceptance` で確認します。
 
 [新着と再起動後の動作確認](operations/preview.md) は `pnpm test:acceptance` で確認します。
+
+[添付の保存と取り出し](attachments.md) は `pnpm check` と `pnpm dev:verify` で確認します。

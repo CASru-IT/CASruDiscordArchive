@@ -6,6 +6,12 @@
 - [横断検索とZIP出力](search-export.md)では[削除後の扱い](erasure.md)と[結果の照合例](search-export.md#検索と出力の照合例)を確認する。
 - [管理画面のデザイン](ui.md)から画面構成、入力と動き、検索と会話の往復を確認する。実装済みの操作は[保存設定の確認手順](settings.md)で試せる。
 
+## 設計判断と運用
+
+- [開発の流れと人が確認する節目](operations/development.md)で、要件・引き継ぎ・独立レビュー・今後の作業順を確認する。
+- [機能とプロセスの境界・技術選定](adr/0001-architecture.md)は `pnpm arch` と `pnpm api:verify`、[保存・ジョブ・検索・Rustの境界](adr/0002-data-flow.md)は保存の結合試験と今後の競合・出力試験で確かめる。
+- [性能目標と容量制限](operations/capacity.md)は合成データで検証する。[配布・切り戻しと実データ利用の条件](operations/release.md)に沿って、[復旧後に再取得禁止を再適用する手順](operations/release.md#障害復旧と再取得禁止)を隔離環境で試す。
+
 ## 開発の入口
 
 | 作業                  | 仕様・判断の根拠                                                                                             | 検証                                 |

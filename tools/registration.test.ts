@@ -67,7 +67,9 @@ it("記録失敗・記録中の追加コミットでは成功を登録しない"
           return fail ? "" : "record";
         },
         publish: () => calls.push("publish"),
-        merge: () => calls.push("merge"),
+        merge: () => {
+          calls.push("merge");
+        },
       }),
     ).toThrow();
     expect(calls).toEqual(["save"]);
@@ -86,8 +88,51 @@ it("人の確認者と版を記録してから登録と自動マージを行う"
         return "記録";
       },
       publish: (url) => calls.push(url),
-      merge: () => calls.push("merge"),
+      merge: () => {
+        calls.push("merge");
+      },
     },
   );
   expect(calls).toEqual(["save", "記録", "merge"]);
+});
+
+import { vi } from "vitest";
+import { queueSquash } from "./registration.ts";
+
+const pending = new Error('GraphQL: Required status check "pr-ci" is expected. (mergePullRequest)');
+const ready = () => "open" as const;
+const wait = async () => {};
+it("ドラフト解除直後の検査開始待ちでは対象を再確認し、マージ設定だけ再試行する", async () => {
+  const read = vi.fn(ready);
+  const request = vi.fn().mockImplementationOnce(() => {
+    throw pending;
+  });
+  await queueSquash(read, request, wait);
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(read).toHaveBeenCalledTimes(2);
+});
+it("対象の変更、設定済み、別エラーでは再送しない", async () => {
+  for (const state of ["changed", "done", "other"]) {
+    const read = vi
+      .fn<() => "open" | "done">()
+      .mockReturnValueOnce("open")
+      .mockImplementation(() => {
+        if (state === "changed") throw Error("更新済み");
+        return "done";
+      });
+    const request = vi.fn(() => {
+      throw state === "other" ? Error("権限不足") : pending;
+    });
+    const result = queueSquash(read, request, wait);
+    if (state === "done") await result;
+    else await expect(result).rejects.toThrow(state === "other" ? "権限不足" : "更新済み");
+    expect(request).toHaveBeenCalledTimes(1);
+  }
+});
+it("検査開始待ちが続く場合は3回で停止する", async () => {
+  const request = vi.fn(() => {
+    throw pending;
+  });
+  await expect(queueSquash(ready, request, wait)).rejects.toThrow(pending.message);
+  expect(request).toHaveBeenCalledTimes(3);
 });

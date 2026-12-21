@@ -39,3 +39,23 @@ Then("同じPRとコミットで確認した担当者の了承があれば登録
     ),
   ).toBe(true);
 });
+
+import { queueSquash } from "../../tools/registration.ts";
+
+When("自動マージの設定中に必須検査の開始待ちとなる", async ({ mergeLog }) => {
+  await queueSquash(
+    () => {
+      mergeLog.push(target.sha);
+      return "open";
+    },
+    () => {
+      mergeLog.push("request");
+      if (mergeLog.length === 2)
+        throw Error('GraphQL: Required status check "pr-ci" is expected. (mergePullRequest)');
+    },
+    async () => {},
+  );
+});
+Then("同じ版であることを再確認してマージ設定だけを再試行する", async ({ mergeLog }) => {
+  expect(mergeLog).toEqual([target.sha, "request", target.sha, "request"]);
+});

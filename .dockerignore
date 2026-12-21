@@ -1,0 +1,14 @@
+**
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!turbo.json
+!biome.json
+!.dependency-cruiser.cjs
+!packages/tsconfig/*.json
+!apps/api/package.json
+!apps/api/tsconfig*.json
+!apps/api/src/**/*.ts
+!.gitignore
+!README.md
+!AGENTS.md

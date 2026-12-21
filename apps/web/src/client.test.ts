@@ -43,3 +43,25 @@ it.each([
   await expect(fetchRecord()).resolves.toBeNull();
   await expect(fetchRecord()).rejects.toMatchObject({ status: 503 });
 });
+it.each([-1, 0.5, Number.MAX_SAFE_INTEGER + 1, NaN, Infinity])(
+  "無効な添付サイズ %s は通信せずに拒否する",
+  async (maxBytes) => {
+    const send = vi.fn().mockResolvedValue(Response.json({}));
+    vi.stubGlobal("fetch", send);
+    await expect(api.setPolicy({ maxBytes, excludedExtensions: [] })).rejects.toThrow(RangeError);
+    expect(send).not.toHaveBeenCalled();
+  },
+);
+it.each([null, 0, Number.MAX_SAFE_INTEGER])(
+  "有効な添付サイズ %s は変更せず一度だけ送る",
+  async (maxBytes) => {
+    const policy = { maxBytes, excludedExtensions: [] };
+    const send = vi.fn().mockResolvedValue(Response.json(policy));
+    vi.stubGlobal("fetch", send);
+    await expect(api.setPolicy(policy)).resolves.toEqual(policy);
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      "/api/attachment-policy",
+      expect.objectContaining({ method: "PUT", body: JSON.stringify(policy) }),
+    );
+  },
+);

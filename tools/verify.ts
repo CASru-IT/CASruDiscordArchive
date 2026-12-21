@@ -1,0 +1,76 @@
+import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
+import { environment, sessionId } from "./environment.ts";
+
+export async function verify() {
+  const first = environment(sessionId("verify"));
+  const second = environment(sessionId("verify"));
+  const query = (s: typeof first, sql: string) =>
+    s.compose(
+      "exec",
+      "-T",
+      "db",
+      "psql",
+      "-U",
+      "archive",
+      "-d",
+      "archive",
+      "-At",
+      "-v",
+      "ON_ERROR_STOP=1",
+      "-c",
+      sql,
+    );
+  const attachment = (s: typeof first, script: string) =>
+    s.compose("exec", "-T", "api", "node", "-e", script);
+  const search = (s: typeof first, ...args: string[]) =>
+    s.compose("exec", "-T", "search", "curl", "-fsS", ...args);
+  const index = "http://localhost:9200/probe/_doc/1";
+  try {
+    first.build();
+    const firstUrl = await first.up();
+    const migrations = query(first, "SELECT count(*) FROM drizzle.__drizzle_migrations");
+    assert.ok(Number(migrations) > 0);
+    query(first, "CREATE TABLE test_probe(id int); INSERT INTO test_probe VALUES(1)");
+    attachment(first, "require('node:fs').writeFileSync('/attachments/probe','synthetic')");
+    search(
+      first,
+      "-H",
+      "Content-Type: application/json",
+      "-X",
+      "PUT",
+      `${index}?refresh=true`,
+      "-d",
+      '{"value":"synthetic"}',
+    );
+    const secondUrl = await second.up(first.image);
+    assert.notEqual(firstUrl, secondUrl);
+    assert.notEqual(readFileSync(first.secret, "utf8"), readFileSync(second.secret, "utf8"));
+    assert.equal(query(second, "SELECT to_regclass('public.test_probe')"), "");
+    attachment(second, "process.exit(Number(require('node:fs').existsSync('/attachments/probe')))");
+    assert.equal(
+      JSON.parse(search(second, "http://localhost:9200/_cat/indices/probe*?format=json")).length,
+      0,
+    );
+    first.down();
+    assert.ok((await fetch(`${secondUrl}/api/health`)).ok);
+    await first.up();
+    assert.equal(query(first, "SELECT count(*) FROM drizzle.__drizzle_migrations"), migrations);
+    assert.equal(query(first, "SELECT id FROM test_probe"), "1");
+    assert.equal(
+      attachment(
+        first,
+        "console.log(require('node:fs').readFileSync('/attachments/probe','utf8'))",
+      ),
+      "synthetic",
+    );
+    assert.equal(JSON.parse(search(first, index))._source.value, "synthetic");
+    console.log("OK: migrations, isolation, PostgreSQL, OpenSearch, attachments, restart");
+  } finally {
+    try {
+      second.dispose();
+    } finally {
+      first.dispose();
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "@casru/db",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "drizzle-orm": "0.45.4",
+    "postgres": "4.3.0"
+  },
+  "devDependencies": {
+    "@casru/tsconfig": "workspace:*",
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3"
+  }
+}

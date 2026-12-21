@@ -1,0 +1,81 @@
+import { execFileSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+const root = process.cwd();
+const workspace = createHash("sha256").update(root).digest("hex").slice(0, 10);
+export function command(program: string, ...args: string[]) {
+  return execFileSync(program, args, {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+  }).trim();
+}
+export function sessionId(kind: "verify" | "pr") {
+  return `${kind}-${randomBytes(8).toString("hex")}`;
+}
+export function environment(id: string) {
+  if (!/^(dev|(pr|verify)-[a-f0-9]{16})$/.test(id)) throw Error("Invalid session");
+  const dir = resolve(".local/sessions", id);
+  const project = `casru-${workspace}-${id}`;
+  const image = `${project}:local`;
+  const secret = resolve(dir, "db_password");
+  let activeImage = image;
+  const compose = (...args: string[]) =>
+    execFileSync(
+      "docker",
+      ["compose", "--env-file", "/dev/null", "-f", resolve("compose.yaml"), "-p", project, ...args],
+      {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "inherit"],
+        env: { ...process.env, LOCAL_IMAGE: activeImage, SECRETS_DIR: dir },
+      },
+    ).trim();
+  const down = () => compose("down");
+  return {
+    dir,
+    id,
+    image,
+    secret,
+    compose,
+    down,
+    build(source = root) {
+      execFileSync(
+        "docker",
+        ["build", "--target", "local", "--file", resolve("Dockerfile"), "--tag", image, source],
+        { stdio: "inherit" },
+      );
+    },
+    async up(useImage = image) {
+      activeImage = useImage;
+      mkdirSync(dir, { mode: 0o700, recursive: true });
+      if (!existsSync(secret))
+        writeFileSync(secret, randomBytes(32).toString("base64url"), { flag: "wx", mode: 0o444 });
+      compose("up", "--no-build", "--wait", "--wait-timeout", "210");
+      const address = compose("port", "web", "80");
+      if (!/^127\.0\.0\.1:\d+$/.test(address))
+        throw Error("公開先がループバックに限定されていません");
+      const url = `http://${address}`;
+      const response = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(5000) });
+      const health = await response.json();
+      if (
+        !response.ok ||
+        typeof health !== "object" ||
+        !health ||
+        !("ok" in health) ||
+        health.ok !== true
+      )
+        throw Error("API起動確認に失敗しました");
+      return url;
+    },
+    dispose() {
+      if (id === "dev") throw Error("通常環境のデータを削除できません");
+      if (existsSync(secret)) {
+        compose("down", "--volumes");
+        unlinkSync(secret);
+      }
+      if (existsSync(dir)) rmdirSync(dir);
+      if (command("docker", "image", "ls", "-q", image)) command("docker", "image", "rm", image);
+    },
+  };
+}

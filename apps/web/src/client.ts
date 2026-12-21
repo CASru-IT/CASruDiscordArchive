@@ -9,12 +9,14 @@ import type {
   Simulated,
 } from "@casru/api-client";
 
+export const missingRecord = "対象の記録が見つかりません。";
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number) {
     super(
       status === 404
-        ? "対象の記録が見つかりません。"
+        ? missingRecord
         : status === 400
           ? "入力内容を確認してください。"
           : status === 429
@@ -36,13 +38,22 @@ async function request<T>(path: string, method = "GET", body?: object): Promise<
   if (!response.ok) throw new ApiError(response.status);
   return response.json();
 }
+// A missing message invalidates the local copy. Transport and session errors do not.
+async function requestMessage<T>(path: string, method = "GET") {
+  try {
+    return await request<T>(path, method);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
 const target = (guild: string, id: string) => `guilds/${guild}/channels/${id}`;
 export type EraseMode = "normal" | "prevent";
 const messagePath = (guild: string, channel: string, id: string) =>
   `${target(guild, channel)}/messages/${id}`;
 export const api = {
   history: (guild: string, channel: string, id: string) =>
-    request<Revision[]>(messagePath(guild, channel, id)),
+    requestMessage<Revision[]>(messagePath(guild, channel, id)),
   attachment: (guild: string, channel: string, id: string, file: string) =>
     `/api/${messagePath(guild, channel, id)}/attachments/${file}`,
   getPolicy: () => request<AttachmentPolicy>("attachment-policy"),
@@ -52,8 +63,8 @@ export const api = {
   erase: (guild: string, channel: string, id: string, mode: EraseMode) => {
     const path = messagePath(guild, channel, id);
     return mode === "prevent"
-      ? request<Erasure>(`${path}/erasure`, "POST")
-      : request<Erasure>(path, "DELETE");
+      ? requestMessage<Erasure>(`${path}/erasure`, "POST")
+      : requestMessage<Erasure>(path, "DELETE");
   },
   login: (password: string) => request("session", "POST", { password }),
   logout: () => request("session", "DELETE"),

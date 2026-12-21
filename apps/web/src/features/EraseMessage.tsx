@@ -11,7 +11,7 @@ type Props = {
   channel: string;
   row: Message;
   dismiss: () => void;
-  removed: (result: Erasure) => void;
+  removed: (result: Erasure | null) => void;
   fail: Fail;
 };
 export function EraseMessage({ guild, channel, row, removed, fail, dismiss }: Props) {

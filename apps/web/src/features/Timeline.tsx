@@ -26,7 +26,7 @@ export function Timeline({ guild, node, open, toggle, fail }: Props) {
   const { rows, pending, note, simulate, remove } = useConversation(guild.id, node, fail);
   const list = useMessageList(rows?.at(-1)?.id, rows?.length);
   const conversation = useRef<HTMLDivElement>(null);
-  function removed(id: string, result: Erasure) {
+  function removed(id: string, result: Erasure | null) {
     remove(id, result);
     const viewport = conversation.current;
     requestAnimationFrame(() => {
@@ -105,7 +105,7 @@ function MessageItem({
   row: Message;
   fail: Props["fail"];
   pending: boolean;
-  removed: (id: string, result: Erasure) => void;
+  removed: (id: string, result: Erasure | null) => void;
 }) {
   const [action, setAction] = useState<"history" | "erase" | "source">();
   const dismiss = () => setAction(undefined);
@@ -167,6 +167,10 @@ function MessageItem({
           guild={target.guildId}
           channel={target.channelId}
           id={target.id}
+          missing={() => {
+            dismiss();
+            removed(target.id, null);
+          }}
           fail={fail}
           dismiss={dismiss}
         />

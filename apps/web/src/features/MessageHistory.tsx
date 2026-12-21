@@ -1,6 +1,6 @@
 import type { Revision } from "@casru/api-client";
 import { ArrowDownToLine, Paperclip } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { api } from "../client";
 import { Dialog } from "../components/Dialog";
 import { type Fail, useDialogTask } from "./useDialogTask";
@@ -15,12 +15,26 @@ const fileStates = {
   full: "空き容量不足",
 };
 const timestamp = new Intl.DateTimeFormat("ja-JP", { dateStyle: "medium", timeStyle: "medium" });
-type Props = { guild: string; channel: string; id: string; fail: Fail; dismiss: () => void };
-export function MessageHistory({ guild, channel, id, fail, dismiss }: Props) {
+type Props = {
+  missing: () => void;
+  guild: string;
+  channel: string;
+  id: string;
+  fail: Fail;
+  dismiss: () => void;
+};
+export function MessageHistory({ guild, channel, id, fail, dismiss, missing }: Props) {
   const { run, error } = useDialogTask(fail);
   const [versions, setVersions] = useState<Revision[]>();
+  const onMissing = useEffectEvent(missing);
   useEffect(() => {
-    void run(() => api.history(guild, channel, id), setVersions);
+    void run(
+      () => api.history(guild, channel, id),
+      (result) => {
+        if (result === null) onMissing();
+        else setVersions(result);
+      },
+    );
   }, [guild, channel, id, run]);
   return (
     <Dialog title="履歴と添付" dismiss={dismiss}>

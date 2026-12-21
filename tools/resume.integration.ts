@@ -47,6 +47,7 @@ export async function verifyResume(
       `tools/${file}.integration.ts`,
     );
   check("fencing");
+  check("capture-race");
   assert.equal((await send("guilds/2", "PUT", { enabled: true })).status, 200);
   const selection = ["221", "222"].map((nodeId) => ({ guildId: "2", nodeId }));
   assert.equal(

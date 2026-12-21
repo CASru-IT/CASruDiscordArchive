@@ -9,7 +9,9 @@
   },
   "dependencies": {
     "discord.js": "14.28.1",
-    "@casru/archive": "workspace:*"
+    "@casru/archive": "workspace:*",
+    "@casru/db": "workspace:*",
+    "@casru/scope": "workspace:*"
   },
   "devDependencies": {
     "@casru/tsconfig": "workspace:*",

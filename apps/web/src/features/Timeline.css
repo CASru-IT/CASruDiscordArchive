@@ -1,0 +1,53 @@
+.conversation {
+  display: flex;
+  flex-direction: column;
+  overflow-anchor: none;
+  padding-bottom: 10px;
+}
+.intro {
+  margin-top: auto;
+  padding: 32px 24px 24px;
+}
+.large-icon {
+  width: 54px;
+  height: 54px;
+  border-radius: 18px;
+}
+.intro h2 {
+  margin: 14px 0 5px;
+  font-size: 23px;
+  letter-spacing: -0.03em;
+}
+article {
+  display: flex;
+  gap: 14px;
+  padding: 10px 24px;
+  transition: background-color var(--motion);
+  overflow-wrap: anywhere;
+}
+article:hover {
+  background: #090909;
+}
+.avatar {
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  background: #1e1e20;
+  border: 1px solid #303033;
+  color: #ccc;
+  flex: 0 0 36px;
+  height: 36px;
+}
+article p {
+  white-space: pre-wrap;
+  font-size: 15px;
+  line-height: 1.65;
+  margin-top: 3px;
+}
+time,
+article small {
+  font-size: 11px;
+  color: var(--muted);
+  margin-left: 10px;
+}

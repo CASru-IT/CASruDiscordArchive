@@ -19,6 +19,11 @@
 !apps/*/package.json
 !apps/*/tsconfig*.json
 !apps/*/src/**/*.ts
+!apps/web/index.html
+!apps/web/public/*.svg
+!apps/web/vite.config.ts
+!apps/web/src/**/*.tsx
+!apps/web/src/**/*.css
 !infra/migrations/**/*.sql
 !infra/migrations/meta/*.json
 **/node_modules

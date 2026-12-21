@@ -42,19 +42,30 @@ export function environment(id: string) {
     compose,
     down,
     build(source = root) {
-      execFileSync(
-        "docker",
-        ["build", "--target", "local", "--file", resolve("Dockerfile"), "--tag", image, source],
-        { stdio: "inherit" },
-      );
+      for (const target of ["local", "web"]) {
+        execFileSync(
+          "docker",
+          [
+            "build",
+            "--target",
+            target,
+            "--file",
+            resolve("Dockerfile"),
+            "--tag",
+            target === "local" ? image : `${image}-web`,
+            source,
+          ],
+          { stdio: "inherit" },
+        );
+      }
     },
-    async up(useImage = image) {
+    async up(useImage = image, services: string[] = []) {
       activeImage = useImage;
       mkdirSync(dir, { mode: 0o700, recursive: true });
       for (const file of [secret, adminSecret])
         if (!existsSync(file))
           writeFileSync(file, randomBytes(32).toString("base64url"), { flag: "wx", mode: 0o444 });
-      compose("up", "--no-build", "--wait", "--wait-timeout", "210");
+      compose("up", "--no-build", "--wait", "--wait-timeout", "210", ...services);
       const address = compose("port", "web", "80");
       if (!/^127\.0\.0\.1:\d+$/.test(address))
         throw Error("公開先がループバックに限定されていません");
@@ -79,7 +90,8 @@ export function environment(id: string) {
       }
       if (existsSync(adminSecret)) unlinkSync(adminSecret);
       if (existsSync(dir)) rmdirSync(dir);
-      if (command("docker", "image", "ls", "-q", image)) command("docker", "image", "rm", image);
+      for (const tag of [image, `${image}-web`])
+        if (command("docker", "image", "ls", "-q", tag)) command("docker", "image", "rm", tag);
     },
   };
 }

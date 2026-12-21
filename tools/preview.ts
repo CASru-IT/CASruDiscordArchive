@@ -38,7 +38,7 @@ export async function preview(pr?: string, sha?: string) {
     checkHead(pr, sha);
     writeFileSync(record, JSON.stringify({ ...info, url }));
     console.log(
-      `${url}/api/health`,
+      url,
       "管理用パスワードのファイル",
       env.adminSecret,
       sha,

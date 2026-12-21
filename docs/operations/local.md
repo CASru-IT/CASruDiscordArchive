@@ -4,8 +4,8 @@ Node.jsとpnpmは[READMEの指定](../../README.md#ローカルのnodejsを使�
 
 ## 普段の環境
 
-1. `pnpm dev:up` でイメージを作成し、PostgreSQLの移行と各サービスの起動確認を行う。表示されたループバックURLの `/api/health` が `{"ok":true}` を返す。
-2. `pnpm dev:down` でコンテナを停止・撤去する。通常環境の名前付きボリュームと `.local/sessions/dev/` のDB資格情報は次回も使う。移動や削除をするときは両方を一緒に扱う。
+1. `pnpm dev:up` でイメージを作成し、PostgreSQLの移行と各サービスの起動確認を行う。表示されたURLで[管理画面](../settings.md)を開く。ループバックURLの `/api/health` が `{"ok":true}` を返す。
+2. `pnpm dev:down` でコンテナを停止・撤去する。通常環境の名前付きボリュームと `.local/sessions/dev/` の管理用パスワードとDB資格情報は次回も使う。移動や削除をするときは両方を一緒に扱う。
 
 OpenSearchはセキュリティプラグインを無効にした開発専用構成。PostgreSQLとOpenSearchは内部ネットワークに限定し、Webだけを `127.0.0.1` の空きポートに公開する。実データや本番の資格情報は渡さない。
 

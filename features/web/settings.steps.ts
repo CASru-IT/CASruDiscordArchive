@@ -1,0 +1,61 @@
+import { readFileSync } from "node:fs";
+import { expect, type Page } from "@playwright/test";
+import { Given, Then, test, When } from "../fixtures.ts";
+
+const toggle = (page: Page) => page.getByRole("switch", { name: "新着を保存" });
+const choose = (page: Page, name: string) =>
+  page
+    .getByRole("navigation", { name: "チャンネル" })
+    .getByRole("button", { name, exact: true })
+    .click();
+const settings = (page: Page) => page.getByRole("complementary", { name: "保存設定" });
+Given("管理者が幅1024pxの画面からログインする", async ({ page, demo }) => {
+  await page.goto(demo.url);
+  await expect(page.getByRole("heading", { name: "管理画面にログイン" })).toBeVisible();
+  await page.getByLabel("パスワード").fill(readFileSync(demo.env.adminSecret, "utf8").trim());
+  await page.getByRole("button", { name: "ログイン" }).click();
+  await expect(settings(page)).toBeInViewport({ ratio: 1 });
+  expect(await page.locator("body").evaluate((b) => b.scrollWidth)).toBe(1024);
+});
+Given("4つのサーバーがあり新着保存はまだ無効である", async ({ page }) => {
+  await expect(page.getByRole("navigation", { name: "サーバー" }).getByRole("button")).toHaveCount(
+    4,
+  );
+  await expect(toggle(page)).not.toBeChecked();
+});
+When("「運営」を除外して「議事録」だけを例外にする", async ({ page }) => {
+  for (const [name, label] of [
+    ["運営", "除外する"],
+    ["議事録", "例外として保存"],
+  ] as const) {
+    await choose(page, name);
+    await settings(page).getByText(label, { exact: true }).click();
+    await expect(settings(page).getByRole("radio", { name: new RegExp(label) })).toBeChecked();
+  }
+});
+When("新着保存を有効にして動きを減らした画面で再読み込みする", async ({ page }) => {
+  await toggle(page).click();
+  await expect(toggle(page)).toBeChecked();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.reload();
+  await expect(toggle(page)).toBeChecked();
+  await expect(settings(page)).toHaveCSS("transition-duration", "0s");
+  await expect(page.locator(".workspace")).toHaveCSS("animation-name", "none");
+  await page.screenshot({ path: test.info().outputPath("settings.png") });
+});
+Then("「議事録」とそのスレッドが保存対象になり「運営相談」は除外される", async ({ page }) => {
+  for (const [name, result] of [
+    ["議事録", "保存対象"],
+    ["春の展示会", "保存対象"],
+    ["運営相談", "保存対象外"],
+  ] as const) {
+    await choose(page, name);
+    await expect(settings(page).getByText(result, { exact: true })).toBeVisible();
+  }
+});
+Then("別のサーバーの保存設定は変わらない", async ({ page }) => {
+  await page.getByRole("button", { name: "学祭準備室" }).click();
+  await expect(toggle(page)).not.toBeChecked();
+  await choose(page, "議事録");
+  await expect(settings(page).getByRole("radio", { name: /上位に従う/ })).toBeChecked();
+});

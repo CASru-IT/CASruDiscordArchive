@@ -6,6 +6,7 @@ import { environment, sessionId } from "../tools/environment.ts";
 export const test = base.extend<{
   gate: import("../tools/registration.ts").Gate;
   mergeLog: string[];
+  delegation: Record<string, unknown>[];
   demo: { env: ReturnType<typeof environment>; messageId?: string | null; url: string };
   history: Feedback[];
   policy: { errors: string[]; warnings: string[] };
@@ -18,6 +19,7 @@ export const test = base.extend<{
   gate: async ({}, use) =>
     use({ pr: 0, sha: "", branch: "", requested: false, checked: false, pending: true }),
   mergeLog: async ({}, use) => use([]),
+  delegation: async ({}, use) => use([]),
   demo: [
     async ({}, use) => {
       const env = environment(sessionId("verify"));

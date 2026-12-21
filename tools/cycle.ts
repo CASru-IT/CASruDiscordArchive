@@ -13,12 +13,31 @@ function testPath(path: string) {
   );
 }
 function implementation(path: string) {
+  if (testPath(path) || path.endsWith(".md")) return false;
   return (
-    !testPath(path) &&
-    /^(?:(?:apps|packages)\/[^/]+\/src\/|tools\/.*\.ts$|infra\/migrations\/.*\.sql$|(?:Dockerfile|compose\.yaml)$|\.github\/workflows\/)/.test(
+    /^(?:apps|packages|tools|infra|scripts|\.github\/(?:actions|workflows))\//.test(path) ||
+    /^(?:Dockerfile|compose\.ya?ml|package\.json|pnpm-(?:lock|workspace)\.yaml|.*\.(?:[cm]?[jt]s|rs))$/.test(
       path,
     )
   );
+}
+
+// Recognize test entry points as text only. Never execute commands supplied by a PR.
+function hasTestCommand(verification: string) {
+  const pnpm =
+    /^pnpm +(?:--filter(?:=| +)\S+ +)*(?:run +)?(?:test(?::[\w-]+)?|check|dev:verify|exec +(?:playwright +test|vitest))(?: |$)/;
+  for (const line of verification.split("\n")) {
+    if (!/^[-*]\s+再現\s+/.test(line)) continue;
+    for (const [, code] of line.matchAll(/\x60([^\x60]+)\x60/g)) {
+      if (
+        code
+          ?.split(/\s*&&\s*/)
+          .some((cmd) => pnpm.test(cmd) || /^(?:cargo +test|node +--test)(?: |$)/.test(cmd))
+      )
+        return true;
+    }
+  }
+  return false;
 }
 
 const kind = (subject: string) => subject.split(/[(:!]/, 1)[0];
@@ -70,7 +89,6 @@ export function verifyCycle(title: string, records: Revision[], verification: st
     red = undefined;
   }
   if (needsTests && (red || !completed)) errors.push("テストに対応する実装コミットが必要です");
-  if (needsTests && !/^[-*][^\S\n]+再現[^\S\n]+.*`(?:pnpm|cargo|node) [^`\n]+`/m.test(verification))
-    errors.push("検証欄に再現コマンドが必要です");
+  if (needsTests && !hasTestCommand(verification)) errors.push("検証欄に再現コマンドが必要です");
   return errors;
 }

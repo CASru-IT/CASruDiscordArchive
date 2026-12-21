@@ -1,0 +1,25 @@
+{
+  "name": "casru-discord-archive",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": "24.24.0",
+    "pnpm": "11.25.0"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "arch": "depcruise --config .dependency-cruiser.cjs apps packages",
+    "check": "pnpm lint && pnpm arch && pnpm typecheck && pnpm build && pnpm test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "dependency-cruiser": "18.9.1",
+    "turbo": "2.11.17"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "@casru/tsconfig",
+  "private": true,
+  "exports": {
+    "./node.json": "./node.json"
+  }
+}

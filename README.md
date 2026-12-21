@@ -1,3 +1,38 @@
 # CASruDiscordArchive
 
-CASるのDiscordサーバーのメッセージなどを収集・保存し、AIボットなどから参照できるようにするアーカイブシステムです。
+CASるのDiscordサーバーにあるメッセージを保存し、管理者が閲覧・検索・エクスポートできるようにするプロジェクトです。将来はAIボットからの参照も想定しています。
+
+## 開発環境の確認
+
+現在はモノレポの初期構成です。Fastifyの起動確認をプロセス内で実行します。Discordのトークン、データベース、公開ポートは不要です。
+
+### Dockerを使う場合
+
+Dockerが起動している状態で、リポジトリのルートから実行します。Node.jsとpnpmはイメージ内にインストールされます。
+
+```sh
+docker build --target check .
+```
+
+### ローカルのNode.jsを使う場合
+
+Node.js 24.24.0 と pnpm 11.25.0 を使います。バージョンは `.node-version` と `package.json` の `packageManager` に記載しています。
+
+```sh
+pnpm install --frozen-lockfile
+pnpm check
+```
+
+どちらの方法でも、Biomeの検査、循環依存と未解決の参照の検出、型検査、ビルド、Vitestを順に実行します。成功すると終了コードは0です。APIのテストでは、ポートを開かずに `GET /api/health` がHTTP 200と `{"ok":true}` を返すことを確認します。外部サービスへの接続状態は検査しません。
+
+## 構成
+
+| 場所                                                       | 役割                                       |
+| ---------------------------------------------------------- | ------------------------------------------ |
+| [apps/api/src/app.ts](apps/api/src/app.ts)                 | Fastifyの組み立て                          |
+| [apps/api/src/app.test.ts](apps/api/src/app.test.ts)       | APIの起動確認                              |
+| [packages/tsconfig/node.json](packages/tsconfig/node.json) | Node.js用の厳格なTypeScript設定            |
+| [turbo.json](turbo.json)                                   | ワークスペース間のタスクの順序とキャッシュ |
+| [AGENTS.md](AGENTS.md)                                     | Issueに沿った作業範囲と検証の手順          |
+
+Bot、管理画面、DBと検索基盤は後続の開発対象です。実際の投稿や認証情報はGitにも公開Issueにも含めないでください。

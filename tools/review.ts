@@ -1,8 +1,9 @@
 // Run the trusted main version outside the PR checkout. Only local review decisions enter via stdin.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { setTimeout as wait } from "node:timers/promises";
 import { branchIssue, linked } from "./policy.ts";
-import { type Review, register } from "./registration.ts";
+import { queueSquash, type Review, register } from "./registration.ts";
 
 const repo = "CASru-IT/CASruDiscordArchive";
 const input: Review = JSON.parse(readFileSync(0, "utf8"));
@@ -14,7 +15,7 @@ if (!Number.isSafeInteger(issue)) throw Error("ブランチが不正です");
 function gh(...args: string[]) {
   return execFileSync("gh", args, {
     encoding: "utf8",
-    stdio: ["ignore", "pipe", "inherit"],
+    stdio: ["ignore", "pipe", "pipe"],
   }).trim();
 }
 function api(path: string, ...args: string[]) {
@@ -120,12 +121,31 @@ function publish(url: string) {
   );
   if (result !== "success") throw Error("承認結果を登録できません");
 }
-function merge() {
+async function merge() {
   if (view("isDraft").isDraft) gh("pr", "ready", pr, "--repo", repo);
   const args = ["--repo", repo, "--auto", "--squash", "--match-head-commit", input.sha];
-  const current = view("state,headRefOid,autoMergeRequest");
-  if (current.headRefOid !== input.sha) throw Error("追加コミットの再確認が必要です");
-  if (current.state === "OPEN" && !current.autoMergeRequest) gh("pr", "merge", pr, ...args);
+  await queueSquash(
+    () => {
+      const current = view(
+        "number,state,headRepositoryOwner,headRepository,baseRefName,headRefName,headRefOid,autoMergeRequest,isDraft",
+      );
+      if (
+        current.number !== input.pr ||
+        current.headRefOid !== input.sha ||
+        current.baseRefName !== "main" ||
+        current.headRefName !== input.branch ||
+        current.headRepositoryOwner?.login + "/" + current.headRepository?.name !== repo
+      )
+        throw Error("対象が更新されました");
+      if (current.state === "MERGED" || current.autoMergeRequest?.mergeMethod === "SQUASH")
+        return "done";
+      if (current.state !== "OPEN" || current.isDraft || current.autoMergeRequest)
+        throw Error("マージできない状態です");
+      return "open";
+    },
+    () => gh("pr", "merge", pr, ...args),
+    () => wait(2500),
+  );
   const result = view("state,headRefOid,autoMergeRequest");
   if (
     result.headRefOid !== input.sha ||
@@ -134,4 +154,4 @@ function merge() {
     throw Error("自動マージの設定を確認できません");
   console.log(result.state === "MERGED" ? "Squash済み" : "Squashの自動マージを設定しました");
 }
-register(input, { inspect, save, publish, merge });
+await register(input, { inspect, save, publish, merge });

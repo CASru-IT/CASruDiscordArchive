@@ -65,7 +65,7 @@ export interface Actions {
   inspect: () => Gate;
   save: (body: string) => string;
   publish: (url: string) => void;
-  merge: () => void;
+  merge: () => void | Promise<void>;
 }
 export function register(review: Review, actions: Actions) {
   const verify = () => {
@@ -77,5 +77,27 @@ export function register(review: Review, actions: Actions) {
   verify();
   actions.publish(url);
   verify();
-  actions.merge();
+  return actions.merge();
+}
+
+export async function queueSquash(
+  read: () => "open" | "done",
+  enable: () => void,
+  wait: () => Promise<void>,
+) {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    if (read() === "done") return;
+    try {
+      enable();
+      return;
+    } catch (error) {
+      if (
+        attempt === 3 ||
+        !(error instanceof Error) ||
+        !error.message.includes('Required status check "pr-ci" is expected.')
+      )
+        throw error;
+      await wait();
+    }
+  }
 }

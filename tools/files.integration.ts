@@ -155,6 +155,43 @@ try {
   };
   assert.equal((await stage(middle)).status, "revision");
   assert.equal((await versions())[0]?.content, "差し替え");
+  // A full observation of an existing edit freezes the fields previously inherited.
+  const prior = { ...message, id: "9230", attachments: [] };
+  assert.equal((await stage(prior)).status, "new");
+  const latest = {
+    ...edit,
+    id: prior.id,
+    editedAt: new Date(Date.parse(edit.editedAt) + 3000).toISOString(),
+  };
+  const empty = {
+    ...without,
+    id: prior.id,
+    editedAt: new Date(Date.parse(latest.editedAt) + 2000).toISOString(),
+  };
+  assert.equal((await stage(latest)).status, "revision");
+  assert.equal((await stage({ ...prior, ...latest, kind: "create" }, "manual")).status, "existing");
+  assert.equal((await stage(empty)).status, "revision");
+  assert.equal(
+    (await stage({ ...prior, ...empty, kind: "create", content: latest.content }, "manual")).status,
+    "existing",
+  );
+  assert.equal((await stage({ ...middle, id: prior.id, attachments: [file] })).status, "revision");
+  const late = {
+    ...middle,
+    id: prior.id,
+    editedAt: new Date(Date.parse(latest.editedAt) + 1000).toISOString(),
+  };
+  assert.equal((await stage(late)).status, "revision");
+  assert.deepEqual(
+    (await history(db, guildId, channelId, prior.id)).map((v) => [v.content, v.attachments.length]),
+    [
+      ["更新", 0],
+      ["差し替え", 0],
+      ["更新", 0],
+      ["差し替え", 1],
+      ["原稿", 0],
+    ],
+  );
   await setPolicy(db, { maxBytes: null, excludedExtensions: [] });
 } finally {
   await sql.end();

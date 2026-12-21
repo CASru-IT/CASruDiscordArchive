@@ -1,5 +1,5 @@
 import type { Transaction } from "@casru/db";
-import { and, desc, eq, gt, lte, max } from "drizzle-orm";
+import { and, desc, eq, gt, lte, max, or } from "drizzle-orm";
 import type { IncomingFile, Transfer } from "../../application/transfer.js";
 import type { Observation } from "../../domain/observation.js";
 import { reserveFiles } from "./files.js";
@@ -90,7 +90,24 @@ export async function appendVersion(
       v.ids.every((file, i) => ids[i] === file),
   );
   transfers.push(...(await reserveFiles(tx, id, supplied ?? [], manual)));
-  if (same) return "existing";
+  if (same) {
+    // A later full fetch is evidence even if the inferred values happen to match.
+    if (!initial && (event.content !== undefined || supplied !== undefined))
+      await tx
+        .update(revisions)
+        .set({
+          ...(event.content !== undefined ? { inheritContent: false } : {}),
+          ...(supplied !== undefined ? { inheritFiles: false } : {}),
+        })
+        .where(
+          and(
+            eq(revisions.id, id),
+            eq(revisions.revision, same.revision),
+            or(eq(revisions.inheritContent, true), eq(revisions.inheritFiles, true)),
+          ),
+        );
+    return "existing";
+  }
   const [last] = initial
     ? []
     : await tx

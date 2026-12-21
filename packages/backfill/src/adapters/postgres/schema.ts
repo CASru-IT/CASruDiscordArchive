@@ -19,6 +19,8 @@ export const jobs = pgTable(
     id: uuid().primaryKey(),
     selection: jsonb().$type<Selection[]>().notNull(),
     limit: bigint("message_limit", { mode: "number" }),
+    generation: bigint({ mode: "number" }).notNull().default(0),
+    leaseUntil: timestamp("lease_until", { withTimezone: true }),
     requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

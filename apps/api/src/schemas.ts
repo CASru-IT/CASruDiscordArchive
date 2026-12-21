@@ -14,6 +14,46 @@ export const jobRequest = t.Object(
   },
   { additionalProperties: false },
 );
+const count = t.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
+export const jobProgress = t.Array(
+  t.Object({
+    id: jobId,
+    requestedAt: t.String(),
+    limit: jobRequest.properties.limit,
+    state: t.Union([
+      t.Literal("queued"),
+      t.Literal("running"),
+      t.Literal("interrupted"),
+      t.Literal("completed"),
+      t.Literal("partial"),
+    ]),
+    targets: t.Array(
+      t.Object({
+        guildId: id,
+        channelId: id,
+        scanned: count,
+        added: count,
+        state: t.Union([
+          t.Literal("queued"),
+          t.Literal("running"),
+          t.Literal("interrupted"),
+          t.Literal("completed"),
+          t.Literal("skipped"),
+        ]),
+        reason: t.Union([
+          t.Null(),
+          t.Literal("limit"),
+          t.Literal("end"),
+          t.Literal("denied"),
+          t.Literal("unknown"),
+          t.Literal("excluded"),
+          t.Literal("disabled"),
+          t.Literal("interrupted"),
+        ]),
+      }),
+    ),
+  }),
+);
 export const guildPath = t.Object({ guildId: id });
 export const nodePath = t.Object({ guildId: id, channelId: id });
 export const messagePath = t.Object({ guildId: id, channelId: id, messageId: id });

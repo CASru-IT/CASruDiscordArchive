@@ -1,6 +1,6 @@
 import { Readable } from "node:stream";
 import type { ArchivedFile, AttachmentPolicy, Bytes } from "@casru/archive";
-import type { JobRequest, Receipt } from "@casru/backfill";
+import type { JobProgress, JobRequest, Receipt, Resume } from "@casru/backfill";
 import type { Database } from "@casru/db";
 import { decide, type Guild, type Rule } from "@casru/scope";
 import cookie from "@fastify/cookie";
@@ -30,6 +30,7 @@ import {
   guilds,
   history,
   jobId,
+  jobProgress,
   jobRequest,
   messagePath,
   messages,
@@ -39,6 +40,8 @@ import {
 } from "./schemas.js";
 
 type Runtime = {
+  listJobs: () => Promise<JobProgress[]>;
+  resumeJob: (id: string) => Promise<Resume>;
   requestJob: (input: JobRequest) => Promise<Receipt>;
   erase: (
     guild: string,
@@ -167,6 +170,25 @@ export async function buildApp(runtime?: Runtime) {
         .where(eq(sessions.digest, digest(req.cookies[cookieName(req.host)] ?? "")));
       reply.clearCookie(cookieName(req.host), cookieOptions);
       return { ok: true };
+    },
+  );
+  app.get("/api/backup-jobs", { schema: { response: { 200: jobProgress, ...authErrors } } }, () =>
+    getRuntime().listJobs(),
+  );
+  app.post(
+    "/api/backup-jobs/:id/resume",
+    {
+      schema: {
+        params: t.Object({ id: jobId }),
+        headers: writeHeaders,
+        response: { 202: t.Object({ id: jobId }), 400: ok, 404: ok, 409: ok, ...authErrors },
+      },
+    },
+    async (req, reply) => {
+      const result = await getRuntime().resumeJob(req.params.id);
+      if (result === "missing") return reply.code(404).send({ ok: false });
+      if (result === "conflict") return reply.code(409).send({ ok: false });
+      return reply.code(202).send(result);
     },
   );
   app.post(

@@ -34,6 +34,13 @@ it("非対応の後は見送りの明示が必要で、認証失敗や指摘は�
     expect(() => inspectDelegation({ tasks }, "api-design", ...signals)).toThrow(/経過/);
   }
 });
+it.each([{ model: "model\u0000x" }, { effort: "high\u001b" }])(
+  "CLIの引数に制御文字を渡さない %j",
+  (patch) => {
+    const config = { tasks: { design: [{ ...candidate, ...patch }] } };
+    expect(() => inspectDelegation(config, "design")).toThrow(/設定/);
+  },
+);
 it("不正な設定を黙って代替せず、入力の値も表示しない", () => {
   for (const config of [
     "{private-value",

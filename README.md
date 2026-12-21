@@ -36,3 +36,7 @@ pnpm check
 | [AGENTS.md](AGENTS.md)                                     | Issueに沿った作業範囲と検証の手順          |
 
 Bot、管理画面、DBと検索基盤は後続の開発対象です。実際の投稿や認証情報はGitにも公開Issueにも含めないでください。
+
+## 継続的インテグレーション
+
+[Workspace](.github/workflows/workspace.yml) で、main向けのPRとmainへの反映時にDockerを使った検査を実行します。実行権限はリポジトリの読み取りに限定します。

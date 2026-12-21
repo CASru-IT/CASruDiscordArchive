@@ -8,6 +8,8 @@
 | 成果確認の有効範囲    | [成果確認の仕様](../features/workflow/review.feature)・[確認Skill](../.agents/skills/casru-preview/SKILL.md) | `pnpm test:tools` と `pnpm test:bdd` |
 | 起動確認              | [APIとブラウザーの例](../features/workflow/health.feature)                                                   | `pnpm test:acceptance`               |
 
+[投稿の保存と索引依頼](storage.md) は `pnpm check` と `pnpm dev:verify` で確認します。
+
 [保存対象の決定](capture.md) は [カテゴリからの除外と例外](../features/scope/selection.feature) で確認します。
 
 [Discord入力の権限と変換](discord-input.md) は [合成イベントの例](../features/discord/input.feature) で確認します。

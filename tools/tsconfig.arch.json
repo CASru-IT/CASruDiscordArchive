@@ -2,7 +2,8 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "paths": {
-      "@casru/*": ["../packages/*/src/index.ts"]
+      "@casru/*": ["../packages/*/src/index.ts"],
+      "@casru/*/postgres": ["../packages/*/src/adapters/postgres/index.ts"]
     }
   }
 }

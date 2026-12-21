@@ -30,3 +30,8 @@ export function decide(guild: Guild, id: string): Decision {
   const rule = owner.rule === "inherit" ? parent?.rule : owner.rule;
   return rule === "exclude" ? "excluded" : "included";
 }
+export function reopenedIds(before: Guild, after: Guild) {
+  return before.nodes
+    .filter((n) => decide(before, n.id) !== "included" && decide(after, n.id) === "included")
+    .map((n) => n.id);
+}

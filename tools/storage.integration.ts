@@ -1,0 +1,101 @@
+import { strict as assert } from "node:assert";
+import { setTimeout as wait } from "node:timers/promises";
+import type { Observation } from "@casru/archive";
+import { persist, timeline } from "@casru/archive/postgres";
+import { connect } from "@casru/db";
+import { discover, enable, readGuild, setRule } from "@casru/scope/postgres";
+
+if (process.env.APP_ENV !== "verify") throw Error("検証用の隔離環境でのみ実行できます");
+const { db, sql } = connect();
+const guildId = "9100",
+  channelId = "9101";
+const save = (input: Observation, source: "live" | "manual" = "live") =>
+  db.transaction((tx) => persist(tx, input, source, (id) => readGuild(tx, id)));
+
+async function counts(id: string, n: number) {
+  const [row] = await sql`SELECT
+  (SELECT count(*)::int FROM messages WHERE id=${id}) AS messages,
+  (SELECT count(*)::int FROM message_revisions WHERE message_id=${id}) AS revisions,
+  (SELECT count(*)::int FROM search_outbox WHERE message_id=${id}) AS requests`;
+  assert.deepEqual(row, { messages: n, revisions: n, requests: n });
+}
+try {
+  await discover(db, {
+    id: guildId,
+    name: "試験",
+    nodes: [{ id: channelId, name: "試験", accessible: true, kind: "channel", parentId: null }],
+  });
+  const event: Observation = {
+    kind: "create",
+    id: "9102",
+    channelId,
+    guildId,
+    author: "合成",
+    content: "本文",
+    createdAt: new Date().toISOString(),
+    reference: null,
+  };
+  assert.equal(await save(event), "skipped");
+  await enable(db, guildId, true);
+  event.createdAt = new Date().toISOString();
+  const both = await Promise.all([save(event), save(event, "manual")]);
+  assert.deepEqual(both.sort(), ["existing", "new"]);
+  await counts(event.id, 1);
+  const edit = {
+    ...event,
+    kind: "edit" as const,
+    editedAt: new Date(Date.now() + 5000).toISOString(),
+    content: "新版",
+  };
+  assert.equal(await save(edit), "revision");
+  assert.equal(await save(edit), "existing");
+  assert.equal(
+    await save({ ...edit, content: "中間", editedAt: new Date(Date.now() + 2000).toISOString() }),
+    "revision",
+  );
+  assert.equal((await timeline(db, guildId, channelId))[0]?.content, "新版");
+  assert.equal(await save({ ...edit, id: "9103" }), "skipped");
+  assert.equal(await save({ ...event, kind: "delete" }), "deleted");
+  assert.ok((await timeline(db, guildId, channelId))[0]?.deletedAt);
+  await sql`INSERT INTO blocked_messages(guild_id,message_id) VALUES(${guildId}, '9104')`;
+  for (const source of ["live", "manual"] as const)
+    assert.equal(await save({ ...event, id: "9104" }, source), "blocked");
+  await counts("9104", 0);
+  // Only this transaction sees the deliberate write failure. The constraint is rolled back too.
+  await assert.rejects(
+    db.transaction(async (tx) => {
+      await tx.execute(
+        "ALTER TABLE search_outbox ADD CONSTRAINT fail_outbox CHECK (message_id <> '9105')",
+      );
+      await persist(tx, { ...event, id: "9105" }, "live", (id) => readGuild(tx, id));
+    }),
+    (error) =>
+      error instanceof Error &&
+      (error.cause as { constraint_name?: string })?.constraint_name === "fail_outbox",
+  );
+  await counts("9105", 0);
+  const firstPost = {
+    ...event,
+    id: "9107",
+    channelId: "9110",
+    createdAt: new Date().toISOString(),
+  };
+  await wait(5);
+  await discover(db, {
+    id: guildId,
+    name: "試験",
+    nodes: [
+      { id: channelId, name: "試験", kind: "channel", parentId: null, accessible: true },
+      { id: "9110", name: "新規", kind: "thread", parentId: channelId, accessible: true },
+    ],
+  });
+  assert.equal(await save(firstPost), "new");
+  await setRule(db, guildId, channelId, "exclude");
+  await wait(5);
+  await setRule(db, guildId, channelId, "inherit");
+  assert.equal(await save({ ...firstPost, id: "9108" }), "skipped");
+  assert.equal(await save({ ...event, id: "9106" }), "skipped");
+  assert.equal(await save({ ...event, id: "9106" }, "manual"), "new");
+} finally {
+  await sql.end();
+}

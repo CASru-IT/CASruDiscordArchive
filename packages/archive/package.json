@@ -3,16 +3,23 @@
   "type": "module",
   "private": true,
   "exports": {
-    ".": "./dist/index.js"
+    ".": "./dist/index.js",
+    "./postgres": "./dist/adapters/postgres/index.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
-  "dependencies": {},
+  "dependencies": {
+    "drizzle-orm": "0.45.4",
+    "@casru/db": "workspace:*",
+    "@casru/scope": "workspace:*"
+  },
   "devDependencies": {
     "@casru/tsconfig": "workspace:*",
     "@types/node": "24.10.1",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
   }
 }

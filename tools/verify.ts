@@ -31,6 +31,15 @@ export async function verify() {
     const firstUrl = await first.up();
     const migrations = query(first, "SELECT count(*) FROM drizzle.__drizzle_migrations");
     assert.ok(Number(migrations) > 0);
+    first.compose(
+      "exec",
+      "-T",
+      "-e",
+      "APP_ENV=verify",
+      "api",
+      "node",
+      "tools/storage.integration.ts",
+    );
     query(first, "CREATE TABLE test_probe(id int); INSERT INTO test_probe VALUES(1)");
     attachment(first, "require('node:fs').writeFileSync('/attachments/probe','synthetic')");
     search(

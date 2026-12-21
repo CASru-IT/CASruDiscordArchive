@@ -4,6 +4,16 @@
 
 [成果確認の例](../../features/workflow/merge.feature) では、人が確認するように指定されたPRからラベルを外した後も、同じPR・コミットに対する明示的な了承が必要になる。
 
+## CodeRabbitの指摘を確認する
+
+[CodeRabbitの設定](../../.coderabbit.yaml)は、既定ブランチ `main` に向けたドラフト以外のPRを日本語でレビューする。自動承認、担当レビュアーの自動割り当て、ラベルの自動変更は無効。必須チェックは `pr-ci` と `local-review` のままとする。
+
+1. 組織の管理者が[公式GitHub App](https://github.com/apps/coderabbitai)で `CASru-IT` を選び、`Only select repositories` で `CASru-IT/CASruDiscordArchive` だけを指定する。申請済みならオーナーが対象と権限を確認して承認する。設定ファイルだけでは連携は始まらない。追加のAPIキーや有料契約は設定しない。
+2. 導入後、ドラフトで差分とテストを整え、独立レビューの登録前に「Ready for review」にする。PRのChecksとレビュー欄で `CodeRabbit` の実行結果と日本語の指摘を確認する。結果がない場合は、アプリの対象、ベースブランチ、[設定の読み込み](https://docs.coderabbit.ai/configuration/guides/validate-and-test)を確認する。スキップや利用上限はレビュー完了に数えない。
+3. 指摘はIssueとテストに照らす。修正したら新しいSHAで検査・独立レビューと必要な人の確認をやり直す。見送る場合は理由を書き、対応を終えたスレッドだけを解決する。公開PRに実際の投稿や秘密情報を書かない。
+
+CodeRabbitの結果を承認として登録しない。アプリが利用できない場合も従来の承認手順を使う。未解決スレッドがあれば登録は保留される。設定の変更時は[公式のV2設定リファレンス](https://docs.coderabbit.ai/reference/configuration)とファイル先頭のJSON Schemaで検証する。
+
 ## ローカルで登録する
 
 Node.js とGitHub CLIを[開発環境](../../README.md)のとおりに準備し、対象リポジトリへの書き込み権限があるアカウントで認証する。実装者から独立したレビュアーが、対象の差分、Issue、テスト結果、PRコメントを読み、未解決の指摘と期待結果の弱体化がないことを確認する。既存要件の範囲外の仕様は人間の決定を得る。

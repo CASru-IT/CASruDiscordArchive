@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: ja-JP
+tone_instructions: >-
+  問題が起きる条件、影響、確認方法を短く示してください。
+  再現可能な不具合と仕様の食い違いを優先し、CIが既に報告した指摘の繰り返しは避けてください。
+
+reviews:
+  profile: chill
+  auto_review:
+    enabled: true
+    drafts: false
+    # 空配列は既定ブランチ（main）のみを対象とする。
+    base_branches: []
+  auto_approvals:
+    enabled: false
+  high_level_summary: false
+  collapse_walkthrough: true
+  in_progress_fortune: false
+  poem: false
+  auto_apply_labels: false
+  auto_assign_reviewers: false
+  path_instructions:
+    - path: "features/**/*.feature"
+      instructions: >-
+        関連Issueの受け入れ条件と照合し、期待結果の弱体化や観察できない条件を指摘してください。
+    - path: "packages/**/*.ts"
+      instructions: >-
+        保存対象の判定や再取得禁止を迂回する経路、投稿本文や認証情報のログ出力、
+        ドメインから外部アダプターへの依存を重点的に確認してください。
+
+chat:
+  auto_reply: false
+  allow_non_org_members: false
+
+issue_enrichment:
+  auto_enrich:
+    enabled: false
+  planning:
+    enabled: false
+  labeling:
+    auto_apply_labels: false

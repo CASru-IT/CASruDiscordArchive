@@ -5,7 +5,7 @@ export const adminRequest = {
   cookies: { casru_session_8123: "synthetic" },
 };
 
-export function asAdministrator(services: Record<string, unknown>) {
+export function asAdministrator(services: Record<string, unknown>): ReturnType<typeof buildApp> {
   return buildApp({
     db: {
       select: () => ({

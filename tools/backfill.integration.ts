@@ -76,9 +76,9 @@ export async function verifyJobRequest(
   assert.equal(query(`select message_limit is null from backup_jobs where id='${skipped}'`), "t");
   assert.equal(
     query(
-      `select reason from backup_job_targets where job_id='${skipped}' and state='skipped' order by reason`,
+      `select channel_id,reason from backup_job_targets where job_id='${skipped}' and state='skipped' order by channel_id`,
     ),
-    "disabled\nunknown",
+    "199|unknown\n311|disabled\n312|disabled",
   );
   return () => {
     assert.equal(snapshot(), job);

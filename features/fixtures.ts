@@ -4,12 +4,14 @@ import { buildApp } from "../apps/api/src/app.js";
 import type { Feedback } from "../tools/confirmation.ts";
 export const test = base.extend<{
   history: Feedback[];
+  policy: { errors: string[]; warnings: string[] };
   discord: { event?: unknown };
   healthUrl: string;
   exchange: { response?: APIResponse };
   scope: { guild?: import("../packages/scope/src/index.js").Guild; selected?: string[] };
 }>({
   history: async ({}, use) => use([]),
+  policy: async ({}, use) => use({ errors: [], warnings: [] }),
   discord: async ({}, use) => use({}),
   exchange: async ({}, use) => use({}),
   scope: async ({}, use) => use({}),

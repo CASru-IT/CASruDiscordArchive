@@ -1,0 +1,50 @@
+import type { Decision } from "@casru/scope";
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  check,
+  index,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
+import type { Selection } from "../../application/request.js";
+
+export const jobs = pgTable(
+  "backup_jobs",
+  {
+    id: uuid().primaryKey(),
+    selection: jsonb().$type<Selection[]>().notNull(),
+    limit: bigint("message_limit", { mode: "number" }),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check(
+      "positive_message_limit",
+      sql`${t.limit} is null or ${t.limit} between 1 and 9007199254740991`,
+    ),
+  ],
+);
+
+export const targets = pgTable(
+  "backup_job_targets",
+  {
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => jobs.id, { onDelete: "cascade" }),
+    guildId: text("guild_id").notNull(),
+    channelId: text("channel_id").notNull(),
+    state: text().$type<"queued" | "skipped">().notNull(),
+    reason: text().$type<Exclude<Decision, "included">>(),
+    scanned: bigint({ mode: "number" }).notNull().default(0),
+    added: bigint({ mode: "number" }).notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.jobId, t.guildId, t.channelId] }),
+    index("backup_queue").on(t.state, t.jobId),
+    check("valid_progress", sql`${t.added} >= 0 and ${t.scanned} >= ${t.added}`),
+  ],
+);

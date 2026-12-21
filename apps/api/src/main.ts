@@ -10,8 +10,9 @@ import {
   timeline,
 } from "@casru/archive/postgres";
 import { volume } from "@casru/archive/volume";
+import { requestJob } from "@casru/backfill/postgres";
 import { connect } from "@casru/db";
-import { enable, listGuilds, setRule } from "@casru/scope/postgres";
+import { enable, listGuilds, readGuild, setRule } from "@casru/scope/postgres";
 import { openSimulator } from "@casru/simulator";
 import { hash } from "@node-rs/argon2";
 import { buildApp } from "./app.js";
@@ -28,6 +29,7 @@ const passwordHash = await hash(password, {
 });
 const storage = volume("/attachments");
 const app = await buildApp({
+  requestJob: (input) => requestJob(db, readGuild, input),
   erase: (g, c, m, block) => erase(db, storage, g, c, m, block),
   pendingRemovals: () => pendingRemovals(db),
   getPolicy: () => getPolicy(db),

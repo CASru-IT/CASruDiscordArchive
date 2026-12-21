@@ -45,6 +45,7 @@
     "vitest": "5.1.2",
     "drizzle-orm": "0.45.4",
     "drizzle-kit": "0.31.11",
+    "@casru/backfill": "workspace:*",
     "@casru/db": "workspace:*",
     "@casru/archive": "workspace:*",
     "@casru/scope": "workspace:*",

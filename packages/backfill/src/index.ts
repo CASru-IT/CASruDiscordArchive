@@ -10,4 +10,5 @@ export {
   type TargetState,
   type Thread,
 } from "./application/history.js";
+export type { JobProgress, Resume } from "./application/progress.js";
 export type { JobRequest, Receipt, Selection } from "./application/request.js";

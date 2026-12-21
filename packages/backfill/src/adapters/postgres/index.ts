@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { canonical, expand, type JobRequest, type Receipt } from "../../application/request.js";
 import { jobs, targets } from "./schema.js";
 
+export { listJobs, resumeJob } from "./progress.js";
 export { runNext, type Services } from "./worker.js";
 
 type ReadGuild = (tx: Transaction, id: string) => Promise<Guild | undefined>;

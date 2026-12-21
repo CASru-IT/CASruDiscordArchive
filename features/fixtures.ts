@@ -9,6 +9,7 @@ export const test = base.extend<{
   discord: { event?: unknown };
   healthUrl: string;
   exchange: { response?: APIResponse };
+  archive: { blocked: Set<string>; calls: number; results: string[] };
   scope: { guild?: import("../packages/scope/src/index.js").Guild; selected?: string[] };
 }>({
   gate: async ({}, use) =>
@@ -17,6 +18,7 @@ export const test = base.extend<{
   policy: async ({}, use) => use({ errors: [], warnings: [] }),
   discord: async ({}, use) => use({}),
   exchange: async ({}, use) => use({}),
+  archive: async ({}, use) => use({ blocked: new Set<string>(), calls: 0, results: [] }),
   scope: async ({}, use) => use({}),
   healthUrl: async ({}, use) => {
     const app = buildApp();

@@ -10,7 +10,7 @@
   },
   "scripts": {
     "build": "turbo run build",
-    "typecheck": "turbo run typecheck && tsc -p tools",
+    "typecheck": "turbo run typecheck build && tsc -p tools",
     "test": "turbo run test",
     "lint": "biome check .",
     "format": "biome check --write .",
@@ -26,7 +26,8 @@
     "test:bdd": "pnpm bdd:gen && playwright test --project=domain --project=api",
     "test:acceptance": "pnpm bdd:gen && playwright test",
     "context": "node tools/context.ts",
-    "ci:verify": "node tools/ci.ts"
+    "ci:verify": "node tools/ci.ts",
+    "db:generate": "drizzle-kit generate"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
@@ -37,6 +38,11 @@
     "typescript": "5.9.3",
     "@playwright/test": "1.66.1",
     "playwright-bdd": "10.0.0",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "drizzle-orm": "0.45.4",
+    "drizzle-kit": "0.31.11",
+    "@casru/db": "workspace:*",
+    "@casru/archive": "workspace:*",
+    "@casru/scope": "workspace:*"
   }
 }

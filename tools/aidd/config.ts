@@ -4,7 +4,7 @@ import { Value } from "typebox/value";
 
 const closed = { additionalProperties: false };
 const harness = t.Union([t.Literal("codex"), t.Literal("claude"), t.Literal("antigravity")]);
-const identifier = t.String({ pattern: "^[^\\s-][^\\r\\n]*$" });
+const identifier = t.String({ pattern: "^(?![-\\s])[^\\u0000-\\u001f\\u007f]+$" });
 const entry = t.Object({ harness, model: identifier, effort: identifier }, closed);
 const route = t.Array(entry);
 const taskName = /^[a-z][a-z0-9._-]*$/;

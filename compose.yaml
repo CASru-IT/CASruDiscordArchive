@@ -1,0 +1,85 @@
+x-runtime: &runtime
+  image: ${LOCAL_IMAGE:?Use tools/local.ts}
+  secrets: [db_password]
+  networks: [private]
+
+services:
+  db:
+    image: postgres:17.6-alpine
+    environment:
+      POSTGRES_USER: archive
+      POSTGRES_DB: archive
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    networks: [private]
+    volumes: [pg-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD, pg_isready, -U, archive, -d, archive]
+      interval: 2s
+      timeout: 3s
+      retries: 40
+  search:
+    image: opensearchproject/opensearch:3.3.2
+    networks: [private]
+    environment:
+      discovery.type: single-node
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      DISABLE_SECURITY_PLUGIN: "true"
+      OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
+    volumes: [search-data:/usr/share/opensearch/data]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "curl",
+          "-fsS",
+          "http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=3s",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+  migrate:
+    <<: *runtime
+    command: [node, packages/db/dist/migrate.js]
+    depends_on:
+      db: { condition: service_healthy }
+  api:
+    <<: *runtime
+    command: [node, apps/api/dist/main.js]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    volumes: [attachments:/attachments]
+    healthcheck:
+      test:
+        [CMD, node, -e, "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  web:
+    image: nginx:1.29.3-alpine
+    configs:
+      - source: web
+        target: /etc/nginx/conf.d/default.conf
+    ports: ["127.0.0.1::80"]
+    networks: [private, frontend]
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1/api/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+networks:
+  private: { internal: true }
+  frontend: {}
+volumes:
+  pg-data:
+  search-data:
+  attachments:
+configs:
+  web:
+    file: ./infra/web.conf
+secrets:
+  db_password:
+    file: ${SECRETS_DIR:?Use tools/local.ts}/db_password

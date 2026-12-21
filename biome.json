@@ -6,7 +6,8 @@
       "!**/dist",
       "!**/.turbo",
       "!**/.local",
-      "!pnpm-lock.yaml"
+      "!pnpm-lock.yaml",
+      "!infra/migrations"
     ]
   },
   "vcs": {

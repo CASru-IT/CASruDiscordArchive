@@ -1,11 +1,20 @@
-FROM node:24.24.0-bookworm-slim AS check
+FROM node:24.24.0-bookworm-slim AS dependencies
 WORKDIR /app
 ENV CI=true TURBO_TELEMETRY_DISABLED=1
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY apps/api/package.json apps/api/
+COPY packages/db/package.json packages/db/
 COPY packages/tsconfig/package.json packages/tsconfig/
 RUN npm install --global "$(node -p 'require("./package.json").packageManager')" \
     && pnpm install --frozen-lockfile
 
+FROM dependencies AS source
 COPY . .
+
+FROM source AS check
 RUN pnpm check
+
+FROM source AS local
+RUN pnpm build && mkdir /attachments && chown node:node /attachments
+USER node
+CMD ["node", "apps/api/dist/main.js"]

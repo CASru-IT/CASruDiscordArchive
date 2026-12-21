@@ -30,8 +30,24 @@ it.each([
   { body: `${body}\nCloses #11` },
   { files: ["apps/api/src/app.ts"] },
   { subjects: [] },
+  { subjects: ["feat(scope): english only"] },
+  { title: "docs: example" },
+  { body: body.replace("docs/INDEX.md", "[資料](docs/missing.md)") },
+  { body: body.replace("docs/INDEX.md", "更新不要"), files: ["apps/api/src/app.ts"] },
 ])("検査対象の違反を検出する %j", (patch) => {
   expect(evaluate({ ...change, ...patch }, issue).errors.length).toBeGreaterThan(0);
+});
+it("理由のある更新不要を受け付け、Issueに日本語の要約がないと警告する", () => {
+  const result = evaluate(
+    {
+      ...change,
+      files: ["apps/api/src/app.ts"],
+      body: body.replace("docs/INDEX.md", "更新不要。内部変数の改名のみで振る舞いへの影響なし"),
+    },
+    { ...issue, title: "feat(scope): update" },
+  );
+  expect(result.errors).toEqual([]);
+  expect(result.warnings).toHaveLength(1);
 });
 it("存在しないIssue、PR番号との混同、親Issueへの直接紐付けを拒否する", () => {
   expect(evaluate(change, undefined).errors.length).toBeGreaterThan(0);

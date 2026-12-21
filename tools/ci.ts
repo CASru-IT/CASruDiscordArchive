@@ -36,7 +36,11 @@ function inspect() {
   const issue = id
     ? JSON.parse(command("gh", "api", `repos/${repository}/issues/${id}`))
     : undefined;
-  const report = evaluate({ title, body, subjects, files, branch: head.ref }, issue);
+  const report = evaluate(
+    { title, body, subjects, files, branch: head.ref },
+    issue,
+    command("git", "ls-files", "-z").split("\0"),
+  );
   for (const warning of report.warnings) console.warn(`::warning::${warning}`);
   if (report.errors.length) throw Error(report.errors.join("\n"));
   return impact(files);

@@ -34,13 +34,16 @@ module.exports = {
         {
           name: `ports-${pkg}`,
           severity: "error",
-          from: { path: `${prefix}(application/|index\\.ts$)` },
-          to: { path: "/adapters/" },
+          from: {
+            path: `${prefix}(application/|index\\.ts$)`,
+            pathNot: "^packages/db/src/index\\.ts$",
+          },
+          to: { path: "/adapters/|(^|/)(drizzle-orm|postgres|fastify|discord\\.js)(/|$)" },
         },
         {
           name: `assembly-${pkg}`,
           severity: "error",
-          from: { pathNot: "(^apps/[^/]+/src/main\\.ts$|/adapters/)" },
+          from: { pathNot: `(^apps/[^/]+/src/main\\.ts$|${prefix}adapters/)` },
           to: { path: `${prefix}adapters/postgres/index\\.ts$` },
         },
       ];

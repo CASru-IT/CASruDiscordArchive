@@ -37,9 +37,23 @@ it("公開入口を許し、内部参照・循環・アプリ間参照・ドメ�
     );
     put("packages/scope/src/domain/a.ts", "import './b';import 'node:fs'");
     put("packages/scope/src/domain/b.ts", "import './a'");
+    put("packages/scope/src/adapters/postgres/index.ts", "export const db=true");
+    put(
+      "packages/manual/src/adapters/read.ts",
+      "import '../../../scope/src/adapters/postgres/index'",
+    );
+    put("packages/manual/src/application/save.ts", "import 'drizzle-orm'");
+    put("node_modules/drizzle-orm/index.js", "module.exports = {}");
     const invalid = run();
     expect(invalid.status).not.toBe(0);
-    for (const name of ["no-cycles", "public-scope", "isolate-api", "domain-scope"])
+    for (const name of [
+      "no-cycles",
+      "public-scope",
+      "isolate-api",
+      "domain-scope",
+      "assembly-scope",
+      "ports-manual",
+    ])
       expect(invalid.stdout + invalid.stderr).toContain(name);
   } finally {
     rmSync(cwd, { recursive: true, force: true });

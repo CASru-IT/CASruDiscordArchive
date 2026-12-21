@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { eligible, type Gate, type Review } from "./registration.ts";
+import { eligible, type Gate, type Review, register } from "./registration.ts";
 
 const target = { pr: 20, sha: "a".repeat(40), branch: "ci/7-review-gates" };
 const review: Review = {
@@ -9,6 +9,7 @@ const review: Review = {
   decision: "approve",
   requirement: "existing",
   milestone: false,
+  requested: false,
   unresolved: 0,
 };
 const gate: Gate = { ...target, requested: false, pending: false, checked: true };
@@ -43,6 +44,8 @@ it("ラベルを外しても個別指定・節目・新規要件には明示的�
   for (const [input, state] of [
     [review, { ...gate, requested: true }],
     [{ ...review, milestone: true }, gate],
+    [{ ...review, requested: true }, gate],
+    [{ ...review, requirement: "changed" }, gate],
     [{ ...review, requirement: "new" }, gate],
   ] as const) {
     expect(eligible(input, state)).toBe(false);
@@ -50,8 +53,6 @@ it("ラベルを外しても個別指定・節目・新規要件には明示的�
     expect(eligible({ ...input, human: { ...human, sha: "b".repeat(40) } }, state)).toBe(false);
   }
 });
-
-import { register } from "./registration.ts";
 
 it("記録失敗・記録中の追加コミットでは成功を登録しない", () => {
   for (const fail of [true, false]) {

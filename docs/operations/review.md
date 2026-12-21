@@ -9,7 +9,7 @@
 Node.js とGitHub CLIを[開発環境](../../README.md)のとおりに準備し、対象リポジトリへの書き込み権限があるアカウントで認証する。実装者から独立したレビュアーが、対象の差分、Issue、テスト結果、PRコメントを読み、未解決の指摘と期待結果の弱体化がないことを確認する。既存要件の範囲外の仕様は人間の決定を得る。
 
 1. GitHubの `pr-ci` が成功したら、リポジトリ内の追跡対象外の `.local/review.json` に判断を記録する。下の例の値は実際に確認した結果から記入する。SHAは40桁。承認を保留する場合は `decision` を `hold` とし、理由を引き継ぐ。
-2. 新規要件なら `requirement` は `new`、機能の節目なら `milestone` は `true` にする。これらのどちらか、またはPR・対応Issueで一度でも `needs-human` を指定された場合、[確認手順](../../.agents/skills/casru-preview/SKILL.md)に従う。明示的な了承を受けてからラベルを外し、下の `human` を記載する。人の確認を要しない場合だけ `human` を省く。指摘が残る場合は `unresolved` に件数を記載する。
+2. 新規要件は `requirement` を `new`、要件変更は `changed` とする。機能の節目なら `milestone`、チャット等で個別に確認を求められた場合は `requested` を `true` にする。これらのいずれか、またはPR・対応Issueで一度でも `needs-human` を指定された場合、[確認手順](../../.agents/skills/casru-preview/SKILL.md)に従う。明示的な了承を受けてからラベルを外し、下の `human` を記載する。人の確認を要しない場合だけ `human` を省く。GitHubの未解決のレビュースレッドは自動で確認する。チャットや通常のコメントを含めて指摘が残る場合は `unresolved` に件数を記載する。
 3. 以下のコマンドをリポジトリのルートから実行する。登録には信頼できる `main` 上のスクリプトを使う。入力値は公開されるため、秘密情報や実際の投稿は含めない。GitHubは登録者が判断した内容までは検証しない。
 
 ```json
@@ -22,6 +22,7 @@ Node.js とGitHub CLIを[開発環境](../../README.md)のとおりに準備し�
   "decision": "approve",
   "requirement": "existing",
   "milestone": true,
+  "requested": false,
   "unresolved": 0,
   "human": {
     "pr": 42,

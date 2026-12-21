@@ -5,7 +5,8 @@ export type Review = Target & {
   reviewer: string;
   reason: string;
   decision: "approve" | "hold";
-  requirement: "existing" | "new";
+  requirement: "existing" | "new" | "changed";
+  requested: boolean;
   milestone: boolean;
   unresolved: number;
   human?: Target & { reviewer: string; result: string; source: "human-chat"; kind: "accepted" };
@@ -31,11 +32,14 @@ export function eligible(review: Review, gate: Gate) {
     !present(review.reason) ||
     review.unresolved !== 0 ||
     typeof review.milestone !== "boolean" ||
-    !["new", "existing"].includes(review.requirement)
+    typeof review.requested !== "boolean" ||
+    !["new", "changed", "existing"].includes(review.requirement)
   )
     return false;
   if (!review.human)
-    return !gate.requested && !review.milestone && review.requirement === "existing";
+    return (
+      !review.requested && !gate.requested && !review.milestone && review.requirement === "existing"
+    );
   return (
     present(review.human.reviewer) &&
     present(review.human.result) &&

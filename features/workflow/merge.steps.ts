@@ -10,6 +10,7 @@ const review: Review = {
   reason: "仕様と検証結果が一致",
   unresolved: 0,
   milestone: false,
+  requested: false,
   requirement: "existing",
 };
 Given("CIと独立レビューを通過したPRに人の確認が指定された", async ({ gate }) => {

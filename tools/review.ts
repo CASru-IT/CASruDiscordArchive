@@ -40,6 +40,23 @@ type Check = {
   context?: string;
   state?: string;
 };
+function unresolvedThreads() {
+  const query =
+    'query($number:Int!, $endCursor:String){repository(owner:"CASru-IT",name:"CASruDiscordArchive"){pullRequest(number:$number){reviewThreads(first:100,after:$endCursor){nodes{isResolved} pageInfo{hasNextPage endCursor}}}}}';
+  return (
+    gh(
+      "api",
+      "graphql",
+      "-F",
+      `number=${pr}`,
+      "-f",
+      `query=${query}`,
+      "--paginate",
+      "--jq",
+      '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved!=true) | "unresolved"',
+    ) !== ""
+  );
+}
 function inspect() {
   const info = view(
     "number,state,headRepositoryOwner,headRepository,baseRefName,headRefName,headRefOid,body,mergeable,mergeStateStatus,labels,statusCheckRollup,reviewDecision",
@@ -63,7 +80,8 @@ function inspect() {
     branch: info.headRefName,
     pending:
       [...labels, ...issueLabels].some((l) => l === "blocked" || l === "needs-human") ||
-      ["CHANGES_REQUESTED", "REVIEW_REQUIRED"].includes(info.reviewDecision),
+      ["CHANGES_REQUESTED", "REVIEW_REQUIRED"].includes(info.reviewDecision) ||
+      unresolvedThreads(),
     requested: history(input.pr) || history(issue),
     checked:
       required.length > 0 &&
@@ -74,7 +92,7 @@ function save(body: string) {
   const actor = gh("api", "user", "--jq", ".login");
   const path = `issues/${pr}/comments`;
   type Comment = { user: { login: string }; body: string; html_url: string };
-  const comments: Comment[] = JSON.parse(api(path, "--paginate", "--slurp", "--jq", "add // []"));
+  const comments: Comment[] = JSON.parse(api(path, "--paginate", "--slurp")).flat();
   const existing = comments.find((c) => c.user.login === actor && c.body === body);
   if (existing) return existing.html_url;
   const comment: Comment = JSON.parse(api(path, "--method", "POST", "--raw-field", `body=${body}`));

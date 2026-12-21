@@ -5,7 +5,7 @@ import { Then, When } from "../fixtures.ts";
 const title = "feat(archive): 投稿を保存する";
 const change = {
   title,
-  body: "Closes #3\n## 変更内容\n実装\n## 検証\n成功\n## 関連資料\nREADME.md",
+  body: "Closes #3\n## 変更内容\n- 後から読めるように新着を保存する\n## 検証\n- 新着を閲覧できた\n## 関連資料\nREADME.md",
   branch: "feat/3-save",
   files: ["README.md"],
   subjects: [title],
@@ -48,16 +48,17 @@ When("テストと実装が「{word}」のPRを検査する", async ({ policy },
       : order === "同じコミット"
         ? [{ ...green, files: [...red.files, ...green.files] }]
         : [red, green];
-  const evidence = "- Red `aaaaaaaaaaaa` 0件\n- Green `bbbbbbbbbbbb` 1件\n- 再現　`pnpm test:bdd`";
   if (order === "Web設定と混在") red.files.push("infra/web.conf");
-  const proof =
-    order === "準備のみ"
-      ? evidence.replace("pnpm test:bdd", "pnpm install --frozen-lockfile")
-      : evidence;
+  const verification =
+    order === "検証の空欄"
+      ? ""
+      : order === "コメントのみ"
+        ? "- <!-- 結果 -->"
+        : "- 新着を閲覧できた";
   const input = {
     ...change,
     commits,
-    body: order === "検証の記録なし" ? change.body : change.body.replace("成功", proof),
+    body: change.body.replace("- 新着を閲覧できた", verification),
     subjects: commits.map((c) => c.subject),
     files: [...change.files, ...green.files, ...red.files],
   };

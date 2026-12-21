@@ -61,11 +61,12 @@ export function evaluate(change: Change, issue?: Issue, tracked: readonly string
   if (!validSubject(change.title)) errors.push("PRタイトルの書式を確認してください");
   if (!change.subjects.length || !change.subjects.every(validSubject))
     errors.push("すべてのコミットにConventional Commitsを適用してください");
-  for (const label of ["変更内容", "検証", "関連資料"])
-    if (!section(change.body, label)) errors.push(`未記入 ${label}`);
-  if (change.commits)
-    errors.push(...verifyCycle(change.title, change.commits, section(change.body, "検証")));
+  for (const label of ["変更内容", "検証"])
+    if (!/^[ \t]*[-*+][ \t]+\S/m.test(section(change.body, label)))
+      errors.push(`${label}を箇条書きで記入してください`);
+  if (change.commits) errors.push(...verifyCycle(change.title, change.commits));
   const references = section(change.body, "関連資料");
+  if (!references) errors.push("未記入 関連資料");
   const paths = Array.from(
     references.matchAll(
       /(?:^|[\s(\x60])(?:\.\/)?([\w./-]+\.(?:md|feature|json|ts|tsx|ya?ml|sql))(?=$|[\s)\x60#。、])/gm,

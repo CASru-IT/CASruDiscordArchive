@@ -12,7 +12,7 @@ import {
 import { volume } from "@casru/archive/volume";
 import { listJobs, requestJob, resumeJob } from "@casru/backfill/postgres";
 import { connect } from "@casru/db";
-import { enable, listGuilds, readGuild, setRule } from "@casru/scope/postgres";
+import { enable, listGaps, listGuilds, readGuild, setRule } from "@casru/scope/postgres";
 import { openSimulator } from "@casru/simulator";
 import { hash } from "@node-rs/argon2";
 import { buildApp } from "./app.js";
@@ -29,6 +29,7 @@ const passwordHash = await hash(password, {
 });
 const storage = volume("/attachments");
 const app = await buildApp({
+  listGaps: () => listGaps(db),
   listJobs: () => listJobs(db),
   resumeJob: (id) => resumeJob(db, id),
   requestJob: (input) => requestJob(db, readGuild, input),

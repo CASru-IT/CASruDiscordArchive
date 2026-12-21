@@ -1,9 +1,12 @@
 import type {
   AttachmentPolicy,
+  CaptureGap,
   Channel,
   Cleanup,
   Erasure,
   Guild,
+  Job,
+  JobRequest,
   Message,
   Revision,
   Simulated,
@@ -56,6 +59,10 @@ export function byteLimitError(value: number | null) {
 }
 
 export const api = {
+  jobs: () => request<Job[]>("backup-jobs"),
+  gaps: () => request<CaptureGap[]>("capture-gaps"),
+  requestJob: (body: JobRequest) => request<{ id: string }>("backup-jobs", "POST", body),
+  resume: (id: string) => request<{ id: string }>(`backup-jobs/${id}/resume`, "POST"),
   history: (guild: string, channel: string, id: string) =>
     requestMessage<Revision[]>(messagePath(guild, channel, id)),
   attachment: (guild: string, channel: string, id: string, file: string) =>

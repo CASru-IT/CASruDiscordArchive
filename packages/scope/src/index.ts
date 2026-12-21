@@ -1,4 +1,6 @@
 export {
+  type CaptureGap,
+  type CapturePlace,
   type Decision,
   decide,
   type Guild,

@@ -1,3 +1,5 @@
+export type CapturePlace = { guildId: string; channelId: string };
+export type CaptureGap = { from: string; to: string; places: CapturePlace[] };
 export type Rule = "inherit" | "exclude" | "include";
 export type Node = {
   id: string;

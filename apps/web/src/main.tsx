@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ApiError, api } from "./client";
 import { ToastRegion } from "./components/Toast";
+import { BackfillProvider } from "./features/backfill/Backfill";
 import { Login } from "./features/Login";
 import { Channels, Servers } from "./features/Navigation";
 import { Settings } from "./features/Settings";
@@ -18,6 +19,7 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [session] = useState(createRequestScope);
+  const [guildRequests] = useState(createRequestScope);
   const endSession = useCallback(() => {
     session.invalidate();
     setBusy(false);
@@ -35,15 +37,17 @@ function App() {
     [endSession],
   );
   const refresh = useCallback(async () => {
+    guildRequests.invalidate();
     const active = session.track();
+    const latest = guildRequests.track();
     setError("");
     try {
       const data = await api.guilds();
-      if (active()) setGuilds(data);
+      if (active() && latest()) setGuilds(data);
     } catch (error) {
-      if (active()) throw error;
+      if (active() && latest()) throw error;
     }
-  }, [session]);
+  }, [session, guildRequests]);
   useEffect(() => {
     void refresh().catch(fail);
   }, [refresh, fail]);
@@ -105,29 +109,42 @@ function App() {
   }
   return (
     <ToastRegion location={selected}>
-      <div className="workspace enter" data-panel={open}>
-        {servers}
-        <Channels guild={guild} selected={node} select={(n) => select(guild, n)} logout={logout} />
-        <Timeline guild={guild} node={node} open={open} toggle={() => setOpen(!open)} fail={fail} />
-        <Settings
-          fail={fail}
-          guild={guild}
-          node={node}
-          open={open}
-          busy={busy}
-          close={() => setOpen(false)}
-          enable={(enabled) => apply(() => api.enable(guild.id, enabled))}
-          change={(rule) => apply(() => api.rule(guild.id, node.id, rule))}
-        />
-        {error && (
-          <div className="toast" role="alert">
-            {error}
-            <button type="button" onClick={() => refresh().catch(fail)}>
-              再読み込み
-            </button>
-          </div>
-        )}
-      </div>
+      <BackfillProvider guilds={guilds ?? []} open={open} fail={fail} refresh={refresh}>
+        <div className="workspace enter" data-panel={open}>
+          {servers}
+          <Channels
+            guild={guild}
+            selected={node}
+            select={(n) => select(guild, n)}
+            logout={logout}
+          />
+          <Timeline
+            guild={guild}
+            node={node}
+            open={open}
+            toggle={() => setOpen(!open)}
+            fail={fail}
+          />
+          <Settings
+            fail={fail}
+            guild={guild}
+            node={node}
+            open={open}
+            busy={busy}
+            close={() => setOpen(false)}
+            enable={(enabled) => apply(() => api.enable(guild.id, enabled))}
+            change={(rule) => apply(() => api.rule(guild.id, node.id, rule))}
+          />
+          {error && (
+            <div className="toast" role="alert">
+              {error}
+              <button type="button" onClick={() => refresh().catch(fail)}>
+                再読み込み
+              </button>
+            </div>
+          )}
+        </div>
+      </BackfillProvider>
     </ToastRegion>
   );
 }

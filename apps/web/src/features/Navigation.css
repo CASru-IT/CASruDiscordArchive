@@ -100,7 +100,7 @@
   width: 20px;
   justify-content: center;
 }
-.category button:last-child {
+.category button:last-of-type {
   flex: 1;
 }
 .category svg {

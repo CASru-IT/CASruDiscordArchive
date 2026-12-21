@@ -10,20 +10,30 @@ export function canonical(selection: Selection[]) {
   return [...roots.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, s]) => s);
 }
 
-export function expand(guild: Guild, roots: Selection[]) {
+export function coverage(guild: Guild, roots: Selection[]) {
   const selected = new Set(roots.map((root) => root.nodeId));
   const nodes = new Map(guild.nodes.map((n) => [n.id, n]));
   for (const id of selected) if (id !== null && !nodes.has(id)) return;
+  const inherited = new Set<string>();
+  for (const node of guild.nodes) {
+    const parent = node.parentId;
+    const category = node.kind === "thread" && parent !== null ? nodes.get(parent)?.parentId : null;
+    if (
+      selected.has(null) ||
+      (parent !== null && selected.has(parent)) ||
+      (category != null && selected.has(category))
+    )
+      inherited.add(node.id);
+  }
+  return { selected, inherited };
+}
+export function expand(guild: Guild, roots: Selection[]) {
+  const covered = coverage(guild, roots);
+  if (!covered) return;
   return guild.nodes
-    .filter((node) => {
-      if (node.kind === "category") return false;
-      if (selected.has(null) || selected.has(node.id)) return true;
-      if (node.parentId === null) return false;
-      if (selected.has(node.parentId)) return true;
-      if (node.kind !== "thread") return false;
-      const category = nodes.get(node.parentId)?.parentId;
-      return category != null && selected.has(category);
-    })
+    .filter(
+      (n) => n.kind !== "category" && (covered.selected.has(n.id) || covered.inherited.has(n.id)),
+    )
     .map((node) => {
       const decision = decide(guild, node.id);
       return {

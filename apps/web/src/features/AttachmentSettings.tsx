@@ -3,6 +3,7 @@ import { useEffect, useId, useState } from "react";
 import { api, byteLimitError } from "../client";
 import { Dialog, useDialog } from "../components/Dialog";
 import { LoadStatus } from "../components/LoadStatus";
+import { decimalInteger } from "../components/numericInput";
 import { TextField } from "../components/TextField";
 import { useToast } from "../components/Toast";
 import { type Fail, useDialogTask } from "./useDialogTask";
@@ -20,12 +21,6 @@ export function AttachmentSettings({ fail }: { fail: Fail }) {
       {action && <PolicyDialog key={key} dismiss={dismiss} fail={fail} />}
     </section>
   );
-}
-
-function normalizeDigits(raw: string) {
-  return raw
-    .trim()
-    .replace(/[０-９]/g, (digit) => String.fromCharCode(digit.charCodeAt(0) - 0xfee0));
 }
 
 function PolicyDialog({ dismiss, fail }: { dismiss: () => void; fail: Fail }) {
@@ -47,8 +42,7 @@ function PolicyDialog({ dismiss, fail }: { dismiss: () => void; fail: Fail }) {
       },
     );
   }, [run]);
-  const raw = normalizeDigits(size);
-  const maxBytes = !raw ? null : /^\d+$/.test(raw) ? Number(raw) : NaN;
+  const maxBytes = decimalInteger(size);
   const invalid = composing ? "" : byteLimitError(maxBytes);
   const ready = pending !== undefined;
   const disabled = !ready || busy || done;

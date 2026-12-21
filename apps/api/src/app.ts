@@ -2,7 +2,7 @@ import { Readable } from "node:stream";
 import type { ArchivedFile, AttachmentPolicy, Bytes } from "@casru/archive";
 import type { JobProgress, JobRequest, Receipt, Resume } from "@casru/backfill";
 import type { Database } from "@casru/db";
-import { decide, type Guild, type Rule } from "@casru/scope";
+import { type CaptureGap, decide, type Guild, type Rule } from "@casru/scope";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
@@ -26,6 +26,7 @@ import {
   attachmentPolicy,
   cleanupStatus,
   erased,
+  gapList,
   guildPath,
   guilds,
   history,
@@ -40,6 +41,7 @@ import {
 } from "./schemas.js";
 
 type Runtime = {
+  listGaps: () => Promise<CaptureGap[]>;
   listJobs: () => Promise<JobProgress[]>;
   resumeJob: (id: string) => Promise<Resume>;
   requestJob: (input: JobRequest) => Promise<Receipt>;
@@ -171,6 +173,9 @@ export async function buildApp(runtime?: Runtime) {
       reply.clearCookie(cookieName(req.host), cookieOptions);
       return { ok: true };
     },
+  );
+  app.get("/api/capture-gaps", { schema: { response: { 200: gapList, ...authErrors } } }, () =>
+    getRuntime().listGaps(),
   );
   app.get("/api/backup-jobs", { schema: { response: { 200: jobProgress, ...authErrors } } }, () =>
     getRuntime().listJobs(),

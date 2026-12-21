@@ -7,12 +7,7 @@ const dev = environment("dev");
 switch (action) {
   case "up": {
     dev.build();
-    console.log(
-      "API",
-      `${await dev.up()}/api/health`,
-      "管理用パスワードのファイル",
-      dev.adminSecret,
-    );
+    console.log("Web", await dev.up(), "管理用パスワードのファイル", dev.adminSecret);
     break;
   }
   case "down":

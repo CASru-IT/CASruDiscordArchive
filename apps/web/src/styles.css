@@ -1,0 +1,229 @@
+@import "tailwindcss";
+@import "./features/Login.css";
+@import "./features/Navigation.css";
+@import "./features/Timeline.css";
+@import "./features/Settings.css";
+
+:root {
+  color-scheme: dark;
+  font-family:
+    Inter, -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+  font-size: 14px;
+  background: #000;
+  color: #c8c8ca;
+  --line: #232325;
+  --muted: #939399;
+  --motion: 100ms ease-out;
+  --panel: 160ms cubic-bezier(0.2, 0.7, 0.25, 1);
+  --width: clamp(280px, 23vw, 320px);
+}
+* {
+  scrollbar-color: #38383a transparent;
+  scrollbar-width: thin;
+}
+body {
+  min-width: 1024px;
+  margin: 0;
+}
+button,
+label:has(input[type="radio"]) {
+  cursor: pointer;
+}
+button,
+input,
+.choice {
+  transition:
+    background-color var(--motion),
+    color var(--motion),
+    border-color var(--motion),
+    opacity var(--motion),
+    transform var(--motion);
+}
+button:where(:disabled) {
+  cursor: wait;
+  opacity: 0.65;
+}
+button:where(:focus-visible),
+input:where(:focus-visible),
+.choice:where(:focus-within) {
+  outline: 2px solid #aaa;
+  outline-offset: 2px;
+}
+button:where(:active:not(:disabled)) {
+  transform: scale(0.975);
+}
+button:where(:hover) {
+  color: #fafafa;
+}
+svg {
+  flex-shrink: 0;
+}
+h1,
+h2,
+strong,
+b {
+  font-weight: 600;
+  color: #e4e4e6;
+}
+.enter {
+  animation: appear 120ms ease-out;
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  background: #eee;
+  color: #101010;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 9px 14px;
+}
+.primary:hover {
+  background: white;
+  color: black;
+}
+.login-symbol,
+.large-icon {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  border: 1px solid #313133;
+  background: linear-gradient(145deg, #1b1b1d, #080808);
+  color: #eee;
+}
+.empty-workspace {
+  display: flex;
+}
+.empty-workspace .servers {
+  width: 64px;
+}
+.empty-workspace main {
+  flex: 1;
+  gap: 12px;
+}
+.workspace {
+  display: grid;
+  grid-template-columns: 64px clamp(218px, 19vw, 250px) minmax(0, 1fr) var(--width);
+  height: 100dvh;
+  overflow: hidden;
+  transition: grid-template-columns var(--panel);
+}
+.workspace[data-panel="false"] {
+  grid-template-columns: 64px clamp(218px, 19vw, 250px) minmax(0, 1fr) 0;
+}
+.workspace > aside,
+.timeline,
+.servers {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.workspace > aside,
+.timeline {
+  min-width: 0;
+}
+header,
+footer,
+.category,
+.tree-row,
+.setting-line,
+.effective,
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+header,
+footer {
+  flex-shrink: 0;
+}
+header {
+  height: 56px;
+  border-bottom: 1px solid var(--line);
+  padding: 0 18px;
+  color: #999;
+}
+header h1 {
+  font-size: 16px;
+}
+header h2 {
+  font-size: 14px;
+}
+:where(.toast, .loading) button {
+  text-decoration: underline;
+  margin-left: 10px;
+}
+header button,
+:where(.channels) footer button {
+  margin-left: auto;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  color: #aaa;
+  border-radius: 6px;
+}
+header button:hover,
+:where(.channels) footer button:hover {
+  background: #161616;
+}
+.scroll {
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+i {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  background: #828285;
+  border-radius: 50%;
+}
+i.include,
+.included i {
+  background: #6bd5a7;
+}
+i.exclude,
+.excluded i,
+.denied i {
+  background: #daab6d;
+}
+.intro p,
+.settings p {
+  color: var(--muted);
+  line-height: 1.75;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.toast {
+  position: absolute;
+  top: 65px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 12px 18px;
+  background: #191919;
+  border: 1px solid #444;
+  border-radius: 10px;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion: 0s;
+    --panel: 0s;
+  }
+  .enter,
+  .animate-spin {
+    animation: none;
+  }
+}

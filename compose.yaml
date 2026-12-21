@@ -43,13 +43,19 @@ services:
     command: [node, packages/db/dist/migrate.js]
     depends_on:
       db: { condition: service_healthy }
+  bot:
+    <<: *runtime
+    environment: { APP_ENV: local }
+    command: [node, apps/bot/dist/main.js]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
   api:
     <<: *runtime
     environment: { APP_ENV: local }
     secrets: [db_password, admin_password]
     command: [node, apps/api/dist/main.js]
     depends_on:
-      migrate: { condition: service_completed_successfully }
+      bot: { condition: service_completed_successfully }
     volumes: [attachments:/attachments]
     healthcheck:
       test:
@@ -58,7 +64,7 @@ services:
       timeout: 3s
       retries: 30
   web:
-    image: nginx:1.29.3-alpine
+    image: ${LOCAL_IMAGE:?Use tools/local.ts}-web
     configs:
       - source: web
         target: /etc/nginx/conf.d/default.conf

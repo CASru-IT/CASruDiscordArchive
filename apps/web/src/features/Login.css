@@ -1,0 +1,81 @@
+.login,
+.loading {
+  display: grid;
+  height: 100dvh;
+  min-height: 510px;
+  place-content: center;
+  position: relative;
+}
+.wordmark,
+.env {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #eee;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.wordmark {
+  top: 26px;
+  left: 32px;
+  font-size: 16px;
+}
+.wordmark img {
+  width: 24px;
+  margin-right: 5px;
+}
+.wordmark span,
+.env {
+  font-weight: 400;
+  color: var(--muted);
+}
+.env {
+  bottom: 26px;
+  left: 32px;
+  font-size: 12px;
+}
+.login form {
+  width: 352px;
+}
+.login h1 {
+  margin: 20px 0 8px;
+  letter-spacing: -0.035em;
+  font-size: 23px;
+}
+.login p,
+.login label {
+  font-size: 13px;
+}
+.login p {
+  color: var(--muted);
+}
+.login label {
+  display: block;
+  margin: 28px 0 8px;
+  font-weight: 500;
+}
+.login input {
+  display: block;
+  width: 100%;
+  height: 42px;
+  background: #090909;
+  border: 1px solid #383838;
+  border-radius: 8px;
+  padding: 0 12px;
+}
+.login .primary {
+  width: 100%;
+  margin-top: 14px;
+  height: 42px;
+  font-size: 14px;
+}
+.login .primary svg {
+  width: 16px;
+}
+.error {
+  margin-top: 12px;
+  height: 20px;
+  font-size: 13px;
+  color: #ef9994;
+}

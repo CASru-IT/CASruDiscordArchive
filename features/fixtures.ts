@@ -2,9 +2,11 @@ import type { APIResponse } from "@playwright/test";
 import { test as base, createBdd } from "playwright-bdd";
 import { buildApp } from "../apps/api/src/app.js";
 import type { Feedback } from "../tools/confirmation.ts";
+import { environment, sessionId } from "../tools/environment.ts";
 export const test = base.extend<{
   gate: import("../tools/registration.ts").Gate;
   mergeLog: string[];
+  demo: { env: ReturnType<typeof environment>; url: string };
   history: Feedback[];
   policy: { errors: string[]; warnings: string[] };
   discord: { event?: unknown };
@@ -16,6 +18,18 @@ export const test = base.extend<{
   gate: async ({}, use) =>
     use({ pr: 0, sha: "", branch: "", requested: false, checked: false, pending: true }),
   mergeLog: async ({}, use) => use([]),
+  demo: [
+    async ({}, use) => {
+      const env = environment(sessionId("verify"));
+      try {
+        env.build();
+        await use({ env, url: await env.up(env.image, ["web"]) });
+      } finally {
+        env.dispose();
+      }
+    },
+    { timeout: 300000 },
+  ],
   history: async ({}, use) => use([]),
   policy: async ({}, use) => use({ errors: [], warnings: [] }),
   discord: async ({}, use) => use({}),

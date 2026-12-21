@@ -1,8 +1,3 @@
-.effective span {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
 .settings {
   width: var(--width);
   border-left: 1px solid var(--line);
@@ -36,6 +31,9 @@
   background: #414145;
   margin-left: auto;
 }
+.toggle:disabled {
+  opacity: 1;
+}
 .toggle span {
   display: block;
   width: 14px;
@@ -54,7 +52,7 @@
   background: black;
 }
 fieldset {
-  margin: 15px 0;
+  margin: 8px 0 0;
   display: grid;
   gap: 6px;
 }
@@ -87,7 +85,10 @@ fieldset {
   display: grid;
   place-items: center;
   color: transparent;
-  transition: background-color var(--motion);
+  transition:
+    background-color var(--motion),
+    color var(--motion),
+    border-color var(--motion);
 }
 .choice:has(:checked) .radio {
   background: #eee;

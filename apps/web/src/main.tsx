@@ -83,21 +83,8 @@ function App() {
   return (
     <div className="workspace enter" data-panel={open}>
       {servers}
-      <Channels
-        key={guild.id}
-        guild={guild}
-        selected={node}
-        select={(n) => select(guild, n)}
-        logout={logout}
-      />
-      <Timeline
-        key={`${guild.id}/${node.id}`}
-        guild={guild}
-        node={node}
-        open={open}
-        toggle={() => setOpen(!open)}
-        fail={fail}
-      />
+      <Channels guild={guild} selected={node} select={(n) => select(guild, n)} logout={logout} />
+      <Timeline guild={guild} node={node} open={open} toggle={() => setOpen(!open)} fail={fail} />
       <Settings
         guild={guild}
         node={node}

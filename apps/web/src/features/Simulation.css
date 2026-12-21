@@ -20,10 +20,8 @@
   min-height: 32px;
   font-size: 11px;
 }
-.result span:first-child {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
+.result output {
+  text-align: right;
 }
 
 .demo-line,

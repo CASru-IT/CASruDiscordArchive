@@ -12,6 +12,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useState } from "react";
+import { CrossfadeText } from "../components/CrossfadeText";
 
 export function Servers({
   guilds,
@@ -45,6 +46,17 @@ export function Servers({
   );
 }
 
+function RuleMark({ rule }: { rule: Channel["rule"] }) {
+  return (
+    <i
+      className={rule}
+      role="img"
+      aria-hidden={rule === "inherit"}
+      aria-label={rule === "include" ? "例外" : "除外"}
+    />
+  );
+}
+
 export function Channels({
   guild,
   selected,
@@ -73,13 +85,7 @@ export function Channels({
         {!node.accessible ? (
           <LockKeyhole size={13} aria-label="権限なし" />
         ) : (
-          node.rule !== "inherit" && (
-            <i
-              role="img"
-              className={node.rule}
-              aria-label={node.rule === "include" ? "例外" : "除外"}
-            />
-          )
+          <RuleMark rule={node.rule} />
         )}
       </button>
     );
@@ -96,7 +102,9 @@ export function Channels({
   return (
     <aside className="channels">
       <header>
-        <h1 className="truncate">{guild.name}</h1>
+        <h1 className="truncate">
+          <CrossfadeText>{guild.name}</CrossfadeText>
+        </h1>
         <span className="local">LOCAL</span>
       </header>
       <nav className="scroll" aria-label="チャンネル">
@@ -123,12 +131,10 @@ export function Channels({
                   onClick={() => select(node)}
                 >
                   {node.name}
-                  {node.rule === "exclude" && (
-                    <i role="img" className="exclude" aria-label="除外" />
-                  )}
+                  <RuleMark rule={node.rule} />
                 </button>
               </div>
-              <div className="channel-group" data-open={open} inert={!open}>
+              <div className="fold" aria-hidden={!open} inert={!open}>
                 <div>{children(node.id).map(branch)}</div>
               </div>
             </section>

@@ -1,6 +1,7 @@
-import { ArrowRight, KeyRound, LoaderCircle, Terminal } from "lucide-react";
+import { ArrowRight, KeyRound, Terminal } from "lucide-react";
 import { useState } from "react";
 import { ApiError, api } from "../client";
+import { CrossfadeText } from "../components/CrossfadeText";
 
 export function Login({ refresh }: { refresh: () => Promise<void> }) {
   const [pending, setPending] = useState(false);
@@ -15,7 +16,6 @@ export function Login({ refresh }: { refresh: () => Promise<void> }) {
         onSubmit={async (event) => {
           event.preventDefault();
           setPending(true);
-          setError("");
           try {
             await api.login(String(new FormData(event.currentTarget).get("password")));
             await refresh();
@@ -46,11 +46,11 @@ export function Login({ refresh }: { refresh: () => Promise<void> }) {
           maxLength={256}
           autoComplete="current-password"
         />
-        <button className="primary" disabled={pending} type="submit">
-          ログイン {pending ? <LoaderCircle className="animate-spin" /> : <ArrowRight />}
+        <button className="primary" disabled={pending} aria-busy={pending} type="submit">
+          ログイン <ArrowRight />
         </button>
         <div role="alert" className="error">
-          {error}
+          <CrossfadeText>{error}</CrossfadeText>
         </div>
       </form>
       <div className="env">

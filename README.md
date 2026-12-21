@@ -1,0 +1,3 @@
+# CASruDiscordArchive
+
+CASるのDiscordサーバーのメッセージなどを収集・保存し、AIボットなどから参照できるようにするアーカイブシステムです。

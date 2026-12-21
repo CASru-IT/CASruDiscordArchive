@@ -1,0 +1,50 @@
+# PRの承認とマージ
+
+`main` への変更はPRで行う。ブランチ保護は最新のベースに対して `pr-ci` と `local-review` を要求し、管理者にも適用する。GitHubの必要承認数は0で、独立レビューはローカルで行う。マージ方法はSquashだけを許可する。実装担当者は動作確認を行えるが、自分で独立レビューの結果を作ってはいけない。
+
+[成果確認の例](../../features/workflow/merge.feature) では、人が確認するように指定されたPRからラベルを外した後も、同じPR・コミットに対する明示的な了承が必要になる。
+
+## ローカルで登録する
+
+Node.js とGitHub CLIを[開発環境](../../README.md)のとおりに準備し、対象リポジトリへの書き込み権限があるアカウントで認証する。実装者から独立したレビュアーが、対象の差分、Issue、テスト結果、PRコメントを読み、未解決の指摘と期待結果の弱体化がないことを確認する。既存要件の範囲外の仕様は人間の決定を得る。
+
+1. GitHubの `pr-ci` が成功したら、リポジトリ内の追跡対象外の `.local/review.json` に判断を記録する。下の例の値は実際に確認した結果から記入する。SHAは40桁。承認を保留する場合は `decision` を `hold` とし、理由を引き継ぐ。
+2. 新規要件は `requirement` を `new`、要件変更は `changed` とする。機能の節目なら `milestone`、チャット等で個別に確認を求められた場合は `requested` を `true` にする。これらのいずれか、またはPR・対応Issueで一度でも `needs-human` を指定された場合、[確認手順](../../.agents/skills/casru-preview/SKILL.md)に従う。明示的な了承を受けてからラベルを外し、下の `human` を記載する。人の確認を要しない場合だけ `human` を省く。GitHubの未解決のレビュースレッドは自動で確認する。チャットや通常のコメントを含めて指摘が残る場合は `unresolved` に件数を記載する。
+3. 以下のコマンドをリポジトリのルートから実行する。登録には信頼できる `main` 上のスクリプトを使う。入力値は公開されるため、秘密情報や実際の投稿は含めない。GitHubは登録者が判断した内容までは検証しない。
+
+```json
+{
+  "pr": 42,
+  "branch": "feat/30-example",
+  "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "reviewer": "独立レビュアーの名前",
+  "reason": "受け入れ条件をどの結果に照らして承認したか",
+  "decision": "approve",
+  "requirement": "existing",
+  "milestone": true,
+  "requested": false,
+  "unresolved": 0,
+  "human": {
+    "pr": 42,
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "reviewer": "確認者名",
+    "result": "確認した操作と結果",
+    "source": "human-chat",
+    "kind": "accepted"
+  }
+}
+```
+
+```sh
+(
+  set -eu
+  dir=$(mktemp -d)
+  git fetch https://github.com/CASru-IT/CASruDiscordArchive.git refs/heads/main
+  git archive -o "$dir/trusted.tar" FETCH_HEAD tools/review.ts tools/registration.ts tools/confirmation.ts tools/policy.ts
+  tar -xf "$dir/trusted.tar" -C "$dir"
+  cd "$dir"
+  node tools/review.ts < "$OLDPWD/.local/review.json"
+)
+```
+
+同一リポジトリ、PR、Issue、ブランチ、最新SHAとラベル履歴を再確認し、PRに判断と根拠を記録する。記録を確認できた場合だけ、そのSHAに `local-review` を登録する。ドラフトを解除し、[GitHub CLIの自動マージ](https://cli.github.com/manual/gh_pr_merge)を同じSHAに限定して有効にする。レビュー可能への変更でCIが再度走る。GitHubのChecksとマージ後のmainのValidationまで確認する。追加コミットがあれば新しいSHAをレビューし直す。失敗時は原因を解消してから再実行する。同じ登録者の同一内容の記録は再利用する。

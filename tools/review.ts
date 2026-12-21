@@ -1,0 +1,137 @@
+// Run the trusted main version outside the PR checkout. Only local review decisions enter via stdin.
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { branchIssue, linked } from "./policy.ts";
+import { type Review, register } from "./registration.ts";
+
+const repo = "CASru-IT/CASruDiscordArchive";
+const input: Review = JSON.parse(readFileSync(0, "utf8"));
+if (!Number.isSafeInteger(input.pr) || input.pr < 1) throw Error("PR番号が必要です");
+const pr = String(input.pr);
+const issue = branchIssue(input.branch);
+if (!Number.isSafeInteger(issue)) throw Error("ブランチが不正です");
+
+function gh(...args: string[]) {
+  return execFileSync("gh", args, {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+  }).trim();
+}
+function api(path: string, ...args: string[]) {
+  return gh("api", `repos/${repo}/${path}`, ...args);
+}
+function view(fields: string) {
+  return JSON.parse(gh("pr", "view", pr, "--repo", repo, "--json", fields));
+}
+function history(number: number) {
+  return (
+    api(
+      `issues/${number}/events`,
+      "--paginate",
+      "--jq",
+      '.[]|select(.event=="labeled" and .label.name=="needs-human")|.id',
+    ) !== ""
+  );
+}
+type Check = {
+  name?: string;
+  conclusion?: string;
+  status?: string;
+  context?: string;
+  state?: string;
+};
+function unresolvedThreads() {
+  const query =
+    'query($number:Int!, $endCursor:String){repository(owner:"CASru-IT",name:"CASruDiscordArchive"){pullRequest(number:$number){reviewThreads(first:100,after:$endCursor){nodes{isResolved} pageInfo{hasNextPage endCursor}}}}}';
+  return (
+    gh(
+      "api",
+      "graphql",
+      "-F",
+      `number=${pr}`,
+      "-f",
+      `query=${query}`,
+      "--paginate",
+      "--jq",
+      '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved!=true) | "unresolved"',
+    ) !== ""
+  );
+}
+function inspect() {
+  const info = view(
+    "number,state,headRepositoryOwner,headRepository,baseRefName,headRefName,headRefOid,body,mergeable,mergeStateStatus,labels,statusCheckRollup,reviewDecision",
+  );
+  if (
+    info.state !== "OPEN" ||
+    info.baseRefName !== "main" ||
+    info.headRepositoryOwner?.login + "/" + info.headRepository?.name !== repo ||
+    linked(info.body) !== issue ||
+    info.mergeable !== "MERGEABLE" ||
+    ["BEHIND", "DIRTY", "UNKNOWN"].includes(info.mergeStateStatus)
+  )
+    throw Error("同一リポジトリの最新のmainに向けたPRとIssueを確認してください");
+  const labels: string[] = info.labels.map((l: { name: string }) => l.name);
+  const issueLabels = api(`issues/${issue}`, "--jq", ".labels[].name").split("\n");
+  const checks: Check[] = info.statusCheckRollup;
+  const required = checks.filter((c) => c.name === "pr-ci");
+  return {
+    pr: info.number,
+    sha: info.headRefOid,
+    branch: info.headRefName,
+    pending:
+      [...labels, ...issueLabels].some((l) => l === "blocked" || l === "needs-human") ||
+      ["CHANGES_REQUESTED", "REVIEW_REQUIRED"].includes(info.reviewDecision) ||
+      unresolvedThreads(),
+    requested: history(input.pr) || history(issue),
+    checked:
+      required.length > 0 &&
+      required.every((c) => c.status === "COMPLETED" && c.conclusion === "SUCCESS"),
+  };
+}
+function save(body: string) {
+  const actor = gh("api", "user", "--jq", ".login");
+  const path = `issues/${pr}/comments`;
+  type Comment = { user: { login: string }; body: string; html_url: string };
+  const comments: Comment[] = JSON.parse(api(path, "--paginate", "--slurp")).flat();
+  const existing = comments.find((c) => c.user.login === actor && c.body === body);
+  if (existing) return existing.html_url;
+  const comment: Comment = JSON.parse(api(path, "--method", "POST", "--raw-field", `body=${body}`));
+  if (comment.user.login !== actor || comment.body !== body)
+    throw Error("承認記録を確認できません");
+  return comment.html_url;
+}
+function publish(url: string) {
+  if (!url.startsWith(`https://github.com/${repo}/pull/${pr}#issuecomment-`))
+    throw Error("記録先が不正です");
+  const result = api(
+    `statuses/${input.sha}`,
+    "-X",
+    "POST",
+    "-f",
+    "state=success",
+    "-f",
+    "context=local-review",
+    "-f",
+    "description=Local review passed for PR #" + pr,
+    "-f",
+    "target_url=" + url,
+    "--jq",
+    ".state",
+  );
+  if (result !== "success") throw Error("承認結果を登録できません");
+}
+function merge() {
+  if (view("isDraft").isDraft) gh("pr", "ready", pr, "--repo", repo);
+  const args = ["--repo", repo, "--auto", "--squash", "--match-head-commit", input.sha];
+  const current = view("state,headRefOid,autoMergeRequest");
+  if (current.headRefOid !== input.sha) throw Error("追加コミットの再確認が必要です");
+  if (current.state === "OPEN" && !current.autoMergeRequest) gh("pr", "merge", pr, ...args);
+  const result = view("state,headRefOid,autoMergeRequest");
+  if (
+    result.headRefOid !== input.sha ||
+    (result.state !== "MERGED" && result.autoMergeRequest?.mergeMethod !== "SQUASH")
+  )
+    throw Error("自動マージの設定を確認できません");
+  console.log(result.state === "MERGED" ? "Squash済み" : "Squashの自動マージを設定しました");
+}
+register(input, { inspect, save, publish, merge });

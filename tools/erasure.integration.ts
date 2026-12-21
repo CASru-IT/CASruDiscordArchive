@@ -7,6 +7,7 @@ import {
   history,
   pendingRemovals,
   persist,
+  recoverFiles,
   retryRemovals,
   timeline,
 } from "@casru/archive/postgres";
@@ -135,6 +136,22 @@ try {
   await Promise.all([save(race, "manual"), erase(db, storage, guildId, channelId, race.id, true)]);
   assert.equal((await save(race, "manual")).status, "blocked");
   assert.deepEqual(await history(db, guildId, channelId, race.id), []);
+  // Power cut after the bytes arrive but before the writer can publish or clean up.
+  const crash = { ...message, id: "9306" };
+  const [inFlight] = (await save(crash)).transfers;
+  assert.ok(inFlight);
+  await erase(db, storage, guildId, channelId, crash.id, true);
+  await retryRemovals(db, storage);
+  await storage.write(inFlight.key, await file.open(), file.size);
+  await recoverFiles(db, storage);
+  await retryRemovals(db, storage);
+  await assert.rejects(
+    storage.read(inFlight.key),
+    { code: "ENOENT" },
+    "起動時に遅れて書かれたファイルを消去する",
+  );
+  assert.equal(await pendingRemovals(db), 0);
+  assert.equal((await save(crash, "manual")).status, "blocked");
 } finally {
   await sql.end();
 }

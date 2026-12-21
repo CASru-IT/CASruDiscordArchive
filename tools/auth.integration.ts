@@ -1,18 +1,19 @@
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 
+export function login(url: string, value: string, origin = url) {
+  return fetch(`${url}/api/session`, {
+    method: "POST",
+    headers: { origin, "x-casru": "1", "content-type": "application/json" },
+    body: JSON.stringify({ password: value }),
+  });
+}
 export async function verifyAuth(url: string, passwordFile: string, expire: () => void) {
   const password = readFileSync(passwordFile, "utf8").trim();
-  const login = (value: string, origin = url) =>
-    fetch(`${url}/api/session`, {
-      method: "POST",
-      headers: { origin, "x-casru": "1", "content-type": "application/json" },
-      body: JSON.stringify({ password: value }),
-    });
   const list = async (cookie: string) =>
     (await fetch(`${url}/api/guilds`, { headers: { cookie } })).status;
   async function signIn() {
-    const response = await login(password);
+    const response = await login(url, password);
     assert.equal(response.status, 200);
     const cookie = response.headers.get("set-cookie");
     assert.ok(cookie && cookie.includes("HttpOnly") && cookie.includes("SameSite=Strict"));
@@ -21,8 +22,8 @@ export async function verifyAuth(url: string, passwordFile: string, expire: () =
     return pair;
   }
   assert.equal(await list(""), 401);
-  assert.equal((await login("wrong")).status, 401);
-  assert.equal((await login(password, "http://localhost:1")).status, 403);
+  assert.equal((await login(url, "wrong")).status, 401);
+  assert.equal((await login(url, password, "http://localhost:1")).status, 403);
   const first = await signIn();
   expire();
   assert.equal(await list(first), 401);

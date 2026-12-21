@@ -1,5 +1,6 @@
 import { Readable } from "node:stream";
 import type { ArchivedFile, AttachmentPolicy, Bytes } from "@casru/archive";
+import type { JobRequest, Receipt } from "@casru/backfill";
 import type { Database } from "@casru/db";
 import { decide, type Guild, type Rule } from "@casru/scope";
 import cookie from "@fastify/cookie";
@@ -28,6 +29,8 @@ import {
   guildPath,
   guilds,
   history,
+  jobId,
+  jobRequest,
   messagePath,
   messages,
   nodePath,
@@ -36,6 +39,7 @@ import {
 } from "./schemas.js";
 
 type Runtime = {
+  requestJob: (input: JobRequest) => Promise<Receipt>;
   erase: (
     guild: string,
     channel: string,
@@ -163,6 +167,29 @@ export async function buildApp(runtime?: Runtime) {
         .where(eq(sessions.digest, digest(req.cookies[cookieName(req.host)] ?? "")));
       reply.clearCookie(cookieName(req.host), cookieOptions);
       return { ok: true };
+    },
+  );
+  app.post(
+    "/api/backup-jobs",
+    {
+      bodyLimit: 1024 * 1024,
+      schema: {
+        headers: writeHeaders,
+        body: jobRequest,
+        response: {
+          202: t.Object({ id: jobId }),
+          400: ok,
+          409: ok,
+          422: ok,
+          ...authErrors,
+        },
+      },
+    },
+    async (req, reply) => {
+      const result = await getRuntime().requestJob(req.body);
+      if (result === "conflict") return reply.code(409).send({ ok: false });
+      if (result === "invalid") return reply.code(422).send({ ok: false });
+      return reply.code(202).send(result);
     },
   );
   app.get("/api/guilds", { schema: { response: { 200: guilds, ...authErrors } } }, async () => {

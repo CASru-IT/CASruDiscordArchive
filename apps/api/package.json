@@ -16,6 +16,7 @@
     "typebox": "1.4.10",
     "@node-rs/argon2": "2.2.2",
     "drizzle-orm": "0.45.4",
+    "@casru/backfill": "workspace:*",
     "@casru/db": "workspace:*",
     "@casru/scope": "workspace:*",
     "@casru/archive": "workspace:*",

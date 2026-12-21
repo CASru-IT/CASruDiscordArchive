@@ -2,6 +2,18 @@ import { Type as t } from "typebox";
 
 const id = t.String({ pattern: "^[1-9][0-9]{0,19}$" });
 const nullable = t.Union([t.String(), t.Null()]);
+export const jobId = t.String({ format: "uuid" });
+export const jobRequest = t.Object(
+  {
+    requestId: jobId,
+    selection: t.Array(
+      t.Object({ guildId: id, nodeId: t.Union([id, t.Null()]) }, { additionalProperties: false }),
+      { minItems: 1 },
+    ),
+    limit: t.Union([t.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }), t.Null()]),
+  },
+  { additionalProperties: false },
+);
 export const guildPath = t.Object({ guildId: id });
 export const nodePath = t.Object({ guildId: id, channelId: id });
 export const messagePath = t.Object({ guildId: id, channelId: id, messageId: id });

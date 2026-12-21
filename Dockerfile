@@ -7,6 +7,7 @@ COPY apps/bot/package.json apps/bot/
 COPY apps/web/package.json apps/web/
 COPY packages/api-client/package.json packages/api-client/
 COPY packages/archive/package.json packages/archive/
+COPY packages/backfill/package.json packages/backfill/
 COPY packages/db/package.json packages/db/
 COPY packages/scope/package.json packages/scope/
 COPY packages/simulator/package.json packages/simulator/

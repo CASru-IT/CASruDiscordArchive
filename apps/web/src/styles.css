@@ -1,10 +1,14 @@
 @import "tailwindcss";
 @import "./components/CrossfadeText.css";
+@import "./components/Dialog.css";
+@import "./components/TextField.css";
+@import "./components/Toast.css";
 @import "./features/Login.css";
 @import "./features/Navigation.css";
 @import "./features/Timeline.css";
 @import "./features/Settings.css";
 @import "./features/Simulation.css";
+@import "./features/Management.css";
 
 :root {
   color-scheme: dark;
@@ -34,11 +38,15 @@ label:has(input[type="radio"]) {
 }
 button,
 input,
+a.file-line,
 .choice {
+  outline: 1px solid transparent;
+  outline-offset: 2px;
   transition:
     background-color var(--motion),
     color var(--motion),
     border-color var(--motion),
+    outline-color var(--motion),
     opacity var(--motion),
     transform var(--motion);
 }
@@ -47,10 +55,19 @@ button:where(:disabled) {
   opacity: 0.65;
 }
 button:where(:focus-visible),
-input:where(:focus-visible),
-.choice:where(:focus-within) {
-  outline: 2px solid #aaa;
-  outline-offset: 2px;
+a.file-line:where(:focus-visible),
+.choice:where(:has(input:focus-visible)) {
+  outline-color: #929297;
+}
+:where(.choice) input:where(:focus-visible) {
+  outline: none;
+}
+@media (forced-colors: active) {
+  button:where(:focus-visible),
+  a.file-line:where(:focus-visible),
+  .choice:where(:has(input:focus-visible)) {
+    outline-color: Highlight;
+  }
 }
 button:where(:active:not(:disabled)) {
   transform: scale(0.975);
@@ -91,8 +108,12 @@ b {
   font-weight: 600;
   padding: 9px 14px;
 }
-.primary:disabled {
+.primary:where(:disabled) {
   opacity: 1;
+}
+.primary:where(:disabled:not([aria-busy="true"])) {
+  opacity: 0.52;
+  cursor: not-allowed;
 }
 .primary[aria-busy="true"] {
   transition:
@@ -173,7 +194,7 @@ header h1 {
 header h2 {
   font-size: 14px;
 }
-:where(.toast, .loading) button {
+:where(.loading) button {
   text-decoration: underline;
   margin-left: 10px;
 }
@@ -262,16 +283,6 @@ i.exclude,
   line-height: 1.75;
   font-size: 13px;
   overflow-wrap: anywhere;
-}
-.toast {
-  position: absolute;
-  top: 65px;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 12px 18px;
-  background: #191919;
-  border: 1px solid #444;
-  border-radius: 10px;
 }
 @media (prefers-reduced-motion: reduce) {
   :root {

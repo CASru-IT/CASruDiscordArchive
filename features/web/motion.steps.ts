@@ -10,7 +10,7 @@ const states = [".effective .capture-status", ".result .capture-status"];
 const send = (page: Page) => page.getByRole("button", { name: "模擬投稿を送る" });
 
 // Capture the midpoint in the page so CI load cannot skip a short transition between assertions.
-async function pauseAtMidpoint(page: Page) {
+export async function pauseAtMidpoint(page: Page) {
   await page.evaluate(() => {
     const observer = new MutationObserver(() => {
       const layers = document.querySelectorAll(".crossfade > [aria-hidden=true]");
@@ -27,7 +27,7 @@ async function pauseAtMidpoint(page: Page) {
   });
 }
 
-async function assertOverlap(page: Page, selectors: string[], names: string[]) {
+export async function assertOverlap(page: Page, selectors: string[], names: string[]) {
   const current = names.at(-1) ?? "";
   for (const selector of selectors) {
     const label = page.locator(selector);
@@ -46,7 +46,7 @@ async function assertOverlap(page: Page, selectors: string[], names: string[]) {
   }
 }
 
-async function resumeFades(page: Page) {
+export async function resumeFades(page: Page) {
   await page.evaluate(() => {
     for (const a of document.getAnimations()) if (a.playState === "paused") a.play();
   });
@@ -87,7 +87,7 @@ Then("保存状態も文字が消える瞬間を挟まず切り替わる", async
   await assertOverlap(page, states, ["保存停止中", "保存対象"]);
   await resumeFades(page);
 });
-async function holdResponse(page: Page, url: string) {
+export async function holdResponse(page: Page, url: string) {
   let resume!: () => void;
   let captured!: () => void;
   const gate = new Promise<void>((resolve) => {

@@ -1,18 +1,35 @@
-import type { Channel, Message } from "@casru/api-client";
-import { useLayoutEffect, useState } from "react";
-import { api } from "../client";
+import type { Channel, Erasure, Message } from "@casru/api-client";
+import { useLayoutEffect, useRef, useState } from "react";
+import { api, missingRecord } from "../client";
+import { useToast } from "../components/Toast";
 import { createRequestScope } from "../requestScope";
+
+function removalNotice(result: Erasure | null) {
+  if (!result) return missingRecord;
+  const label = result.blocked ? "削除し、再取得を禁止しました" : "保存した投稿を削除しました";
+  return result.pending ? `${label}（添付の消去待ち ${result.pending} 件）` : label;
+}
+function withoutRemoved(rows: Message[], removed: Set<string>) {
+  if (!removed.size) return rows;
+  return rows
+    .filter((row) => !removed.has(row.id))
+    .map((row) =>
+      row.referenceTarget && removed.has(row.referenceTarget.id)
+        ? { ...row, referenceTarget: null }
+        : row,
+    );
+}
 
 export function useConversation(guildId: string, node: Channel, fail: (error: unknown) => void) {
   const [rows, setRows] = useState<Message[]>();
   const [pending, setPending] = useState(false);
-  const [receipt, setReceipt] = useState<{ decision: Channel["decision"]; saved: boolean }>();
   const [selection] = useState(createRequestScope);
-  const { id, kind, decision } = node;
-
+  const omissions = useRef<Set<string> | null>(null);
+  const notify = useToast();
+  const { id, kind } = node;
   useLayoutEffect(() => {
     const active = selection.track();
-    setReceipt(undefined);
+    omissions.current = null;
     setRows(undefined);
     setPending(false);
     if (kind !== "category") {
@@ -28,31 +45,33 @@ export function useConversation(guildId: string, node: Channel, fail: (error: un
     return selection.invalidate;
   }, [guildId, id, kind, fail, selection]);
 
-  if (receipt && receipt.decision !== decision) setReceipt(undefined);
-
   async function simulate() {
     const active = selection.track();
+    const removed = new Set<string>();
+    omissions.current = removed;
     setPending(true);
     try {
       const { saved } = await api.simulate(guildId, id);
       if (!active()) return;
       const messages = await api.messages(guildId, id);
       if (!active()) return;
-      setRows(messages);
-      setReceipt({ decision, saved });
+      setRows(withoutRemoved(messages, removed));
+      if (!removed.size)
+        notify(saved ? "新着を1件保存しました" : "保存対象外のため記録しませんでした");
     } catch (error) {
-      if (active()) {
-        setReceipt(undefined);
-        fail(error);
-      }
+      if (active()) fail(error);
     } finally {
-      if (active()) setPending(false);
+      if (active()) {
+        omissions.current = null;
+        setPending(false);
+      }
     }
   }
-  const note = receipt
-    ? receipt.saved
-      ? "新着を1件保存しました"
-      : "保存対象外のため記録しませんでした"
-    : "";
-  return { rows, pending, note, simulate };
+  function remove(message: string, result: Erasure | null) {
+    // Discard only obsolete entries of a refresh already in flight. Keep its new posts.
+    omissions.current?.add(message);
+    setRows((previous) => previous && withoutRemoved(previous, new Set([message])));
+    notify(removalNotice(result));
+  }
+  return { rows, pending, simulate, remove };
 }

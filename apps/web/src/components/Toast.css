@@ -1,0 +1,53 @@
+.toast {
+  position: fixed;
+  z-index: 10;
+  left: 50%;
+  top: 68px;
+  max-width: min(82vw, 580px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 16px;
+  border-radius: 12px;
+  color: #e1e1e3;
+  background: #151517;
+  border: 1px solid #37373a;
+  box-shadow: 0 8px 24px #0007;
+  font-size: 13px;
+  line-height: 20px;
+  pointer-events: none;
+  transform: translate(-50%, 0);
+  opacity: 1;
+  transition:
+    opacity var(--motion),
+    transform var(--panel);
+}
+.toast[role="status"]::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+  background: #bcbcc1;
+}
+.toast:empty,
+.toast[data-leaving="true"],
+body:has(.toast[role="alert"]) .toast[role="status"],
+body:has(dialog[open]) .toast {
+  opacity: 0;
+  transform: translate(-50%, -5px);
+}
+.toast[role="alert"] {
+  pointer-events: auto;
+}
+.toast[role="alert"] button {
+  white-space: nowrap;
+  text-decoration: underline;
+  margin-left: 10px;
+}
+@starting-style {
+  .toast {
+    opacity: 0;
+    transform: translate(-50%, -5px);
+  }
+}

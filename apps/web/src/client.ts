@@ -1,13 +1,26 @@
-import type { Channel, Guild, Message, Simulated } from "@casru/api-client";
+import type {
+  AttachmentPolicy,
+  Channel,
+  Cleanup,
+  Erasure,
+  Guild,
+  Message,
+  Revision,
+  Simulated,
+} from "@casru/api-client";
+
+export const missingRecord = "対象の記録が見つかりません。";
+
+const errorMessages: Partial<Record<number, string>> = {
+  400: "入力内容を確認してください。",
+  404: missingRecord,
+  429: "試行が多すぎます。1分後にもう一度お試しください。",
+};
 
 export class ApiError extends Error {
   status: number;
   constructor(status: number) {
-    super(
-      status === 429
-        ? "試行が多すぎます。1分後にもう一度お試しください。"
-        : "通信に失敗しました。もう一度お試しください。",
-    );
+    super(errorMessages[status] ?? "通信に失敗しました。もう一度お試しください。");
     this.status = status;
   }
 }
@@ -23,8 +36,43 @@ async function request<T>(path: string, method = "GET", body?: object): Promise<
   if (!response.ok) throw new ApiError(response.status);
   return response.json();
 }
+// A missing message invalidates the local copy. Transport and session errors do not.
+async function requestMessage<T>(path: string, method = "GET") {
+  try {
+    return await request<T>(path, method);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
 const target = (guild: string, id: string) => `guilds/${guild}/channels/${id}`;
+export type EraseMode = "normal" | "prevent";
+const messagePath = (guild: string, channel: string, id: string) =>
+  `${target(guild, channel)}/messages/${id}`;
+export function byteLimitError(value: number | null) {
+  if (value === null) return "";
+  if (value > Number.MAX_SAFE_INTEGER) return "上限は 9,007,199,254,740,991 バイトです。";
+  return Number.isSafeInteger(value) && value >= 0 ? "" : "0 以上の整数を入力してください。";
+}
+
 export const api = {
+  history: (guild: string, channel: string, id: string) =>
+    requestMessage<Revision[]>(messagePath(guild, channel, id)),
+  attachment: (guild: string, channel: string, id: string, file: string) =>
+    `/api/${messagePath(guild, channel, id)}/attachments/${file}`,
+  getPolicy: () => request<AttachmentPolicy>("attachment-policy"),
+  setPolicy: async (policy: AttachmentPolicy) => {
+    const error = byteLimitError(policy.maxBytes);
+    if (error) throw new RangeError(error);
+    return request<AttachmentPolicy>("attachment-policy", "PUT", policy);
+  },
+  cleanup: () => request<Cleanup>("attachment-cleanup"),
+  erase: (guild: string, channel: string, id: string, mode: EraseMode) => {
+    const path = messagePath(guild, channel, id);
+    return mode === "prevent"
+      ? requestMessage<Erasure>(`${path}/erasure`, "POST")
+      : requestMessage<Erasure>(path, "DELETE");
+  },
   login: (password: string) => request("session", "POST", { password }),
   logout: () => request("session", "DELETE"),
   guilds: () => request<Guild[]>("guilds"),

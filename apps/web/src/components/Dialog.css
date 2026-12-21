@@ -1,0 +1,80 @@
+.panel-dialog {
+  position: fixed;
+  flex-direction: column;
+  inset: 0;
+  margin: auto;
+  width: min(476px, 92vw);
+  max-height: min(82dvh, 720px);
+  color: inherit;
+  background: #000;
+  border: 1px solid #303033;
+  border-radius: 16px;
+  box-shadow: 0 18px 68px #000a;
+  overflow: hidden;
+  opacity: 0;
+  transform: translateY(4px) scale(0.99);
+  transition:
+    opacity var(--motion),
+    transform var(--panel),
+    display var(--panel) allow-discrete,
+    overlay var(--panel) allow-discrete;
+}
+.panel-dialog[open] {
+  display: flex;
+  opacity: 1;
+  transform: none;
+}
+.panel-dialog::backdrop {
+  background: #000a;
+  opacity: 0;
+  transition:
+    opacity var(--motion),
+    display var(--panel) allow-discrete,
+    overlay var(--panel) allow-discrete;
+}
+.panel-dialog[open]::backdrop {
+  opacity: 1;
+}
+@starting-style {
+  .panel-dialog[open] {
+    opacity: 0;
+    transform: translateY(4px) scale(0.99);
+  }
+  .panel-dialog[open]::backdrop {
+    opacity: 0;
+  }
+}
+.panel-dialog[data-leaving="true"],
+.panel-dialog[data-leaving="true"]::backdrop {
+  pointer-events: none;
+}
+.panel-dialog header {
+  padding: 0 16px 0 22px;
+}
+.dialog-body {
+  flex: 1 1 auto;
+  padding: 20px 22px 22px;
+}
+.dialog-body p {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+.panel-dialog footer {
+  border-top: 1px solid var(--line);
+  padding: 14px 20px;
+  justify-content: flex-end;
+}
+.quiet {
+  padding: 8px 12px;
+  border-radius: 7px;
+  font-size: 13px;
+}
+.quiet:hover {
+  background: #18181a;
+}
+.dialog-body .error {
+  color: #ffa2a2;
+  margin-top: 12px;
+}

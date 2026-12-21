@@ -10,7 +10,7 @@
 !docs/**/*.md
 !AGENTS.md
 !tools/*.ts
-!tools/tsconfig.json
+!tools/tsconfig*.json
 !packages/tsconfig/*.json
 !packages/*/package.json
 !packages/*/tsconfig*.json

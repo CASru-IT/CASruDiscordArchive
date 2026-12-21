@@ -8,6 +8,8 @@
 | 成果確認の有効範囲    | [成果確認の仕様](../features/workflow/review.feature)・[確認Skill](../.agents/skills/casru-preview/SKILL.md) | `pnpm test:tools` と `pnpm test:bdd` |
 | 起動確認              | [APIとブラウザーの例](../features/workflow/health.feature)                                                   | `pnpm test:acceptance`               |
 
+[Discord入力の権限と変換](discord-input.md) は [合成イベントの例](../features/discord/input.feature) で確認します。
+
 ## 仕様からテストまで
 
 [README](../README.md) に従って依存を入れ、ブラウザーテストの初回のみ `pnpm exec playwright install chromium` を実行する。開発環境でのGitHub参照には認証済みのGitHub CLIを使う。

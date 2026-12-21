@@ -4,10 +4,12 @@ import { buildApp } from "../apps/api/src/app.js";
 import type { Feedback } from "../tools/confirmation.ts";
 export const test = base.extend<{
   history: Feedback[];
+  discord: { event?: unknown };
   healthUrl: string;
   exchange: { response?: APIResponse };
 }>({
   history: async ({}, use) => use([]),
+  discord: async ({}, use) => use({}),
   exchange: async ({}, use) => use({}),
   healthUrl: async ({}, use) => {
     const app = buildApp();

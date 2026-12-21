@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { verifyAuth } from "./auth.integration.ts";
 import { verifyJobRequest } from "./backfill.integration.ts";
 import { environment, sessionId } from "./environment.ts";
+import { verifyHistory } from "./history.integration.ts";
 
 export async function verify() {
   const first = environment(sessionId("verify"));
@@ -46,11 +47,16 @@ export async function verify() {
     await verifyAuth(firstUrl, first.adminSecret, () =>
       query(first, "UPDATE admin_sessions SET expires_at = now() - interval '1 minute'"),
     );
+    // Keep the consumer stopped while comparing the untouched queue across an API restart.
+    first.compose("stop", "bot");
     const checkJobs = await verifyJobRequest(
       firstUrl,
       readFileSync(first.adminSecret, "utf8").trim(),
       (sql) => query(first, sql),
     );
+    first.compose("restart", "--no-deps", "api");
+    first.compose("up", "--wait", "--no-deps", "api");
+    checkJobs();
     query(first, "CREATE TABLE test_probe(id int); INSERT INTO test_probe VALUES(1)");
     attachment(first, "require('node:fs').writeFileSync('/attachments/probe','synthetic')");
     search(
@@ -65,6 +71,9 @@ export async function verify() {
     );
     const secondUrl = await second.up(first.image);
     assert.notEqual(firstUrl, secondUrl);
+    await verifyHistory(secondUrl, readFileSync(second.adminSecret, "utf8").trim(), (sql) =>
+      query(second, sql),
+    );
     assert.ok(readFileSync(first.adminSecret, "utf8") !== readFileSync(second.adminSecret, "utf8"));
     assert.notEqual(readFileSync(first.secret, "utf8"), readFileSync(second.secret, "utf8"));
     assert.equal(query(second, "SELECT to_regclass('public.test_probe')"), "");
@@ -76,7 +85,6 @@ export async function verify() {
     first.down();
     assert.ok((await fetch(`${secondUrl}/api/health`)).ok);
     await first.up();
-    checkJobs();
     assert.equal(query(first, "SELECT count(*) FROM drizzle.__drizzle_migrations"), migrations);
     assert.equal(query(first, "SELECT id FROM test_probe"), "1");
     assert.equal(

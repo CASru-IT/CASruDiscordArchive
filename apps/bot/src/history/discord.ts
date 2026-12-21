@@ -1,0 +1,177 @@
+import { setTimeout as delay } from "node:timers/promises";
+import { HistoryDenied, type HistorySource, type Place, type Thread } from "@casru/backfill";
+import {
+  type APIMessage,
+  ChannelType,
+  type Client,
+  PermissionFlagsBits as flags,
+  GatewayIntentBits,
+  Routes,
+} from "discord.js";
+import { access, normalize, retryAfter } from "../gateway/normalize.js";
+
+export type Lookup = {
+  get(path: `/${string}`, params?: URLSearchParams): Promise<unknown>;
+  permissions(place: Place): bigint;
+  intent: boolean;
+  wait(ms: number): Promise<void>;
+  kind?(place: Place): ChannelType | undefined;
+};
+type Listing = {
+  threads: {
+    id: string;
+    name: string;
+    parent_id: string;
+    thread_metadata?: { archive_timestamp: string };
+  }[];
+  has_more?: boolean;
+};
+
+function message(raw: APIMessage, place: Place) {
+  if (raw.channel_id !== place.channelId || typeof raw.id !== "string")
+    throw Error("取得元が一致しません");
+  const ref = raw.message_reference;
+  const post = normalize("create", {
+    ...place,
+    id: raw.id,
+    author: raw.author,
+    content: raw.content,
+    createdTimestamp: Date.parse(raw.timestamp),
+    editedTimestamp: raw.edited_timestamp ? Date.parse(raw.edited_timestamp) : null,
+    reference: ref ? { type: ref.type ?? 0, messageId: ref.message_id } : null,
+    attachments: raw.attachments.map((a) => ({
+      id: a.id,
+      name: a.filename,
+      size: a.size,
+      url: a.url,
+    })),
+  });
+  if (post?.kind !== "create") throw Error("履歴の応答が不正です");
+  return post;
+}
+
+export function discordHistory(lookup: Lookup): HistorySource {
+  const readable = (p: Place) => access(lookup.permissions(p), lookup.intent, "manual");
+  async function get(p: Place, path: `/${string}`, params?: URLSearchParams) {
+    for (;;) {
+      if (!readable(p)) throw new HistoryDenied();
+      try {
+        const result = await lookup.get(path, params);
+        if (!readable(p)) throw new HistoryDenied();
+        return result;
+      } catch (error) {
+        const e = error as {
+          status?: number;
+          retry_after?: number;
+          rawError?: { retry_after?: number };
+        };
+        if (e?.status === 403 || e?.status === 404) throw new HistoryDenied();
+        const wait = retryAfter({
+          status: e?.status ?? 0,
+          retry_after: e?.retry_after ?? e?.rawError?.retry_after ?? Number.NaN,
+        });
+        if (wait === null) throw error;
+        await lookup.wait(wait);
+      }
+    }
+  }
+  return {
+    readable,
+    async page(p, before) {
+      if (!readable(p)) throw new HistoryDenied();
+      const kind = lookup.kind?.(p);
+      if (kind === ChannelType.GuildForum || kind === ChannelType.GuildMedia) return [];
+      const rows = await get(
+        p,
+        Routes.channelMessages(p.channelId),
+        new URLSearchParams({ before, limit: "100" }),
+      );
+      if (!Array.isArray(rows)) throw Error("履歴の応答が不正です");
+      return rows.map((row) => message(row, p));
+    },
+    async threads(p) {
+      const kind = lookup.kind?.(p);
+      if (
+        kind !== undefined &&
+        ![
+          ChannelType.GuildText,
+          ChannelType.GuildAnnouncement,
+          ChannelType.GuildForum,
+          ChannelType.GuildMedia,
+        ].includes(kind)
+      )
+        return [];
+      const result = new Map<string, Thread>();
+      const read = async (path: `/${string}`, params?: URLSearchParams) => {
+        const page = (await get(p, path, params)) as Listing;
+        for (const t of page.threads) {
+          if (t.parent_id === p.channelId) result.set(t.id, { id: t.id, name: t.name });
+        }
+        return page;
+      };
+      await read(Routes.guildActiveThreads(p.guildId));
+      async function archived(path: `/${string}`, joined: boolean) {
+        const query = new URLSearchParams({ limit: "100" });
+        const visited = new Set<string>();
+        for (;;) {
+          const page = await read(path, query);
+          if (!page.has_more) break;
+          const last = page.threads.at(-1);
+          const before = joined ? last?.id : last?.thread_metadata?.archive_timestamp;
+          if (!before || visited.has(before)) throw Error("スレッドの列挙が進みません");
+          visited.add(before);
+          query.set("before", before);
+        }
+      }
+      await archived(Routes.channelThreads(p.channelId, "public"), false);
+      if (kind === undefined || kind === ChannelType.GuildText) {
+        const joined = !(lookup.permissions(p) & flags.ManageThreads);
+        await archived(
+          joined
+            ? Routes.channelJoinedArchivedThreads(p.channelId)
+            : Routes.channelThreads(p.channelId, "private"),
+          joined,
+        );
+      }
+      return [...result.values()];
+    },
+  };
+}
+
+// Only a connected client can supply the bot's own permissions. Never assume an empty result means access.
+export function clientHistory(client: Client) {
+  const channel = ({ guildId, channelId }: Place) =>
+    client.guilds.cache.get(guildId)?.channels.cache.get(channelId);
+  const source = discordHistory({
+    intent: client.options.intents.has(GatewayIntentBits.MessageContent),
+    get: (path, query) => client.rest.get(path, query ? { query } : {}),
+    wait: (ms) => delay(ms),
+    kind: (p) => channel(p)?.type,
+    permissions(p) {
+      const item = channel(p);
+      const me = item?.guild.members.me;
+      if (!item || !me) return 0n;
+      const permissions = item.permissionsFor(me);
+      if (item.isVoiceBased() && !permissions.has(flags.Connect)) return 0n;
+      return permissions.has(flags.Administrator)
+        ? flags.ViewChannel | flags.ReadMessageHistory | flags.ManageThreads
+        : permissions.bitfield;
+    },
+  });
+  return {
+    ...source,
+    async threads(p: Place) {
+      const threads = await source.threads(p);
+      for (const t of threads) {
+        if (channel({ ...p, channelId: t.id })) continue;
+        try {
+          await client.channels.fetch(t.id);
+        } catch (error) {
+          const status = (error as { status?: number })?.status;
+          if (status !== 403 && status !== 404) throw error;
+        }
+      }
+      return threads;
+    },
+  };
+}

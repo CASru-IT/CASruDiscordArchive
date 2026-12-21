@@ -1,4 +1,3 @@
-import type { Decision } from "@casru/scope";
 import { sql } from "drizzle-orm";
 import {
   bigint,
@@ -11,6 +10,7 @@ import {
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { Reason, TargetState } from "../../application/history.js";
 import type { Selection } from "../../application/request.js";
 
 export const jobs = pgTable(
@@ -37,8 +37,9 @@ export const targets = pgTable(
       .references(() => jobs.id, { onDelete: "cascade" }),
     guildId: text("guild_id").notNull(),
     channelId: text("channel_id").notNull(),
-    state: text().$type<"queued" | "skipped">().notNull(),
-    reason: text().$type<Exclude<Decision, "included">>(),
+    before: text("before_id"),
+    state: text().$type<TargetState>().notNull(),
+    reason: text().$type<Reason>(),
     scanned: bigint({ mode: "number" }).notNull().default(0),
     added: bigint({ mode: "number" }).notNull().default(0),
   },

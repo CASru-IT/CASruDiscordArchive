@@ -1,6 +1,9 @@
 const type = "(?:feat|fix|refactor|perf|test|docs|style|build|ci|chore|revert|spec|ai|arch)";
 const subject = new RegExp(`^${type}(?:\\([a-z][a-z0-9-]*\\))?!?: \\S[^\\r\\n]*$`, "u");
 const branch = new RegExp(`^${type}/([1-9]\\d*)-[a-z0-9]+(?:-[a-z0-9]+)*$`);
+export function branchIssue(value: string) {
+  return Number(value.match(branch)?.[1]);
+}
 function validSubject(value: string) {
   return (
     subject.test(value) &&
@@ -44,7 +47,7 @@ export function evaluate(change: Change, issue?: Issue, tracked: readonly string
     issue.title.startsWith("[Epic]")
   )
     errors.push("Closes で対象の子・単独Issueを1件指定してください");
-  if (!id || Number(change.branch.match(branch)?.[1]) !== id)
+  if (!id || branchIssue(change.branch) !== id)
     errors.push("ブランチの書式またはIssue番号が不正です");
   if (!validSubject(change.title)) errors.push("PRタイトルの書式を確認してください");
   if (!change.subjects.length || !change.subjects.every(validSubject))

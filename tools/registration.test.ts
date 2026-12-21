@@ -50,3 +50,43 @@ it("ラベルを外しても個別指定・節目・新規要件には明示的�
     expect(eligible({ ...input, human: { ...human, sha: "b".repeat(40) } }, state)).toBe(false);
   }
 });
+
+import { register } from "./registration.ts";
+
+it("記録失敗・記録中の追加コミットでは成功を登録しない", () => {
+  for (const fail of [true, false]) {
+    const calls: string[] = [];
+    const state = { ...gate };
+    expect(() =>
+      register(review, {
+        inspect: () => state,
+        save: () => {
+          calls.push("save");
+          state.sha = "b".repeat(40);
+          return fail ? "" : "record";
+        },
+        publish: () => calls.push("publish"),
+        merge: () => calls.push("merge"),
+      }),
+    ).toThrow();
+    expect(calls).toEqual(["save"]);
+  }
+});
+it("人の確認者と版を記録してから登録と自動マージを行う", () => {
+  const calls: string[] = [];
+  register(
+    { ...review, human },
+    {
+      inspect: () => gate,
+      save: (body) => {
+        expect(body).toContain(human.reviewer);
+        expect(body).toContain(human.sha);
+        calls.push("save");
+        return "記録";
+      },
+      publish: (url) => calls.push(url),
+      merge: () => calls.push("merge"),
+    },
+  );
+  expect(calls).toEqual(["save", "記録", "merge"]);
+});

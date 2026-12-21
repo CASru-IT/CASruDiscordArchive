@@ -85,6 +85,7 @@ When("「{word}」を選んでから削除を取り消す", async ({ page }, mod
   });
   await selectMode(page, mode);
   await expect(dialog(page)).toHaveCSS("animation-name", "none");
+  await expect(dialog(page)).toHaveCSS("transition-duration", /^0s(, 0s)*$/);
   await button(page, "キャンセル").click();
   await expect(dialog(page)).toHaveCount(0);
   expect(changes).toEqual([]);
@@ -131,3 +132,44 @@ Then(
     await expect(article(page)).toHaveCount(0);
   },
 );
+When("その投稿への返信も表示してから別の管理者が元の投稿を削除する", async ({ page, demo }) => {
+  const id = demo.messageId;
+  if (!id || !/^\d+$/.test(id)) throw Error("検証用の投稿IDが必要です");
+  await button(page, "模擬投稿を送る").click();
+  await expect(article(page)).toHaveCount(2);
+  demo.env.compose(
+    "exec",
+    "-T",
+    "db",
+    "psql",
+    "-U",
+    "archive",
+    "-d",
+    "archive",
+    "-c",
+    `UPDATE messages SET reference=jsonb_build_object('kind','reply','id','${id}') WHERE id <> '${id}'`,
+  );
+  await page.reload();
+  await expect(button(page, "返信元を表示")).toBeVisible();
+  const response = await page.request.delete(
+    `${demo.url}/api/guilds/1/channels/111/messages/${id}`,
+    { headers: { "x-casru": "1" } },
+  );
+  expect(response.status()).toBe(200);
+});
+When("残っている画面で「{word}」を試みる", async ({ page, demo }, action: string) => {
+  const row = page.locator(`article[data-message-id="${demo.messageId}"]`);
+  if (action === "返信元の閲覧") await button(page, "返信元を表示").click();
+  else if (action === "通常削除") {
+    await row.getByRole("button", { name: "投稿を削除" }).click();
+    await button(page, "削除する").click();
+  } else await row.getByRole("button", { name: "履歴と添付" }).click();
+});
+Then("元の投稿は見つからないと表示し、返信の本文だけを残す", async ({ page, demo }) => {
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page.getByRole("status")).toHaveText("対象の記録が見つかりません。");
+  await expect(page.locator(`article[data-message-id="${demo.messageId}"]`)).toHaveCount(0);
+  await expect(article(page)).toHaveCount(1);
+  await expect(article(page).locator("p")).not.toBeEmpty();
+  await expect(button(page, "返信元は参照できません")).toBeDisabled();
+});

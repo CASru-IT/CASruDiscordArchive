@@ -31,3 +31,15 @@ it.each([
 it("他の管理者が削除した記録を通信エラーと区別する", () => {
   expect(new ApiError(404).message).toContain("見つかりません");
 });
+it.each([
+  ["履歴", () => api.history("1", "111", "300")],
+  ["削除", () => api.erase("1", "111", "300", "normal")],
+] as const)("%sで対象がない場合と一時的な障害を区別する", async (_, fetchRecord) => {
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }));
+  vi.stubGlobal("fetch", request);
+  await expect(fetchRecord()).resolves.toBeNull();
+  await expect(fetchRecord()).rejects.toMatchObject({ status: 503 });
+});

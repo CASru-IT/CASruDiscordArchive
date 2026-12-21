@@ -3,6 +3,7 @@ import { buffer } from "node:stream/consumers";
 import type { IncomingFile, IncomingObservation } from "@casru/archive";
 import {
   completeFiles,
+  erase,
   findFile,
   history,
   persist,
@@ -49,6 +50,35 @@ try {
     nodes: [{ id: channelId, kind: "channel", name: "制作", parentId: null, accessible: true }],
   });
   await enable(db, guildId, true);
+  const mb = 1_000_000;
+  const large: IncomingObservation = {
+    ...message,
+    id: "9225",
+    createdAt: new Date().toISOString(),
+    attachments: [
+      {
+        id: "45",
+        name: "sample.bin",
+        size: 100 * mb,
+        open: async () =>
+          (async function* () {
+            const block = new Uint8Array(mb);
+            for (let i = 0; i < 100; i++) yield block;
+          })(),
+      },
+    ],
+  };
+  await setPolicy(db, { maxBytes: 50 * mb, excludedExtensions: [] });
+  const skipped = await stage(large, "manual");
+  assert.equal(skipped.status, "new");
+  assert.equal(skipped.transfers.length, 0);
+  await setPolicy(db, { maxBytes: 150 * mb, excludedExtensions: [] });
+  const filled = await stage(large, "manual");
+  assert.equal(filled.status, "existing");
+  assert.equal(filled.transfers.length, 1);
+  await completeFiles(db, storage, filled.transfers);
+  assert.equal((await findFile(db, guildId, channelId, large.id, "45"))?.size, 100 * mb);
+  await erase(db, storage, guildId, channelId, large.id, false);
   message.createdAt = new Date().toISOString();
   await setPolicy(db, { maxBytes: 4, excludedExtensions: [] });
   const limited = await stage(message);

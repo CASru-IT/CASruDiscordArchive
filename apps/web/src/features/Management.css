@@ -92,8 +92,24 @@ a.file-line:hover {
   font-size: 12px;
   color: var(--muted);
 }
-.policy-status .error {
-  margin: 0;
+.policy-status,
+.history-body > p {
+  transition: color var(--motion);
+}
+.policy-status[role="alert"],
+.history-body > p[role="alert"] {
+  color: #ffa2a2;
+}
+.history-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.history-body > * {
+  grid-area: 1 / 1;
+}
+.history-body > p {
+  align-self: start;
+  pointer-events: none;
 }
 .dialog-body:has(.history-body) {
   flex: 0 1 auto;

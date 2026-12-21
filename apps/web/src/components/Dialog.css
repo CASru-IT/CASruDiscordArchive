@@ -1,5 +1,6 @@
 .panel-dialog {
   position: fixed;
+  flex-direction: column;
   inset: 0;
   margin: auto;
   width: min(476px, 92vw);
@@ -20,7 +21,6 @@
 }
 .panel-dialog[open] {
   display: flex;
-  flex-direction: column;
   opacity: 1;
   transform: none;
 }

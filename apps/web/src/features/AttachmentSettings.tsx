@@ -2,6 +2,7 @@ import { ChevronRight, Paperclip } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { api, byteLimitError } from "../client";
 import { Dialog, useDialog } from "../components/Dialog";
+import { LoadStatus } from "../components/LoadStatus";
 import { TextField } from "../components/TextField";
 import { useToast } from "../components/Toast";
 import { type Fail, useDialogTask } from "./useDialogTask";
@@ -129,13 +130,10 @@ function PolicyDialog({ dismiss, fail }: { dismiss: () => void; fail: Fail }) {
           onChange={(event) => setExtensions(event.currentTarget.value)}
         />
         <div className="policy-status" role={error ? "alert" : undefined}>
-          {error ? (
-            <span className="error">{error}</span>
-          ) : ready ? (
-            <span className="enter">ファイルの消去待ち　{pending} 件</span>
-          ) : (
-            <span className="delayed">設定を読み込んでいます…</span>
-          )}
+          <LoadStatus
+            loading="設定を読み込んでいます…"
+            result={error || (ready ? `ファイルの消去待ち　${pending} 件` : undefined)}
+          />
         </div>
       </form>
     </Dialog>

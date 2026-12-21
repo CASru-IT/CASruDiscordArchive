@@ -3,6 +3,7 @@ import { ArrowDownToLine, Paperclip } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { api } from "../client";
 import { Dialog } from "../components/Dialog";
+import { LoadStatus } from "../components/LoadStatus";
 import { type Fail, useDialogTask } from "./useDialogTask";
 
 const fileStates = {
@@ -39,13 +40,13 @@ export function MessageHistory({ guild, channel, id, fail, dismiss, missing }: P
   return (
     <Dialog title="履歴と添付" dismiss={dismiss}>
       <div className="history-body" aria-busy={!versions && !error}>
-        {error ? (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        ) : !versions ? (
-          <p className="delayed">履歴を読み込んでいます…</p>
-        ) : (
+        <p role={error ? "alert" : undefined}>
+          <LoadStatus
+            loading="履歴を読み込んでいます…"
+            result={error || (versions ? "" : undefined)}
+          />
+        </p>
+        {versions && (
           <ol className="version-list enter">
             {versions.map((version) => (
               <li key={version.revision}>

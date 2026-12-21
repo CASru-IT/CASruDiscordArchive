@@ -284,17 +284,13 @@ i.exclude,
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-.delayed {
-  animation: appear 140ms ease-out 180ms both;
-}
 @media (prefers-reduced-motion: reduce) {
   :root {
     --motion: 0s;
     --swap: 0s;
     --panel: 0s;
   }
-  .enter,
-  .delayed {
+  .enter {
     animation: none;
   }
 }

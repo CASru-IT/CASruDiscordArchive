@@ -17,7 +17,9 @@
 
 ## 自動で再起動まで確認する
 
-DockerとChromiumを用意し、ルートで `pnpm test:acceptance` を実行する。[再起動のシナリオ](../../features/web/roundtrip.feature) が試験専用のBotとAPIだけを再起動し、保存した投稿IDがDBと画面で一致することを確認する。上記の手動確認環境は維持される。検証用Botは起動のたびに [HTTPの観測処理](../../tools/history-probe.ts) を読み込み、Node.jsのHTTPクライアントとUndiciでのチャンネル履歴GETを検出する。起動2回と履歴要求0件の両方を検証し、本文やリクエスト先は記録しない。
+DockerとChromiumを用意し、ルートで `pnpm test:acceptance` を実行する。[再起動のシナリオ](../../features/web/roundtrip.feature) が試験専用のBotとAPIだけを再起動する。Web経由でAPIの起動を確認してから画面を再読み込みし、保存した投稿IDがDBと画面で一致することを確認する。上記の手動確認環境は維持される。検証用Botは起動のたびに [HTTPの観測処理](../../tools/history-probe.ts) を読み込み、Node.jsのHTTPクライアントとUndiciでのチャンネル履歴GETを検出する。起動2回と履歴要求0件の両方を検証し、本文やリクエスト先は記録しない。
+
+[表示とログアウトのシナリオ](../../features/web/motion.feature)では、設定を保存した後の応答を保留し、ログアウト後にその応答を受け取ってもログイン画面が維持されることを確認する。
 
 ## 検証環境の境界
 

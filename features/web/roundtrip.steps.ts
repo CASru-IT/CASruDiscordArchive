@@ -42,6 +42,10 @@ When("BotとAPIを再起動する", async ({ demo }) => {
   demo.env.compose("up", "--no-deps", "--no-build", "--wait", "--wait-timeout", "60", "bot", "api");
 });
 Then("履歴を取得せず同じ投稿が1件だけ表示される", async ({ demo, page }) => {
+  // Restarting both services may change the API address cached by the Web proxy.
+  await expect
+    .poll(async () => (await page.request.get(`${demo.url}/api/health`)).ok(), { timeout: 15000 })
+    .toBe(true);
   await page.reload();
   const article = page.getByRole("article");
   await expect(article).toHaveCount(1);

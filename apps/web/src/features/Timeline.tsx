@@ -26,11 +26,9 @@ export function Timeline({ guild, node, open, toggle, fail }: Props) {
   const summary =
     node.kind === "category"
       ? "カテゴリの保存設定は、配下のチャンネルに引き継がれます。"
-      : rows?.length
-        ? "最新100件までのアーカイブ"
-        : node.decision === "disabled"
-          ? "「新着を保存」を有効にすると、ここに投稿が記録されます。"
-          : "保存済みの投稿はありません。";
+      : node.decision === "disabled"
+        ? "「新着を保存」をオンにすると、それ以降の投稿を記録します。"
+        : "保存した投稿を最新100件まで表示します。";
   return (
     <main className="timeline">
       <header>

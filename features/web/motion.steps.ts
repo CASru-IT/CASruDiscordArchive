@@ -74,23 +74,51 @@ When("新着の保存を有効にする", async ({ page }) => {
 Then("保存状態も文字が消える瞬間を挟まず切り替わる", async ({ page }) => {
   await assertOverlap(page, states, "保存停止中", "保存対象");
 });
+async function holdResponse(page: Page, url: string) {
+  let resume!: () => void;
+  let captured!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  const ready = new Promise<void>((resolve) => {
+    captured = resolve;
+  });
+  await page.route(
+    url,
+    async (route) => {
+      const response = await route.fetch();
+      captured();
+      await gate;
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  return {
+    ready,
+    async release() {
+      const done = page.waitForResponse(url);
+      resume();
+      const response = await done;
+      expect(response.ok()).toBe(true);
+      await response.finished();
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          ),
+      );
+    },
+  };
+}
+
 Then("送信結果を待たずに別のチャンネルを選んでも最新の表示だけが残る", async ({ page }) => {
-  let release!: () => void;
-  const hold = new Promise<void>((done) => {
-    release = done;
-  });
-  await page.route("**/simulate", async (route) => {
-    const response = await route.fetch();
-    await hold;
-    await route.fulfill({ response });
-  });
-  const done = page.waitForResponse("**/simulate");
+  const held = await holdResponse(page, "**/simulate");
   await send(page).click();
+  await held.ready;
   await choose(page, "議事録");
   await choose(page, "お知らせ");
   await choose(page, "議事録");
-  release();
-  await done;
+  await held.release();
   await expect(page.locator(title)).toHaveText("議事録");
   await expect(send(page)).toBeEnabled();
   await expect(page.getByRole("article")).toHaveCount(0);
@@ -107,4 +135,18 @@ Then("動きを減らす設定では以前の文字もアニメーションも�
       .evaluateAll((labels) => labels.some((el) => el.getAnimations({ subtree: true }).length > 0)),
   ).toBe(false);
   await expect(page.locator(".crossfade > [aria-hidden=true]")).toHaveCount(0);
+});
+
+When("「運営」の設定変更後にサーバー一覧の応答を保留したままログアウトする", async ({ page }) => {
+  await choose(page, "運営");
+  const held = await holdResponse(page, "**/api/guilds");
+  await page.getByRole("switch", { name: "新着を保存" }).click();
+  await held.ready;
+  await page.getByRole("button", { name: "ログアウト" }).click();
+  await expect(page.getByRole("button", { name: "ログイン" })).toBeVisible();
+  await held.release();
+});
+Then("以前のサーバー一覧が届いてもログイン画面が維持される", async ({ page }) => {
+  await expect(page.getByRole("heading", { name: "管理画面にログイン" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "サーバー" })).toHaveCount(0);
 });

@@ -59,14 +59,34 @@ it("後続の修正にも新しいテストと対応する証跡を要求する"
   ];
   expect(errors(sequence)).not.toEqual([]);
   expect(
-    errors(sequence, evidence + "\n- Red `cccccccccccc` 誤判定\n- Green `dddddddddddd` 正常"),
+    errors(sequence, `${evidence}\n- Red \`cccccccccccc\` 誤判定\n- Green \`dddddddddddd\` 正常`),
   ).toEqual([]);
 });
 it("存在しないSHAや検証手順の欠落、コメント内の証拠を拒む", () => {
   for (const details of [
     evidence.replace("aaaaaaaaaaaa", "cccccccccccc"),
     evidence.split("\n").slice(0, 2).join("\n"),
-    "未検証<!--" + evidence + "-->",
+    `未検証<!--${evidence}-->`,
   ])
     expect(errors([red, green], details)).not.toEqual([]);
 });
+it.each([
+  "apps/web/index.html",
+  "apps/web/vite.config.ts",
+  "infra/web.conf",
+  "apps/api/package.json",
+  "tools/ci.ts",
+  "package.json",
+  "playwright.config.ts",
+])("%s で実装先行とテスト混在を検出する", (path) => {
+  const code = { ...green, files: [path] };
+  expect(errors([red, code])).toEqual([]);
+  expect(errors([code, red])).not.toEqual([]);
+  expect(errors([{ ...red, files: [...red.files, path] }])).not.toEqual([]);
+});
+it.each(["pnpm install --frozen-lockfile", "pnpm build", "pnpm bdd:gen", "pnpm -v", "node -v"])(
+  "準備だけの %s を試験の再現コマンドに数えない",
+  (cmd) => {
+    expect(errors([red, green], evidence.replace("pnpm test:bdd", cmd))).not.toEqual([]);
+  },
+);

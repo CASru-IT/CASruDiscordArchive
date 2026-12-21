@@ -49,10 +49,15 @@ When("テストと実装が「{word}」のPRを検査する", async ({ policy },
         ? [{ ...green, files: [...red.files, ...green.files] }]
         : [red, green];
   const evidence = "- Red `aaaaaaaaaaaa` 0件\n- Green `bbbbbbbbbbbb` 1件\n- 再現　`pnpm test:bdd`";
+  if (order === "Web設定と混在") red.files.push("infra/web.conf");
+  const proof =
+    order === "準備のみ"
+      ? evidence.replace("pnpm test:bdd", "pnpm install --frozen-lockfile")
+      : evidence;
   const input = {
     ...change,
     commits,
-    body: order === "検証の記録なし" ? change.body : change.body.replace("成功", evidence),
+    body: order === "検証の記録なし" ? change.body : change.body.replace("成功", proof),
     subjects: commits.map((c) => c.subject),
     files: [...change.files, ...green.files, ...red.files],
   };

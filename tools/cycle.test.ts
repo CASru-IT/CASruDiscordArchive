@@ -2,8 +2,7 @@ import { expect, it } from "vitest";
 import { evaluate } from "./policy.ts";
 
 const title = "feat(scope): スレッドを判定する";
-const evidence =
-  "- Red `aaaaaaaaaaaa` 例外先を保存できない\n- Green `bbbbbbbbbbbb` 保存成功\n- 再現　`pnpm test:bdd`";
+const behavior = "- 除外した範囲でも例外の投稿を保存できた";
 const issue = {
   number: 42,
   title,
@@ -22,10 +21,10 @@ const green = {
   removed: [] as string[],
 };
 const tidy = { ...green, sha: "c".repeat(40), subject: "refactor(scope): 判定を抽出する" };
-function errors(commits: (typeof red)[], description = evidence) {
+function errors(commits: (typeof red)[], description = behavior) {
   const change = {
     title,
-    body: `Closes #42\n## 変更内容\n継承\n## 検証\n${description}\n## 関連資料\ndocs/INDEX.md`,
+    body: `Closes #42\n## 変更内容\n- 必要な投稿を残せるよう、例外指定を追加した\n## 検証\n${description}\n## 関連資料\ndocs/INDEX.md`,
     branch: "feat/42-thread-rules",
     commits,
     subjects: commits.map((c) => c.subject),
@@ -50,26 +49,22 @@ it("件名では隠せない混在・実装先行・途中でのテスト削除�
   ])
     expect(errors(sequence)).not.toEqual([]);
 });
-it("後続の修正にも新しいテストと対応する証跡を要求する", () => {
+it("後続の修正でもテストを先行させ、本文への転記は求めない", () => {
   const sequence = [
     red,
     green,
     { ...red, sha: "c".repeat(40) },
     { ...green, sha: "d".repeat(40), subject: "fix(scope): 判定を直す" },
   ];
-  expect(errors(sequence)).not.toEqual([]);
-  expect(
-    errors(sequence, `${evidence}\n- Red \`cccccccccccc\` 誤判定\n- Green \`dddddddddddd\` 正常`),
-  ).toEqual([]);
+  expect(errors(sequence)).toEqual([]);
+  expect(errors(sequence.slice(0, 3))).not.toEqual([]);
 });
-it("存在しないSHAや検証手順の欠落、コメント内の証拠を拒む", () => {
-  for (const details of [
-    evidence.replace("aaaaaaaaaaaa", "cccccccccccc"),
-    evidence.split("\n").slice(0, 2).join("\n"),
-    `未検証<!--${evidence}-->`,
-  ])
-    expect(errors([red, green], details)).not.toEqual([]);
-});
+it.each(["", "   ", "<!-- 確認した -->", "- <!-- 未記入 -->", "-", "通過", " -  "])(
+  "検証欄は中身のある箇条書きが必要 %j",
+  (description) => {
+    expect(errors([red, green], description)).not.toEqual([]);
+  },
+);
 it.each([
   "apps/web/index.html",
   "apps/web/vite.config.ts",
@@ -84,9 +79,3 @@ it.each([
   expect(errors([code, red])).not.toEqual([]);
   expect(errors([{ ...red, files: [...red.files, path] }])).not.toEqual([]);
 });
-it.each(["pnpm install --frozen-lockfile", "pnpm build", "pnpm bdd:gen", "pnpm -v", "node -v"])(
-  "準備だけの %s を試験の再現コマンドに数えない",
-  (cmd) => {
-    expect(errors([red, green], evidence.replace("pnpm test:bdd", cmd))).not.toEqual([]);
-  },
-);

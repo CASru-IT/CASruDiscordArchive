@@ -2,7 +2,8 @@ import { expect, it } from "vitest";
 import { evaluate, impact } from "./policy.ts";
 
 const title = "feat(scope): スレッドを判定する";
-const body = "Closes #42\n\n## 変更内容\n継承\n## 検証\n通過\n## 関連資料\ndocs/INDEX.md";
+const body =
+  "Closes #42\n\n## 変更内容\n- 例外を扱うため継承処理を追加した\n## 検証\n- 例外先を保存できた\n## 関連資料\ndocs/INDEX.md";
 const change = {
   title,
   body,
@@ -25,7 +26,8 @@ it.each([
   { subjects: ["作業中", title] },
   { title: "bad(scope): 変更" },
   { branch: "feat/42_Bad" },
-  { body: body.replace("通過", "<!-- 結果 -->") },
+  { body: body.replace("- 例外先を保存できた", "<!-- 結果 -->") },
+  { body: body.replace("- 例外を扱うため継承処理を追加した", "実装") },
   { body: body.replace("#42", "#1") },
   { body: `${body}\nCloses #11` },
   { files: ["apps/api/src/app.ts"] },

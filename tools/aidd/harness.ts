@@ -117,6 +117,30 @@ function failure(diagnostic: string): Attempt {
   return { status: "unknown" };
 }
 
+// For a failed process, a final error event takes precedence over stale retry logs.
+function failedAttempt(harness: Candidate["harness"], stdout: string, stderr: string): Attempt {
+  const log = failure(stderr);
+  const data = stdout.trim();
+  if (!data || log.status === "auth" || log.status === "billing") return log;
+  const end = JSON.parse(harness === "claude" ? data : data.slice(data.lastIndexOf("\n") + 1));
+  let message: unknown;
+  switch (harness) {
+    case "codex":
+      if (end.type === "turn.failed") message = end.error?.message;
+      if (end.type === "error") message = end.message;
+      break;
+    case "claude":
+      if (end.type === "result" && end.is_error === true) message = end.result;
+      break;
+    case "antigravity":
+      if (end.event === "result" && end.result?.status === "ERROR") message = end.result.error;
+      break;
+  }
+  if (typeof message !== "string") return { status: "invalid" };
+  const final = failure(message);
+  return final.status === "transient" && log.status === "unsupported" ? log : final;
+}
+
 function response(candidate: Candidate, stdout: string): string | undefined {
   if (candidate.harness === "claude") {
     const out = JSON.parse(stdout);
@@ -175,7 +199,7 @@ export function invoke(
       return { status: code === "ENOENT" ? "unsupported" : "unknown" };
     }
     if (run.signal) return { status: "unknown" };
-    if (run.status !== 0) return failure(run.stderr);
+    if (run.status !== 0) return failedAttempt(candidate.harness, run.stdout, run.stderr);
     const text = response(candidate, run.stdout);
     const result = typeof text === "string" && parseResult(text, request);
     if (!result) return { status: "invalid" };

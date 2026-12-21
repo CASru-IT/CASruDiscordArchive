@@ -5,18 +5,55 @@ export function crossfadeLayers(layers: string[], text: string) {
   return [...layers.filter((label) => label !== text), text];
 }
 
+// At an interruption every visible label starts fading from its current share.
+export function mixLabels(start: Map<string, number>, target: string, progress: number) {
+  const next = new Map<string, number>();
+  for (const [label, weight] of start) next.set(label, weight * (1 - progress));
+  next.set(target, (next.get(target) ?? 0) + progress);
+  return next;
+}
+
+type Fade = { start: Map<string, number>; target: string; clock: Animation };
+
 // Only presentation labels belong here. Protected content must disappear immediately.
 export function CrossfadeText({ children }: { children: string }) {
+  const fade = useRef<Fade | null>(null);
   const current = useRef<HTMLSpanElement>(null);
   const [layers, setLayers] = useState([children]);
   if (layers.at(-1) !== children) setLayers(crossfadeLayers(layers, children));
 
   useLayoutEffect(() => {
-    if (layers.length < 2) return;
-    const animations = current.current?.getAnimations({ subtree: true }) ?? [];
-    const settle = () => setLayers((active) => (active === layers ? [children] : active));
-    if (animations.length === 0) settle();
-    else void Promise.allSettled(animations.map((a) => a.finished)).then(settle);
+    const root = current.current;
+    if (!root || layers.length < 2) return;
+    const previous = fade.current;
+    const start = previous
+      ? mixLabels(
+          previous.start,
+          previous.target,
+          previous.clock.effect?.getComputedTiming().progress ?? 1,
+        )
+      : new Map([[layers[0] ?? "", 1]]);
+    const settle = () => {
+      fade.current = null;
+      setLayers((active) => (active === layers ? [children] : active));
+    };
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    for (const node of root.children) {
+      for (const animation of node.getAnimations()) animation.cancel();
+      if (reduce) continue;
+      const label = node.textContent ?? "";
+      const clock = node.animate(
+        [{ opacity: start.get(label) ?? 0 }, { opacity: Number(label === children) }],
+        { duration: 160, fill: "backwards" },
+      );
+      if (label === children) {
+        fade.current = { start, target: children, clock };
+        clock.onfinish = () => {
+          if (fade.current?.clock === clock) settle();
+        };
+      }
+    }
+    if (reduce) settle();
   }, [layers, children]);
 
   return (

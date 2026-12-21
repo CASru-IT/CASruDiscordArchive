@@ -27,7 +27,8 @@ async function pauseAtMidpoint(page: Page) {
   });
 }
 
-async function assertOverlap(page: Page, selectors: string[], previous: string, current: string) {
+async function assertOverlap(page: Page, selectors: string[], names: string[]) {
+  const current = names.at(-1) ?? "";
   for (const selector of selectors) {
     const label = page.locator(selector);
     await expect(label).toContainText(current);
@@ -38,11 +39,14 @@ async function assertOverlap(page: Page, selectors: string[], previous: string, 
         hidden: el.getAttribute("aria-hidden") === "true",
       })),
     );
-    expect(layers.map((l) => l.text)).toEqual([previous, current]);
-    expect(layers.map((l) => l.hidden)).toEqual([true, false]);
+    expect(layers.map((l) => l.text)).toEqual(names);
+    expect(layers.map((l) => l.hidden)).toEqual(names.map((n) => n !== current));
     for (const layer of layers) expect(layer.opacity).toBeGreaterThan(0);
     expect(layers.reduce((sum, layer) => sum + layer.opacity, 0)).toBeCloseTo(1, 1);
   }
+}
+
+async function resumeFades(page: Page) {
   await page.evaluate(() => {
     for (const a of document.getAnimations()) if (a.playState === "paused") a.play();
   });
@@ -64,15 +68,24 @@ Then(
     await expect(page.getByRole("heading", { name: "議事録", exact: true })).toHaveCount(0);
     await expect(page.locator(".conversation")).toHaveCSS("opacity", "1");
     await expect(page.locator(".settings fieldset")).toHaveCount(1);
-    await assertOverlap(page, labels, "議事録", "運営相談");
+    await assertOverlap(page, labels, ["議事録", "運営相談"]);
   },
 );
+Then("切り替えの途中で別のチャンネルを選んでも文字の濃さが保たれる", async ({ page }) => {
+  await pauseAtMidpoint(page);
+  await choose(page, "デザイン");
+  await assertOverlap(page, labels, ["議事録", "運営相談", "デザイン"]);
+  await resumeFades(page);
+  await choose(page, "運営相談");
+  await expect(page.locator(title)).toHaveText("運営相談");
+});
 When("新着の保存を有効にする", async ({ page }) => {
   await pauseAtMidpoint(page);
   await page.getByRole("switch", { name: "新着を保存" }).click();
 });
 Then("保存状態も文字が消える瞬間を挟まず切り替わる", async ({ page }) => {
-  await assertOverlap(page, states, "保存停止中", "保存対象");
+  await assertOverlap(page, states, ["保存停止中", "保存対象"]);
+  await resumeFades(page);
 });
 async function holdResponse(page: Page, url: string) {
   let resume!: () => void;

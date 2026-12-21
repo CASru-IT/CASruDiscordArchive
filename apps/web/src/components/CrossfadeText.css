@@ -7,6 +7,7 @@
 }
 .crossfade > span {
   grid-area: 1 / 1;
+  mix-blend-mode: plus-lighter;
   min-width: 0;
   overflow: inherit;
   text-overflow: inherit;
@@ -15,15 +16,4 @@
   pointer-events: none;
   user-select: none;
   opacity: 0;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .crossfade > span {
-    transition: opacity var(--swap);
-    mix-blend-mode: plus-lighter;
-  }
-  @starting-style {
-    .crossfade > span:not(:only-child) {
-      opacity: 0;
-    }
-  }
 }

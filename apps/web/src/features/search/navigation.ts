@@ -181,7 +181,15 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
         places: next.places,
         includeThreads: next.draft.includeThreads,
       };
-    } else state.result = { kind: outcome.status, message: outcome.reason ?? "検索に失敗しました" };
+    } else {
+      const fallback =
+        outcome.status === "timeout"
+          ? "検索が時間切れになりました。もう一度検索してください。"
+          : outcome.status === "unavailable"
+            ? "検索サービスに接続できません。もう一度検索してください。"
+            : "検索に失敗しました";
+      state.result = { kind: outcome.status, message: outcome.reason ?? fallback };
+    }
     return true;
   };
   return {

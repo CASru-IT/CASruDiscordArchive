@@ -216,6 +216,19 @@ Then(
   },
 );
 
+Then("検索結果の件数と投稿日時と本文の一致箇所を見分けられる", async ({ page }) => {
+  const { term, body } = opened(page);
+  const target = hit(page, body);
+  await expect(searchResults(page).getByRole("heading", { name: /検索結果/ })).toContainText(
+    "120件",
+  );
+  const minute = Number(body.match(/（(\d+)）$/)?.[1]) - 3000;
+  const created = new Date(Date.UTC(2024, 9, 1, 0, minute));
+  await expect(target.locator("time")).toHaveAttribute("datetime", created.toISOString());
+  await expect(target.locator("time")).toBeVisible();
+  await expect(target.locator("mark").first()).toHaveText(term);
+});
+
 Then("動きを減らす設定で検索結果と会話を往復しても演出が残らず操作できる", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await hit(page, opened(page).body).click();

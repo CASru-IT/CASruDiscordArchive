@@ -4,7 +4,7 @@ import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "
 import { CrossfadeText } from "../components/CrossfadeText";
 import { useDialog } from "../components/Dialog";
 import { LoadStatus } from "../components/LoadStatus";
-import { PageEdge } from "../components/PageEdge";
+import { PageEdge, PageRetry } from "../components/PageEdge";
 import { ChannelIcon } from "./ChannelIcon";
 import { EraseMessage } from "./EraseMessage";
 import { MessageHistory } from "./MessageHistory";
@@ -57,7 +57,7 @@ export function Timeline({
       return node.dataset.messageId;
     }
   }, []);
-  const { rows, edges, extend, pending, simulate, remove } = useConversation(
+  const { rows, edges, extend, pending, simulate, remove, retry } = useConversation(
     guild.id,
     node,
     fail,
@@ -153,9 +153,15 @@ export function Timeline({
         <div className="conversation-status" role="status" aria-live="polite">
           <LoadStatus
             loading="投稿を読み込み中…"
-            result={rows || node.kind === "category" ? "" : undefined}
+            result={rows || retry || node.kind === "category" ? "" : undefined}
           />
         </div>
+        {retry && (
+          <div className="page-edge conversation-retry enter" role="alert">
+            会話を読み込めませんでした
+            <PageRetry viewport={conversation} retry={retry} />
+          </div>
+        )}
         <div ref={list} className="message-list" hidden={!!highlight && !rows}>
           <div className="intro">
             <div className="large-icon">

@@ -4,6 +4,18 @@
   overflow-anchor: none;
   padding-bottom: 10px;
 }
+.conversation-retry {
+  position: absolute;
+  z-index: 1;
+  top: 68px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  padding: 0 14px;
+  background: #18181b;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
 .message-list {
   flex: none;
   margin-top: auto;

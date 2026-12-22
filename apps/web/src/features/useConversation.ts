@@ -36,6 +36,7 @@ export function useConversation(
     after: boolean;
     generation: number;
   }>({ rows: undefined, before: false, after: false, generation: 0 });
+  const [readFailed, setReadFailed] = useState(false);
   const [pending, setPending] = useState(false);
   const [selection] = useState(createRequestScope);
   const {
@@ -47,6 +48,7 @@ export function useConversation(
   const [reads] = useState(createRequestScope);
   const load = useCallback(
     async (previousRows?: Message[]) => {
+      setReadFailed(false);
       reads.invalidate();
       const current = reads.track();
       const removed = new Set<string>();
@@ -81,8 +83,18 @@ export function useConversation(
         return removed.size === 0;
       } catch (e) {
         if (current()) {
-          if (requested && e instanceof ApiError && e.status === 404) missing?.(requested);
-          else fail(e);
+          if (e instanceof ApiError && (e.status === 401 || e.status === 403)) fail(e);
+          else if (requested && e instanceof ApiError && e.status === 404) {
+            const gone = requested;
+            missing?.(gone);
+            if (gone !== around) {
+              setWindow((previous) => ({
+                ...previous,
+                rows: previous.rows && withoutRemoved(previous.rows, new Set([gone])),
+              }));
+              setReadFailed(true);
+            }
+          } else setReadFailed(true);
         }
         return false;
       }
@@ -93,6 +105,7 @@ export function useConversation(
   useLayoutEffect(() => {
     setWindow((previous) => ({ ...previous, rows: undefined }));
     setPending(false);
+    setReadFailed(false);
     if (kind !== "category") void load();
     return () => {
       selection.invalidate();
@@ -145,7 +158,7 @@ export function useConversation(
     setPending(true);
     try {
       const { saved } = await api.simulate(guildId, id);
-      if (active() && (await load()) && active())
+      if (active() && (await load(readFailed ? window.rows : undefined)) && active())
         notify(saved ? "新着を1件保存しました" : "保存対象外のため記録しませんでした");
     } catch (e) {
       if (active()) fail(e);
@@ -162,5 +175,13 @@ export function useConversation(
     }));
     notify(removalNotice(result));
   }
-  return { rows: window.rows, edges: window, extend, pending, simulate, remove };
+  return {
+    rows: window.rows,
+    edges: window,
+    extend,
+    pending,
+    simulate,
+    remove,
+    retry: readFailed ? () => void load(window.rows) : undefined,
+  };
 }

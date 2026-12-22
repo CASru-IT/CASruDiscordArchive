@@ -7,6 +7,20 @@ type Props = {
   load: () => Promise<boolean>;
 };
 
+export function PageRetry({ viewport, retry }: Pick<Props, "viewport"> & { retry: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        viewport.current?.focus({ preventScroll: true });
+        retry();
+      }}
+    >
+      再試行
+    </button>
+  );
+}
+
 // Key each edge by its cursor. A short or empty page can immediately reveal the next one.
 export function PageEdge({ viewport, active, load }: Props) {
   const edge = useRef<HTMLDivElement>(null);
@@ -40,17 +54,7 @@ export function PageEdge({ viewport, active, load }: Props) {
       <CrossfadeText>
         {status === "failed" ? "読み込めませんでした" : status === "loading" ? "読み込み中…" : ""}
       </CrossfadeText>
-      {status === "failed" && (
-        <button
-          type="button"
-          onClick={() => {
-            viewport.current?.focus({ preventScroll: true });
-            setStatus("ready");
-          }}
-        >
-          再試行
-        </button>
-      )}
+      {status === "failed" && <PageRetry viewport={viewport} retry={() => setStatus("ready")} />}
     </div>
   );
 }

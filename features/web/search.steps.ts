@@ -527,3 +527,36 @@ Given("検索索引に前の試験の投稿が残っていない", async ({ demo
     expect(count.count).toBe(0);
   }
 });
+
+When("議事録と配下のスレッドを検索し、スレッドの投稿を開く", async ({ page, demo }) => {
+  await signIn(demo);
+  expect((await request(demo, "PUT", "guilds/1", { enabled: true })).status).toBe(200);
+  await fetchHistory(demo, "111", 1);
+  await fetchHistory(demo, "112", 1);
+  await expect
+    .poll(() =>
+      query(
+        demo,
+        "select initialized::text || '|' || (select count(*) from search_outbox)::text from search_indexes where state='active'",
+      ),
+    )
+    .toBe("true|0");
+  await open(page, () => page.reload());
+  await choose(page, "議事録");
+  await expect(page.getByRole("article")).toHaveCount(1);
+  const term = await displayedTerm(page);
+  await search(page, term);
+  const target = searchResults(page)
+    .getByRole("button")
+    .filter({ hasText: "春の展示会" })
+    .filter({ hasText: term })
+    .first();
+  await expect(target).toBeVisible();
+  await target.click();
+  await expect(highlighted(page)).toBeVisible();
+});
+Then("戻った結果の検索範囲は議事録のままである", async ({ page }) => {
+  await backToResults(page).click();
+  await expect(searchScope(page)).toContainText("議事録");
+  await expect(searchScope(page)).not.toContainText("春の展示会");
+});

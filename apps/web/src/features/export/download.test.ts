@@ -69,7 +69,7 @@ it.each([
   expect(await receive(response, sink.open)).toBe(result);
   expect(sink.events).toEqual([]);
 });
-it("保存先を閉じている間の中断を保存成功にしない", async () => {
+it("保存確定中の中断でも確定したファイルを保存済みにする", async () => {
   const controller = new AbortController();
   const receive = await load();
   const result = await receive(
@@ -83,5 +83,13 @@ it("保存先を閉じている間の中断を保存成功にしない", async (
     }),
     controller.signal,
   );
-  expect(result).toBe("interrupted");
+  expect(result).toBe("saved");
+});
+
+it("中断済みなら保存先を開かない", async () => {
+  const controller = new AbortController();
+  controller.abort();
+  const sink = recorder();
+  expect(await (await load())(zip((c) => c.close()), sink.open, controller.signal)).toBe("interrupted");
+  expect(sink.events).toEqual([]);
 });

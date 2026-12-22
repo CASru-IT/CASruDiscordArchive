@@ -37,6 +37,7 @@ export function Timeline({
   toggle,
   fail,
 }: Props) {
+  const [showResults, setShowResults] = useState(false);
   const [target, setTarget] = useState<{ guildId: string; channelId: string; id: string }>();
   const highlight =
     target?.guildId === guild.id && target.channelId === node.id ? target.id : undefined;
@@ -79,7 +80,7 @@ export function Timeline({
         ? "「新着を保存」をオンにすると、それ以降の投稿を記録します。"
         : "保存した投稿を最新100件まで表示します。";
   return (
-    <main className="timeline">
+    <main className="timeline" data-search-results={showResults}>
       <header>
         <ChannelIcon kind={node.kind} size={19} />
         <h2 className="truncate">
@@ -96,6 +97,7 @@ export function Timeline({
         </button>
       </header>
       <Search
+        onModeChange={setShowResults}
         guilds={guilds}
         guild={guild}
         node={node}
@@ -106,6 +108,8 @@ export function Timeline({
       />
       <section
         ref={conversation}
+        inert={showResults}
+        aria-hidden={showResults}
         className="scroll conversation"
         aria-label="メッセージ一覧"
         tabIndex={-1}
@@ -135,7 +139,9 @@ export function Timeline({
           ))}
         </div>
       </section>
-      <Simulation node={node} ready={!!rows} pending={pending} simulate={simulate} />
+      <div className="conversation-footer" inert={showResults} aria-hidden={showResults}>
+        <Simulation node={node} ready={!!rows} pending={pending} simulate={simulate} />
+      </div>
     </main>
   );
 }

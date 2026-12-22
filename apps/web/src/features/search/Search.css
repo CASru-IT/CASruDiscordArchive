@@ -41,3 +41,29 @@
 .search-hit small {
   color: var(--muted);
 }
+.timeline[data-search-results="true"] .search-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.timeline[data-search-results="true"] .search-results {
+  max-height: none;
+}
+.timeline .conversation,
+.conversation-footer {
+  transition:
+    flex-grow var(--panel),
+    opacity var(--panel);
+}
+.timeline[data-search-results="true"] .conversation {
+  flex: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.timeline[data-search-results="true"] .conversation-footer {
+  height: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}

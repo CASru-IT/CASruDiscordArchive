@@ -11,6 +11,7 @@ type Props = {
   node: Channel;
   select: (guild: Guild, node: Channel) => void;
   onUnauthorized: () => void;
+  onModeChange: (results: boolean) => void;
   removedId?: { id: string; sequence: number } | undefined;
   openMessage: (guildId: string, channelId: string, id: string) => void;
 };
@@ -20,6 +21,7 @@ export function Search({
   node,
   select,
   onUnauthorized,
+  onModeChange,
   openMessage,
   removedId,
 }: Props) {
@@ -38,6 +40,9 @@ export function Search({
   useEffect(() => {
     nav.setCurrentLocation(guild.id, node.id);
   }, [nav, guild.id, node.id]);
+  useLayoutEffect(() => {
+    onModeChange(view.mode === "results");
+  }, [onModeChange, view.mode]);
   useEffect(() => () => nav.invalidateSession(), [nav]);
   useLayoutEffect(() => {
     if (removedId) {
@@ -92,6 +97,7 @@ export function Search({
             } else if (e.key === "Enter" && view.candidates.open) {
               e.preventDefault();
               nav.selectCandidate();
+              nav.updateDraft({ query: "" });
               refresh();
             } else if (e.key === "Escape") {
               nav.closeCandidates();
@@ -115,6 +121,7 @@ export function Search({
                 onClick={() => {
                   while (nav.snapshot().candidates.activeIndex !== i) nav.moveCandidate(1);
                   nav.selectCandidate();
+                  nav.updateDraft({ query: "" });
                   refresh();
                 }}
               >

@@ -115,16 +115,6 @@ export function Search({
   const lastLocation = useRef({ guildId: guild.id, nodeId: node.id });
   const searchInput = useRef<HTMLInputElement>(null);
   const pendingRestore = useRef<{ scrollTop: number; focusedHitId: string | null } | null>(null);
-  useEffect(() => {
-    const cancelRestore = (event: Event) => {
-      if (event.isTrusted) pendingRestore.current = null;
-    };
-    const events = ["keydown", "pointerdown", "wheel", "touchstart"] as const;
-    for (const event of events) window.addEventListener(event, cancelRestore, true);
-    return () => {
-      for (const event of events) window.removeEventListener(event, cancelRestore, true);
-    };
-  }, []);
   const refresh = () => {
     let next = nav.snapshot();
     let roots = next.draft.roots ?? [lastLocation.current];
@@ -246,29 +236,24 @@ export function Search({
   const run = async () => {
     pendingRestore.current = null;
     const task = nav.submit();
-
     refresh();
     await task;
     refresh();
   };
-  const restore = () => {
+  useLayoutEffect(() => {
     const position = pendingRestore.current;
-    if (!list.current || !position) return;
+    if (view.mode !== "results" || !list.current || !position) return;
+    pendingRestore.current = null;
     list.current.scrollTop = position.scrollTop;
     const target = list.current.querySelector<HTMLButtonElement>(
       `[data-hit="${CSS.escape(position.focusedHitId ?? "")}"]`,
     );
     (target ?? searchInput.current)?.focus({ preventScroll: true });
-  };
+  }, [view.mode]);
   const back = () => {
     pendingRestore.current = nav.returnToResults();
     changeLeavingScopes(() => []);
     setView(nav.snapshot());
-    requestAnimationFrame(() => {
-      restore();
-      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches)
-        pendingRestore.current = null;
-    });
   };
   const searchStatus = view.loading
     ? "検索中…"
@@ -325,14 +310,7 @@ export function Search({
               ? `search-candidate-${view.candidates.activeIndex}`
               : undefined
           }
-          onFocus={() => {
-            pendingRestore.current = null;
-          }}
-          onPointerDown={() => {
-            pendingRestore.current = null;
-          }}
           onChange={(e) => {
-            pendingRestore.current = null;
             nav.updateDraft({ query: e.target.value });
             nav.openCandidates(e.target.value);
             refresh();
@@ -411,6 +389,7 @@ export function Search({
                 type="button"
                 key={`${root.guildId}/${root.nodeId}`}
                 className="search-scope-chip"
+                title={`${g?.name ?? root.guildId} / ${n?.name ?? "全体"}`}
                 data-leaving={leaving}
                 data-returning={!!slot?.returning}
                 data-scope-key={JSON.stringify([root.guildId, root.nodeId])}
@@ -473,7 +452,10 @@ export function Search({
                 }}
                 aria-label={`${g?.name ?? root.guildId} ${n?.name ?? "全体"}を範囲から外す`}
               >
-                {g?.name} / {n?.name ?? "全体"} ×
+                <span>
+                  {g?.name} / {n?.name ?? "全体"}
+                </span>{" "}
+                ×
               </button>
             );
           })}
@@ -499,17 +481,6 @@ export function Search({
         data-open={view.mode === "results"}
         inert={view.mode !== "results"}
         aria-hidden={view.mode !== "results"}
-        onTransitionEnd={(event) => {
-          if (
-            event.target === event.currentTarget &&
-            event.propertyName === "opacity" &&
-            view.mode === "results" &&
-            pendingRestore.current
-          ) {
-            restore();
-            pendingRestore.current = null;
-          }
-        }}
       >
         <div className="results-title">
           <h3>

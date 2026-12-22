@@ -49,7 +49,7 @@ export function Timeline({
     highlight,
     removeSearchHit,
   );
-  const list = useMessageList(rows?.at(-1)?.id, rows?.length);
+  const list = useMessageList(highlight ? undefined : rows?.at(-1)?.id, rows?.length);
   const conversation = useRef<HTMLDivElement>(null);
   const restoreFocus = useRef(false);
   useLayoutEffect(() => {
@@ -57,13 +57,19 @@ export function Timeline({
       setTarget(undefined);
     }
   }, [target, guild.id, node.id]);
+  const centered = useRef<typeof target>(undefined);
   useLayoutEffect(() => {
-    if (highlight && rows?.some((row) => row.id === highlight)) {
+    if (!rows) {
+      centered.current = undefined;
+      return;
+    }
+    if (target !== centered.current && highlight && rows.some((row) => row.id === highlight)) {
+      centered.current = target;
       conversation.current
         ?.querySelector(`[data-message-id="${CSS.escape(highlight)}"]`)
         ?.scrollIntoView({ block: "center" });
     }
-  }, [highlight, rows]);
+  }, [highlight, rows, target]);
   function removed(id: string, result: Erasure | null) {
     removeSearchHit(id);
     restoreFocus.current = true;

@@ -6,10 +6,10 @@
 .timeline > header h2 {
   max-width: calc(100% - var(--search-width) - 96px);
 }
-.timeline > header :is(h2, svg:first-child) {
+.timeline > header :is(h2, .channel-icon) {
   transition: opacity var(--motion);
 }
-.timeline:has(.search-return[data-visible="true"]) > header > :is(h2, svg) {
+.timeline:has(.search-return[data-visible="true"]) > header > :is(h2, .channel-icon) {
   opacity: 0;
 }
 .search-panel {
@@ -95,14 +95,34 @@
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
+  transition:
+    width var(--panel),
+    background var(--motion);
+  border-radius: 7px;
 }
-.search-scopes:has(.search-scope-chip:nth-child(2)) {
-  mask-image: linear-gradient(to right, black 92%, transparent);
+.search-scopes:empty {
+  pointer-events: none;
+}
+.search-panel:has(.search-scopes:empty) .field-surface {
+  padding-left: 12px;
+}
+.search-scopes:has(.search-scope-chip:nth-child(2)):is(:hover, :focus-within) {
+  width: calc(var(--search-width) - 12px);
+  background: #131315;
+  scrollbar-width: thin;
+}
+.search-scope-chip span {
+  text-overflow: ellipsis;
+  overflow: hidden;
 }
 .search-panel button:focus-visible {
   outline-offset: -2px;
 }
 .search-panel .search-scope-chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: min(112px, 100%);
   flex: none;
   box-sizing: border-box;
   margin-right: 4px;
@@ -389,29 +409,22 @@
   pointer-events: none;
 }
 .search-status {
-  position: absolute;
-  top: 56px;
-  left: 18px;
-  right: 18px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  font-size: 12px;
+  color: #c4c4cc;
+  background: #141416;
   text-align: center;
-  font-size: 13px;
-  color: #aaaab2;
-  pointer-events: none;
+  transition: opacity var(--motion);
 }
 .search-status[data-visible="false"] {
-  visibility: hidden;
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
 }
 .search-status .crossfade > span:not(:empty) {
   padding: 8px 12px;
-  background: #151517;
-  border-radius: 8px;
-}
-.search-status:has(~ .search-hit) {
-  top: auto;
-  bottom: 8px;
-}
-.search-results .search-status + button:not(.search-hit) {
-  margin-top: 56px;
 }
 .search-status[role="alert"] {
   color: #efa09c;

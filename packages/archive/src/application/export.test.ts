@@ -409,3 +409,56 @@ it("実ファイル読み取りエラーに含まれるローカルパス・内�
   expect(flags.aborted).toBe(true);
   expect(flags.finished).toBe(false);
 });
+
+it("圧縮済みの未送出データを渡す直前に消去されたらZIP終端を送出せず中断する", async () => {
+  const entries = new Map<string, Buffer>();
+  const flags = { aborted: false, finished: false, emitted: new Map<string, Buffer[]>() };
+  const records = new Set(["70"]);
+  const at = new Date("2026-03-01T00:00:00Z");
+  const base = memoryZipper(entries, flags);
+  const { output } = await exportArchive()(
+    {
+      listGuilds: async () => [sampleGuild],
+      async *listPlaceMessageIds() {
+        yield "70";
+      },
+      readMessage: async (id) => ({
+        id,
+        guildId: "1",
+        channelId: "11",
+        author: "葵",
+        createdAt: at,
+        deletedAt: null,
+        current: 1,
+        reference: null,
+        versions: [{ revision: 1, at, current: true, content: "本文", attachments: [] }],
+      }),
+      exists: async (id) => records.has(id),
+      anyErased: async (ids) => [...ids].some((id) => !records.has(id)),
+      openFile: async () => undefined,
+      zipper: {
+        open(signal) {
+          const zip = base.open(signal);
+          return {
+            ...zip,
+            output: (async function* () {
+              for await (const chunk of zip.output) {
+                records.delete("70");
+                yield chunk;
+              }
+            })(),
+          };
+        },
+      },
+    },
+    { mode: "hierarchy", selection: [{ guildId: "1", nodeId: "11" }] },
+  );
+  const received: Uint8Array[] = [];
+  await expect(
+    (async () => {
+      for await (const chunk of output) received.push(chunk);
+    })(),
+  ).rejects.toMatchObject({ name: "ExportAbortedError", reason: "erased" });
+  expect(received).toHaveLength(0);
+  expect(flags.aborted).toBe(true);
+});

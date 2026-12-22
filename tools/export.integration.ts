@@ -408,6 +408,7 @@ try {
     | ((
         connection: typeof sql,
         places: { guildId: string; channelId: string }[],
+        signal?: AbortSignal,
       ) => Promise<{
         check: () => Promise<boolean>;
         ids: () => AsyncIterable<string>;
@@ -416,6 +417,40 @@ try {
     | undefined;
   assert.equal(typeof prepareGuard, "function", "対象範囲の消去確認を開始できること");
   if (!prepareGuard) throw Error("対象範囲の消去確認が未実装です");
+  // テーブルロックで初期化SQLを確実に待機させ、切断を通知して接続解放を確認する。
+  const lock = await sql.reserve();
+  const guardClient = connect().sql;
+  const cancellation = new AbortController();
+  let stuckTimer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await lock`begin`;
+    await lock`lock table messages in access exclusive mode`;
+    const preparing = prepareGuard(guardClient, [{ guildId, channelId }], cancellation.signal).then(
+      () => false,
+      () => true,
+    );
+    let waiting = false;
+    for (let attempts = 0; attempts < 1000 && !waiting; attempts++) {
+      const [row] = await sql`select exists (select 1 from pg_stat_activity
+        where pid <> pg_backend_pid() and wait_event_type = 'Lock'
+        and query like '%insert into export_snapshot%') as waiting`;
+      waiting = !!row?.waiting;
+    }
+    assert.equal(waiting, true, "初期化SQLのロック待ちを観測すること");
+    cancellation.abort();
+    const stuck = new Promise<boolean>((_, reject) => {
+      stuckTimer = setTimeout(() => reject(Error("初期化キャンセルが完了しません")), 30000);
+    });
+    assert.equal(await Promise.race([preparing, stuck]), true, "切断で初期化SQLを中断すること");
+    const [row] = await guardClient`select to_regclass('pg_temp.export_snapshot') as snapshot`;
+    assert.equal(row?.snapshot, null, "キャンセル後に一時表を解放すること");
+  } finally {
+    if (stuckTimer) clearTimeout(stuckTimer);
+    cancellation.abort();
+    await lock`rollback`;
+    lock.release();
+    await guardClient.end();
+  }
   const scoped = await prepareGuard(sql, [{ guildId, channelId }]);
   const unseen = await prepareGuard(sql, [{ guildId, channelId }]);
   try {

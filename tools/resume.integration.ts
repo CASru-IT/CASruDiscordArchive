@@ -1,10 +1,10 @@
 import { strict as assert } from "node:assert";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { setTimeout as delay } from "node:timers/promises";
 import type { JobProgress } from "@casru/backfill";
 import { login } from "./auth.integration.ts";
 import type { environment } from "./environment.ts";
+import { until } from "./until.integration.ts";
 
 export async function verifyResume(
   env: ReturnType<typeof environment>,
@@ -68,8 +68,19 @@ export async function verifyResume(
   );
   env.compose("restart", "--no-deps", "api");
   env.compose("up", "--no-deps", "--wait", "bot", "api");
-  // A fresh worker must have an opportunity to poll, including the unstarted siblings.
-  await delay(1800);
+  // The restart may change the API address, and the Web proxy looks it up again only later.
+  await until(async () => (await fetch(`${url}/api/health`)).ok, "Web経由でAPIに届く");
+  // A later request finishes only after the fresh worker has passed over the interrupted one.
+  const later = randomUUID();
+  const other = [{ guildId: "1", nodeId: "112" }];
+  assert.equal(
+    (await send("backup-jobs", "POST", { requestId: later, selection: other, limit: 1 })).status,
+    202,
+  );
+  await until(
+    () => query(`select state from backup_job_targets where job_id='${later}'`) === "completed",
+    "後から出した依頼が終わる",
+  );
   const paused = await inspect();
   assert.equal(paused.state, "interrupted");
   assert.equal(paused.limit, 10000);
@@ -90,11 +101,10 @@ export async function verifyResume(
     [202, 409],
   );
   let result = await inspect();
-  const deadline = Date.now() + 120000;
-  while (["queued", "running"].includes(result.state) && Date.now() < deadline) {
-    await delay(500);
+  await until(async () => {
     result = await inspect();
-  }
+    return !["queued", "running"].includes(result.state);
+  }, "再開した依頼が終わる");
   assert.equal(result.state, "partial");
   assert.equal(result.requestedAt, start);
   assert.equal(result.limit, 10000);

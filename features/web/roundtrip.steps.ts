@@ -37,7 +37,6 @@ Then("保存されたのは「議事録」の新着1件だけである", async (
   ).toBe(demo.messageId);
 });
 When("BotとAPIを再起動する", async ({ demo }) => {
-  test.setTimeout(100000);
   demo.env.compose("restart", "--timeout", "3", "bot", "api");
   demo.env.compose("up", "--no-deps", "--no-build", "--wait", "--wait-timeout", "60", "bot", "api");
 });

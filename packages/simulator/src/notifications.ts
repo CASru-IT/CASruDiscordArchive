@@ -22,10 +22,7 @@ export async function openSimulator(sql: postgres.Sql): Promise<Simulate> {
     try {
       return await new Promise<string>((resolve, reject) => {
         pending.set(id, resolve);
-        timeout = setTimeout(
-          () => reject(new Error("模擬イベントの応答がありません")),
-          probe ? 25000 : 5000,
-        );
+        timeout = setTimeout(() => reject(new Error("模擬イベントの応答がありません")), 25000);
         async function send() {
           try {
             await sql.notify(input, `${id}/${payload}`);

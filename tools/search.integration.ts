@@ -1,10 +1,19 @@
 import { strict as assert } from "node:assert";
-import { erase, findPosts, indexPending, persist, readForIndex } from "@casru/archive/postgres";
+import { readFileSync } from "node:fs";
+import {
+  erase,
+  findPosts,
+  indexCatalog,
+  indexPending,
+  persist,
+  readForIndex,
+} from "@casru/archive/postgres";
 import { connect } from "@casru/db";
 import { type Selection, searchScope } from "@casru/scope";
 import { discover, enable, listGuilds, readGuild } from "@casru/scope/postgres";
 import { createSearch, project, type SearchCriteria } from "@casru/search";
 import { createIndex, searchIndex, writer } from "@casru/search/opensearch";
+import { parseZip64 } from "./zip-fixture.integration.ts";
 
 if (process.env.APP_ENV !== "verify") throw Error("隔離環境専用です");
 const { db, sql } = connect();
@@ -511,6 +520,59 @@ try {
   assert.deepEqual(await listed(criteria(mixed)), again);
   assert.equal((await page(criteria(mixed))).indexPending, true);
   console.log("OK: paging keeps its snapshot, and stale erased posts never return");
+
+  // 実APIが同じKuromoji候補・正本範囲を全ページZIPへ引き継ぐ。
+  const activeName = await indexCatalog(db).active();
+  const apiWrite = writer(base, [activeName]);
+  for (let n = 0; n < 105; n++) {
+    const id = String(97000 + n);
+    await save(id, `${a}1`, `学祭の合成投稿 ${n}`, n % 60);
+    await apiWrite(project(await readForIndex(db, id)), ++sequence);
+  }
+  const password = readFileSync("/run/secrets/admin_password", "utf8").trim();
+  const login = await fetch("http://127.0.0.1:3000/api/session", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-casru": "1" },
+    body: JSON.stringify({ password }),
+  });
+  assert.equal(login.status, 200);
+  const cookie = login.headers.get("set-cookie")?.split(";")[0];
+  assert.ok(cookie);
+  const scope = { selection: [channel(a)], includeThreads: false };
+  const condition = { type: "text", value: "学祭" };
+  const expected: string[] = [];
+  let cursor: string | null = null;
+  let pages = 0;
+  do {
+    const response = await fetch("http://127.0.0.1:3000/api/search", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-casru": "1", cookie },
+      body: JSON.stringify({ scope, condition, cursor }),
+    });
+    assert.equal(response.status, 200);
+    const result = (await response.json()) as { hits: { id: string }[]; nextCursor: string | null };
+    expected.push(...result.hits.map((hit) => hit.id));
+    cursor = result.nextCursor;
+    pages++;
+  } while (cursor !== null);
+  assert.ok(pages > 1, "検索が複数ページになること");
+  const response = await fetch("http://127.0.0.1:3000/api/exports", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-casru": "1", cookie },
+    body: JSON.stringify({ mode: "search", ...scope, condition }),
+  });
+  assert.equal(response.status, 200);
+  const zip = parseZip64(Buffer.from(await response.arrayBuffer()));
+  const exported = JSON.parse(zip.get("messages.json")?.toString() ?? "[]") as { id: string }[];
+  assert.deepEqual(
+    exported.map((record) => record.id),
+    expected,
+    "通常検索の全ページとZIPの候補・順序が一致すること",
+  );
+  const manifest = JSON.parse(zip.get("manifest.json")?.toString() ?? "{}");
+  assert.equal(manifest.source, "search");
+  assert.equal(manifest.messageCount, expected.length);
+  console.log("OK: real Kuromoji search pages and ZIP contain the same records in order");
 
   const open = await page(criteria(mixed));
   const removed = await fetch(`${base}/_search/point_in_time/_all`, { method: "DELETE" });

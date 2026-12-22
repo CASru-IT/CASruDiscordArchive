@@ -1,6 +1,6 @@
 import type { Channel, Erasure, Guild, Message } from "@casru/api-client";
 import { History, PanelRight, Trash2 } from "lucide-react";
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { CrossfadeText } from "../components/CrossfadeText";
 import { useDialog } from "../components/Dialog";
 import { LoadStatus } from "../components/LoadStatus";
@@ -12,6 +12,8 @@ import { Avatar, PostIdentity } from "./PostIdentity";
 import { Simulation } from "./Simulation";
 import { Search } from "./search/Search";
 import { useConversation } from "./useConversation";
+
+type ReadingPosition = { node: HTMLElement; offset: number };
 
 type Props = {
   guilds: Guild[];
@@ -43,15 +45,27 @@ export function Timeline({
     setTarget((current) => (current?.id === id ? undefined : current));
     setRemovedId((previous) => ({ id, sequence: (previous?.sequence ?? 0) + 1 }));
   }, []);
+  const conversation = useRef<HTMLDivElement>(null);
+  const reading = useRef<ReadingPosition | null>(null);
+  const rememberPosition = useCallback(() => {
+    const viewport = conversation.current;
+    if (!viewport) return;
+    const top = viewport.getBoundingClientRect().top;
+    for (const node of viewport.querySelectorAll("article")) {
+      if (node.getBoundingClientRect().bottom <= top) continue;
+      reading.current = { node, offset: node.offsetTop };
+      return node.dataset.messageId;
+    }
+  }, []);
   const { rows, edges, extend, pending, simulate, remove } = useConversation(
     guild.id,
     node,
     fail,
     highlight,
     removeSearchHit,
+    rememberPosition,
   );
-  const list = useMessageList(rows, !highlight && !edges.after);
-  const conversation = useRef<HTMLDivElement>(null);
+  const list = useMessageList(rows, !highlight && !edges.after, reading);
   const pageEdge = (side: "before" | "after") => {
     const anchor = rows?.at(side === "before" ? 0 : -1)?.id;
     return anchor && edges[side] ? (
@@ -269,11 +283,14 @@ function MessageItem({
 
 // Short conversations are anchored to the bottom. Ease the change in height
 // without retaining any previous message text or moving a scrolled history.
-function useMessageList(rows: Message[] | undefined, latest: boolean) {
+function useMessageList(
+  rows: Message[] | undefined,
+  latest: boolean,
+  first: RefObject<ReadingPosition | null>,
+) {
   const list = useRef<HTMLDivElement>(null);
   const previous = useRef(0);
   const previousCount = useRef(0);
-  const first = useRef<{ node: HTMLElement; offset: number } | null>(null);
   useLayoutEffect(() => {
     const content = list.current;
     const viewport = content?.parentElement;
@@ -313,6 +330,6 @@ function useMessageList(rows: Message[] | undefined, latest: boolean) {
       ],
       { duration: 160, easing: "cubic-bezier(0.2, 0.7, 0.25, 1)" },
     );
-  }, [latest, rows]);
+  }, [latest, rows, first]);
   return list;
 }

@@ -31,10 +31,15 @@ export async function reloadBackfill<T extends { id: string }>(
   data: T[],
   around: string | undefined,
   read: (anchor: string) => Promise<T[]>,
+  reading = old[0]?.id,
 ) {
-  const page = refreshRange([], data, around);
-  const ids = new Set(data.map((row) => row.id));
-  if (!old.length || !old.some((row) => ids.has(row.id))) return refreshRange(old, data, around);
+  // A large import can leave the entire fresh page outside the reader's viewport.
+  // Start at the visible post so the work limit cannot drop it from the result.
+  const recenter = reading && !data.some((row) => row.id === reading);
+  const page = recenter
+    ? refreshRange([], await read(reading), reading)
+    : refreshRange([], data, around);
+  const ids = new Set(page.rows.map((row) => row.id));
 
   for (const side of ["before", "after"] as const) {
     const older = side === "before";

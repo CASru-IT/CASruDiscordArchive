@@ -28,6 +28,7 @@ export function useConversation(
   fail: (error: unknown) => void,
   around?: string,
   missing?: (id: string) => void,
+  reading?: () => string | undefined,
 ) {
   const [window, setWindow] = useState<{
     rows: Message[] | undefined;
@@ -55,13 +56,20 @@ export function useConversation(
         const data = await api.messages(guildId, id, around);
         if (!current()) return false;
         const refilled = previousRows
-          ? await reloadBackfill(previousRows, data, around, async (anchor) => {
-              if (!current()) throw new Error("取得先が変わりました");
-              requested = anchor;
-              return api.messages(guildId, id, anchor);
-            })
+          ? await reloadBackfill(
+              previousRows,
+              data,
+              around,
+              async (anchor) => {
+                if (!current()) throw new Error("取得先が変わりました");
+                requested = anchor;
+                return api.messages(guildId, id, anchor);
+              },
+              reading?.(),
+            )
           : undefined;
         if (!current()) return false;
+        if (refilled) reading?.();
         reads.invalidate();
         setWindow((previous) => {
           const range = refilled ?? refreshRange(previous.rows ?? [], data, around);
@@ -80,7 +88,7 @@ export function useConversation(
         return false;
       }
     },
-    [guildId, id, fail, reads, around, missing],
+    [guildId, id, fail, reads, around, missing, reading],
   );
 
   useLayoutEffect(() => {

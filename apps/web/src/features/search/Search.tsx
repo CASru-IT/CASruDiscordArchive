@@ -192,6 +192,8 @@ export function Search({
     setView(nav.snapshot());
     searchInput.current?.focus({ preventScroll: true });
   };
+  const showingCandidates =
+    view.candidates.open && (view.candidates.items.length > 0 || !!candidateError);
   const canClear = !!view.draft.query || !!view.draft.roots || view.canReturn;
   const submitted = view.exportScope?.draft.query;
   const parsed = submitted && parseSearchInput(submitted);
@@ -220,7 +222,7 @@ export function Search({
           error={view.validationError ?? ""}
           value={view.draft.query}
           role="combobox"
-          aria-expanded={view.candidates.open}
+          aria-expanded={showingCandidates}
           aria-controls="search-candidates"
           aria-activedescendant={
             view.candidates.open && view.candidates.items.length
@@ -247,7 +249,7 @@ export function Search({
               refresh();
             } else if (e.key === "Escape" && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              if (view.candidates.open && (view.candidates.items.length || candidateError)) {
+              if (showingCandidates) {
                 nav.closeCandidates();
                 refresh();
               } else clearSearch();
@@ -273,9 +275,9 @@ export function Search({
           role="listbox"
           aria-label="検索候補"
           className="search-candidates"
-          data-open={view.candidates.open}
-          inert={!view.candidates.open}
-          aria-hidden={!view.candidates.open}
+          data-open={showingCandidates}
+          inert={!showingCandidates}
+          aria-hidden={!showingCandidates}
         >
           {view.candidates.items.map((item, i) => (
             <div

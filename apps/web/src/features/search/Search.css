@@ -290,9 +290,6 @@
   font-size: 11px;
   text-align: right;
 }
-.search-candidates:not(:has([role="option"], [role="status"] .crossfade > span:not(:empty))) {
-  visibility: hidden;
-}
 .search-results {
   background: #000;
   scroll-padding-top: 90px;

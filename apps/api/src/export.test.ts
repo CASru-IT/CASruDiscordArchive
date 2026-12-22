@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { expect, it } from "vitest";
 import { buildApp } from "./app.js";
@@ -267,5 +268,85 @@ it.each([
     expect(response.json()).toEqual(failure);
   } finally {
     await app.close();
+  }
+});
+
+it("ZIPの成功応答とJSONの失敗応答はHTTPとOpenAPIで異なる媒体型を持つ", async () => {
+  let failure: { ok: false; code: "invalid_condition" | "unavailable" | "timeout" } | undefined;
+  const app = await asAdmin({
+    exportArchive: async () =>
+      failure
+        ? {
+            kind: "search_error",
+            failure: failure.code === "invalid_condition" ? { ...failure, issues: [] } : failure,
+          }
+        : {
+            kind: "stream",
+            output: (async function* () {
+              yield Buffer.from("PK");
+            })(),
+          },
+  });
+  const request = {
+    method: "POST" as const,
+    url: "/api/exports",
+    headers: { host: "127.0.0.1:8123", "x-casru": "1" },
+    cookies: { casru_session_8123: "synthetic" },
+    payload: {
+      mode: "search",
+      selection: [{ guildId: "1", nodeId: "11" }],
+      condition: { type: "text", value: "学祭" },
+    },
+  };
+  try {
+    await app.ready();
+    for (const [code, status] of [
+      [undefined, 200],
+      ["invalid_condition", 422],
+      ["unavailable", 503],
+      ["timeout", 504],
+    ] as const) {
+      failure = code ? { ok: false, code } : undefined;
+      const response = await app.inject(request);
+      expect(response.statusCode).toBe(status);
+      expect(response.headers["content-type"]).toContain(
+        status === 200 ? "application/zip" : "application/json",
+      );
+    }
+    const responses = app.swagger().paths?.["/api/exports"]?.post?.responses as Record<
+      string,
+      { content: Record<string, unknown> }
+    >;
+    expect(Object.keys(responses["200"]!.content)).toEqual(["application/zip"]);
+    for (const status of ["400", "401", "403", "410", "422", "503", "504"])
+      expect(Object.keys(responses[status]!.content)).toEqual(["application/json"]);
+  } finally {
+    await app.close();
+  }
+});
+
+it("生成されたOpenAPIとTypeScript契約もZIP成功とJSON失敗を区別する", () => {
+  const schema = JSON.parse(
+    readFileSync(new URL("../../../packages/api-client/openapi.json", import.meta.url), "utf8"),
+  );
+  const responses = schema.paths["/api/exports"].post.responses as Record<
+    string,
+    { content: Record<string, unknown> }
+  >;
+  const text = readFileSync(
+    new URL("../../../packages/api-client/src/schema.ts", import.meta.url),
+    "utf8",
+  );
+  const start = text.indexOf('    "/api/exports": {');
+  const end = text.indexOf('\n    "/', start + 1);
+  expect(start).toBeGreaterThanOrEqual(0);
+  const section = text.slice(start, end < 0 ? undefined : end);
+  for (const status of ["200", "400", "401", "403", "410", "422", "503", "504"]) {
+    const expected = status === "200" ? "application/zip" : "application/json";
+    expect(Object.keys(responses[status]!.content)).toEqual([expected]);
+    const match = section.match(
+      new RegExp(`\\n\\s{16}${status}: \\{[\\s\\S]*?\\n\\s{20}content: \\{\\s*"([^"]+)"`),
+    );
+    expect(match?.[1]).toBe(expected);
   }
 });

@@ -295,6 +295,7 @@ const outcomes: Record<string, ExportOutcome> = {
     indexPending: false,
   },
   索引の反映待ち: { status: "saved", missingFiles: [], indexPending: true },
+  欠けの有無が不明: { status: "unverified" },
   途中で中断: { status: "interrupted" },
   場所が見つからない: { status: "unknown" },
   通信できない: { status: "unavailable" },
@@ -327,7 +328,8 @@ Then(
     const state = context(scope);
     const view = state.exporter.snapshot();
     expect(view.result?.kind).toBe(results[name]);
-    if (name === "保存していない") expect(view.result?.message).not.toMatch(/保存しました/);
+    if (name === "保存していない" || name === "ZIP内で要確認")
+      expect(view.result?.message).not.toMatch(/保存しました/);
     expect(view).toMatchObject({ pending: false, problem: null });
     // Never resend by itself. The administrator decides, and the target is still there.
     expect(state.requests).toHaveLength(1);

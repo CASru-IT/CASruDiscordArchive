@@ -26,7 +26,7 @@ export type ExportOutcome =
   // Same facts as the manifest of the saved ZIP. How they reach the screen is open with #68, but
   // an adapter that cannot tell must not report a complete export.
   | { status: "saved"; missingFiles: MissingFile[]; indexPending: boolean }
-  | { status: "interrupted" | "unknown" | "unavailable" | "unauthorized" };
+  | { status: "unverified" | "interrupted" | "unknown" | "unavailable" | "unauthorized" };
 
 export type ExportView = {
   source: "places" | "search";
@@ -37,7 +37,7 @@ export type ExportView = {
   // Something to know before starting. It does not stop the export.
   caution: string | null;
   pending: boolean;
-  result: { kind: "complete" | "partial" | "failed"; message: string } | null;
+  result: { kind: "complete" | "partial" | "unverified" | "failed"; message: string } | null;
 };
 export type Exporter = {
   snapshot: () => ExportView;

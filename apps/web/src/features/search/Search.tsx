@@ -86,12 +86,14 @@ export function Search({
       <form
         onSubmit={(e) => {
           e.preventDefault();
+          nav.closeCandidates();
           void run();
         }}
       >
         <TextField
           ref={searchInput}
           label="投稿を検索"
+          error={view.validationError ?? ""}
           value={view.draft.query}
           role="combobox"
           aria-expanded={view.candidates.open}
@@ -111,7 +113,11 @@ export function Search({
               e.preventDefault();
               nav.moveCandidate(e.key === "ArrowDown" ? 1 : -1);
               refresh();
-            } else if (e.key === "Enter" && view.candidates.open) {
+            } else if (
+              e.key === "Enter" &&
+              view.candidates.open &&
+              view.candidates.items.length > 0
+            ) {
               e.preventDefault();
               nav.selectCandidate();
               refresh();
@@ -178,7 +184,6 @@ export function Search({
           );
         })}
       </section>
-      {view.validationError && <p role="alert">{view.validationError}</p>}
       {view.canReturn && view.mode === "conversation" && (
         <button type="button" onClick={back}>
           検索結果へ戻る

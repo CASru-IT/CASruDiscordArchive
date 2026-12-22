@@ -182,6 +182,10 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
     },
     updateDraft: (patch) => {
       state.draft = { ...state.draft, ...patch };
+      if (patch.query !== undefined) {
+        const parsed = patch.query ? parseSearchInput(patch.query) : null;
+        state.validationError = parsed && !parsed.ok ? parsed.message : null;
+      }
     },
     setAuthors: (values) => {
       authors = values.map((value) =>

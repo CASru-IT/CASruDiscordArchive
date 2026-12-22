@@ -1,3 +1,5 @@
+import { attachmentExtensions } from "../../../../../packages/archive/src/domain/attachments.js";
+import { parseCondition } from "../../../../../packages/search/src/domain/query.js";
 export type InputCondition =
   | { type: "and" | "or"; clauses: InputCondition[] }
   | { type: "not"; clause: InputCondition }
@@ -16,10 +18,12 @@ function tokensOf(input: string): string[] {
   let word = "";
   let quoted = false;
   let escaped = false;
+  let quotedLiteral = false;
   const flush = () => {
-    if (word) {
-      tokens.push(word);
+    if (word || quotedLiteral) {
+      tokens.push(quotedLiteral ? `\0${word}` : word);
       word = "";
+      quotedLiteral = false;
     }
   };
   for (const ch of input) {
@@ -33,6 +37,7 @@ function tokensOf(input: string): string[] {
       continue;
     }
     if (ch === '"') {
+      if (!quoted && !word) quotedLiteral = true;
       quoted = !quoted;
       continue;
     }
@@ -81,6 +86,7 @@ export function parseSearchInput(input: string): ParsedInput {
     });
     let pos = 0;
     const leaf = (token: string): InputCondition => {
+      if (token.startsWith("\0")) return { type: "text", value: token.slice(1) };
       const colon = token.indexOf(":");
       if (colon < 0) return { type: "text", value: token };
       const name = token.slice(0, colon).toLowerCase(),
@@ -129,6 +135,34 @@ export function parseSearchInput(input: string): ParsedInput {
     if (!tokens.length) throw Error("検索する条件を入力してください。");
     const condition = or();
     if (pos !== tokens.length) throw Error("括弧と演算子を確認してください。");
+    const checkRanges = (node: InputCondition): void => {
+      if (node.type === "and") {
+        const dates: { from?: string; to?: string }[] = [];
+        const collect = (child: InputCondition): void => {
+          if (child.type === "and") child.clauses.forEach(collect);
+          else if (child.type === "createdAt") dates.push(child);
+          else checkRanges(child);
+        };
+        node.clauses.forEach(collect);
+        const from = dates.flatMap((d) => (d.from ? [Date.parse(d.from)] : []));
+        const to = dates.flatMap((d) => (d.to ? [Date.parse(d.to)] : []));
+        if (from.some((start) => to.some((end) => start > end)))
+          throw Error("日時の開始と終了を確認してください。");
+      } else if (node.type === "or") node.clauses.forEach(checkRanges);
+      else if (node.type === "not") checkRanges(node.clause);
+    };
+    const maskRegex = (node: InputCondition): unknown =>
+      node.type === "regex"
+        ? { type: "text", value: "正規表現" }
+        : node.type === "and" || node.type === "or"
+          ? { ...node, clauses: node.clauses.map(maskRegex) }
+          : node.type === "not"
+            ? { ...node, clause: maskRegex(node.clause) }
+            : node;
+    const validation = parseCondition(maskRegex(condition), attachmentExtensions);
+    if (!validation.ok)
+      throw Error(validation.issues[0]?.message ?? "検索条件を確認してください。");
+    checkRanges(condition);
     return { ok: true, condition, history, includeThreads };
   } catch (error) {
     return {

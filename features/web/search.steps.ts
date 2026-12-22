@@ -1444,7 +1444,7 @@ Then("候補のスレッド範囲は検索条件と一致する", async ({ page 
   expect(authorScopes.get(page)?.includeThreads).toBe(true);
 });
 
-When("一覧の展開途中に検索欄へ新しい語を入力する", async ({ page }) => {
+async function interruptReturn(page: Page, action: () => Promise<void>) {
   await expect(highlighted(page)).toHaveCount(1);
   await page.addStyleTag({ content: ".search-results { transition-duration: 100s !important; }" });
   await backToResults(page).click();
@@ -1470,7 +1470,7 @@ When("一覧の展開途中に検索欄へ新しい語を入力する", async ({
     animation.currentTime = 50_000;
   });
   await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-  await searchBar(page).fill("次の検索語");
+  await action();
   await list.evaluate(async (el) => {
     const animation = el
       .getAnimations()
@@ -1489,6 +1489,15 @@ When("一覧の展開途中に検索欄へ新しい語を入力する", async ({
     animation.finish();
     await ended;
   });
+}
+When("一覧の展開途中に検索欄へ新しい語を入力する", async ({ page }) => {
+  await interruptReturn(page, () => searchBar(page).fill("次の検索語"));
+});
+When("一覧の展開途中に検索欄を選ぶ", async ({ page }) => {
+  await interruptReturn(page, () => searchBar(page).click());
+});
+Then("入力前も検索欄のフォーカスを保つ", async ({ page }) => {
+  await expect(searchBar(page)).toBeFocused();
 });
 Then("展開完了後も入力欄のフォーカスを保つ", async ({ page }) => {
   await expect(searchBar(page)).toBeFocused();

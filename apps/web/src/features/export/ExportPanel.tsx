@@ -25,9 +25,11 @@ export function ExportPanel({ view, start }: Props) {
         <button type="button" disabled={view.pending || !!view.problem} onClick={start}>
           <CrossfadeText>{view.pending ? "書き出し中…" : "ZIPを保存"}</CrossfadeText>
         </button>
-        <p role="status">
-          <CrossfadeText>{view.result?.message ?? ""}</CrossfadeText>
-        </p>
+        <section aria-label="書き出しの結果">
+          <p role="status">
+            <CrossfadeText>{view.result?.message ?? ""}</CrossfadeText>
+          </p>
+        </section>
       </section>
     </div>
   );

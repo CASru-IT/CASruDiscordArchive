@@ -30,7 +30,7 @@ function resultFor(outcome: ExportOutcome): ExportView["result"] {
     return { kind: "complete", message: "保存しました" };
   }
   if (outcome.status === "unverified")
-    return { kind: "unverified", message: "ZIP内のmanifest.jsonで確認してください" };
+    return { kind: "unverified", message: "欠損の有無は不明です。ZIP内のmanifest.jsonで確認してください" };
   const message =
     outcome.status === "interrupted"
       ? "書き出しが中断されました"

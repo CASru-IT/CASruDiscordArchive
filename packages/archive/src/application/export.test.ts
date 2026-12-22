@@ -756,3 +756,92 @@ it("検索PITを開く間に切断されたら未使用の候補列挙を閉じ�
   expect(close).toHaveBeenCalledOnce();
   expect(zipper).not.toHaveBeenCalled();
 });
+
+it("DBの対象世代をPIT取得より先に固定し、その間の消去と再取得を検知する", async () => {
+  const at = new Date("2026-03-01T00:00:00Z");
+  const record = {
+    id: "70",
+    guildId: "1",
+    channelId: "11",
+    author: "葵",
+    createdAt: at,
+    deletedAt: null,
+    current: 1,
+    reference: null,
+    versions: [{ revision: 1, at, current: true, content: "旧本文", attachments: [] }],
+  };
+  const live = new Map([["70", record]]);
+  const events: string[] = [];
+  const chosen: string[] = [];
+  const entries = new Map<string, Buffer>();
+  const flags = { aborted: false, finished: false, emitted: new Map<string, Buffer[]>() };
+  const { output } = await exportArchive()(
+    {
+      listGuilds: async () => [sampleGuild],
+      async *listPlaceMessageIds() {},
+      readMessage: async (id) => live.get(id),
+      exists: async (id) => live.has(id),
+      prepareErasureGuard: async () => {
+        events.push("db");
+        const snapshot = new Map(live);
+        return {
+          async select(ids) {
+            for await (const id of ids) if (snapshot.has(id)) chosen.push(id);
+          },
+          async *ids() {
+            yield* chosen;
+          },
+          check: async () => chosen.some((id) => snapshot.get(id) !== live.get(id)),
+          close: async () => {},
+        };
+      },
+      openFile: async () => undefined,
+      zipper: memoryZipper(entries, flags),
+    },
+    {
+      mode: "search",
+      selection: [{ guildId: "1", nodeId: "11" }],
+      search: async () => {
+        events.push("pit");
+        live.delete("70");
+        live.set("70", {
+          ...record,
+          versions: [{ ...record.versions[0], content: "再取得された本文" }],
+        });
+        return {
+          candidates: true,
+          indexPending: false,
+          ids: (async function* () {
+            yield "70";
+          })(),
+        };
+      },
+    },
+  );
+  await expect(
+    (async () => {
+      for await (const _ of output) {
+      }
+    })(),
+  ).rejects.toMatchObject({ name: "ExportAbortedError", reason: "erased" });
+  expect(events).toEqual(["db", "pit"]);
+  expect(flags.emitted.has("manifest.json")).toBe(false);
+});
+
+it("検索範囲の展開結果が空なら検索を始めず空範囲を返す", async () => {
+  const search = vi.fn(async () => ({ indexPending: false, ids: (async function* () {})() }));
+  await expect(
+    exportArchive()(
+      {
+        listGuilds: async () => [sampleGuild],
+        async *listPlaceMessageIds() {},
+        readMessage: async () => undefined,
+        exists: async () => true,
+        openFile: async () => undefined,
+        zipper: memoryZipper(new Map(), { aborted: false, finished: false, emitted: new Map() }),
+      },
+      { mode: "search", selection: [{ guildId: "1", nodeId: "10" }], search },
+    ),
+  ).rejects.toMatchObject({ name: "ExportScopeError", code: "empty" });
+  expect(search).not.toHaveBeenCalled();
+});

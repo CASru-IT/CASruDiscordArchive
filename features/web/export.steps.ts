@@ -2,11 +2,11 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page } from "@playwright/test";
 import type { Message, Revision } from "../../packages/api-client/src/index.js";
-import { type Demo, signIn } from "../deployment.ts";
+import type { Demo } from "../deployment.ts";
 import { Given, Then, When } from "../fixtures.ts";
 import {
   archiveOf,
-  eraseWhileSending,
+  eraseDuringExport,
   expectNoSecrets,
   exportRoute,
   ids,
@@ -236,19 +236,20 @@ Then("消去した投稿だけがZIPからなくなる", ({ page, demo }) => {
   expect(archive.text).not.toContain(erased);
 });
 
-When(
-  "同じ依頼で添付を送出している途中に、その投稿を別の管理者が消去する",
-  async ({ page, demo }) => {
-    await signIn(demo);
-    const [id] = await savedIds(page, demo, ["111"]);
-    await eraseWhileSending(page, demo, "guilds/1/channels/111", id as string);
-  },
-);
-Then("ZIPは途中で切れ、消去した投稿は次の書き出しにも含まれない", async ({ page, demo }) => {
+When("書き出し中に投稿が消去され、通信が中断する", async ({ page, demo }) => {
+  const [id] = await savedIds(page, demo, ["111"]);
+  expect(id).toBeTruthy();
+  await eraseDuringExport(page, async () => {
+    const response = await page.request.post(`${path(demo, "111")}/messages/${id}/erasure`, {
+      headers,
+    });
+    expect(response.status()).toBe(200);
+  });
+});
+Then("失敗が表示され、消去した投稿は次の書き出しに含まれない", async ({ page, demo }) => {
   expect(await savedIds(page, demo, ["111"])).toEqual([]);
   const again = await saveArchive(page);
   expect(ids(again)).toEqual((await savedIds(page, demo, inside)).sort());
-  expect(again.entries.some((entry) => entry.endsWith("/77"))).toBe(false);
 });
 
 type Late = {

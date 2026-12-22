@@ -5,7 +5,7 @@ import { Given, Then, When } from "../fixtures.ts";
 import {
   type Archive,
   archiveOf,
-  eraseWhileSending,
+  eraseDuringExport,
   expectNoSecrets,
   ids,
   outcome,
@@ -321,12 +321,9 @@ Then(
     await expect(outcome(page)).toContainText("反映待ち");
   },
 );
-When(
-  "検索結果の添付を送出している途中に、その投稿を別の管理者が消去する",
-  async ({ page, demo }) => {
-    await eraseWhileSending(page, demo, "guilds/1/channels/101", postIn("101").id);
-  },
-);
-Then("ZIPは途中で切れ、消去した投稿は検索し直しても見つからない", async ({ demo }) => {
+When("検索結果の書き出し中に投稿が消去され、通信が中断する", async ({ page, demo }) => {
+  await eraseDuringExport(page, () => erase(demo, "101"));
+});
+Then("失敗が表示され、消去した投稿は検索し直しても見つからない", async ({ demo }) => {
   expect((await searchAll(demo, both)).ids).toEqual(["151", "152"].map((c) => postIn(c).id));
 });

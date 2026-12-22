@@ -1,8 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, type Page } from "@playwright/test";
-import { type Demo, query, request } from "../deployment.ts";
+import { type Demo, query } from "../deployment.ts";
 import { button } from "./interaction.ts";
 import { settings } from "./settings.steps.ts";
 
@@ -74,37 +73,46 @@ export function expectNoSecrets(demo: Demo, { text, entries }: Archive) {
     expect(name).toMatch(/^(?:messages\.json|manifest\.json|files\/\d+\/\d+)$/);
 }
 
-const size = 64 * 2 ** 20;
-// Far larger than every buffer on the way, so sending waits for this reader. Nothing is timed.
-export async function eraseWhileSending(page: Page, demo: Demo, place: string, id: string) {
-  const key = randomUUID();
-  const fill = `require('node:fs').writeFileSync('/attachments/${key}',require('node:crypto').randomBytes(${size}),{mode:0o600})`;
-  demo.env.compose("exec", "-T", "api", "node", "-e", fill);
-  query(
-    demo,
-    `insert into attachments(message_id,id,name,size,status,storage_key) values ('${id}','77','記録.bin',${size},'saved','${key}');
-     insert into revision_attachments(message_id,revision,attachment_id) select id,current_revision,'77' from messages where id='${id}'`,
+// #68 verifies actual server-side interruption. Exercise the resulting network failure in the UI.
+export async function eraseDuringExport(page: Page, erase: () => Promise<void>) {
+  const downloads: string[] = [];
+  const onDownload = (download: import("@playwright/test").Download) =>
+    downloads.push(download.suggestedFilename());
+  page.on("download", onDownload);
+  let captured!: () => void;
+  let release!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    captured = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    exportRoute,
+    async (route) => {
+      captured();
+      await gate;
+      await route.abort("failed");
+    },
+    { times: 1 },
   );
-  const response = await request(demo, "POST", "exports", archiveOf(page).sent);
-  expect(response.status).toBe(200);
-  const reader = response.body?.getReader();
-  if (!reader) throw Error("ZIPの応答に本体がありません");
-  let received = Buffer.alloc(0);
-  const read = async () => {
-    const { done, value } = await reader.read();
-    if (value) received = Buffer.concat([received, value]);
-    return !done;
-  };
-  while (!received.includes(`files/${id}/77`))
-    expect(await read(), "添付の送出が始まる前にZIPが終わった").toBe(true);
-  const erased = await request(demo, "POST", `${place}/messages/${id}/erasure`);
-  expect(erased.status).toBe(200);
-  const rest = async () => {
-    const chunks: Uint8Array[] = [];
-    for (let next = await reader.read(); !next.done; next = await reader.read())
-      chunks.push(next.value);
-    return chunks;
-  };
-  await expect(rest(), "消去後もZIPが最後まで届いた").rejects.toThrow();
-  expect(received.includes("manifest.json")).toBe(false);
+  try {
+    const failed = page.waitForEvent("requestfailed", (request) =>
+      request.url().endsWith("/api/exports"),
+    );
+    await save(page).click();
+    await ready;
+    try {
+      await erase();
+    } finally {
+      release();
+    }
+    await failed;
+    await expect(outcome(page)).toContainText(/失敗|中断/);
+    await expect(outcome(page)).not.toContainText(/完全に保存|保存が完了/);
+    expect(downloads).toEqual([]);
+  } finally {
+    release();
+    page.off("download", onDownload);
+  }
 }

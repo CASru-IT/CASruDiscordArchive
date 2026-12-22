@@ -116,8 +116,12 @@ console.log(
   "OK: Japanese text, per-version metadata, compound extensions, and exact external version",
 );
 
-async function search(condition: SearchCondition, includeHistory = false, channelId = "2") {
-  const places = [{ guildId: "1", channelId }];
+const place = (guildId: string, channelId: string) => ({ guildId, channelId });
+async function search(
+  condition: SearchCondition,
+  includeHistory = false,
+  places = [place("1", "2")],
+) {
   const built = buildVersionQuery({ places, condition, includeHistory });
   assert(built.ok);
   const { hits } = await request(name + "/_search", "POST", built.body);
@@ -163,7 +167,13 @@ assert.deepEqual(
   }),
   ["104"],
 );
-assert.deepEqual(await search(text("集合"), true, "9"), []);
+assert.deepEqual(await search(text("集合"), true, [place("1", "9")]), []);
+// Guild 1 and channel 2 are both selected here, but never as the same place.
+const crossed = [place("1", "3"), place("2", "2")];
+assert.deepEqual(await search(text("集合"), true, crossed), []);
+const many = Array.from({ length: 600 }, (_, i) => place("1", String(1000 + i)));
+assert.deepEqual(await search(text("集合"), true, [...many, place("1", "2")]), ["100", "104"]);
+assert.deepEqual(await search(text("集合"), true, [...many, ...crossed]), []);
 console.log("OK: conditions match within one version and return each post once");
 // OpenSearch rejects older versions only until it forgets a deletion. See that happen to a later one.
 async function forgetDeletions(probe: string) {

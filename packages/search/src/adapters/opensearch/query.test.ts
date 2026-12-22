@@ -3,9 +3,10 @@ import type { SearchCondition } from "../../index.js";
 import * as opensearch from "./index.js";
 
 const onePlace = [{ guildId: "1", channelId: "11" }];
-const twoPlaces = [
+const twoGuilds = [
   { guildId: "1", channelId: "11" },
   { guildId: "2", channelId: "11" },
+  { guildId: "1", channelId: "12" },
 ];
 
 function versionsNested(condition: SearchCondition, includeHistory: boolean, places = onePlace) {
@@ -36,7 +37,7 @@ describe("OpenSearch 同一版クエリの組み立て", () => {
         ],
       },
       false,
-      twoPlaces,
+      twoGuilds,
     );
     expect(filter).toEqual(
       expect.arrayContaining([
@@ -45,8 +46,12 @@ describe("OpenSearch 同一版クエリの組み立て", () => {
           bool: {
             minimum_should_match: 1,
             should: [
-              { bool: { filter: [{ term: { guildId: "1" } }, { term: { channelId: "11" } }] } },
-              { bool: { filter: [{ term: { guildId: "2" } }, { term: { channelId: "11" } }] } },
+              {
+                bool: {
+                  filter: [{ term: { guildId: "1" } }, { terms: { channelId: ["11", "12"] } }],
+                },
+              },
+              { bool: { filter: [{ term: { guildId: "2" } }, { terms: { channelId: ["11"] } }] } },
             ],
           },
         },
@@ -193,7 +198,7 @@ describe("OpenSearch 同一版クエリの組み立て", () => {
 
     expect(
       opensearch.buildVersionQuery({
-        places: twoPlaces,
+        places: twoGuilds,
         includeHistory: false,
         condition: { type: "and", clauses: [] },
       }),

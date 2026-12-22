@@ -785,6 +785,7 @@ try {
   );
   const volumeStorage = volume("/attachments");
   let erasedObserved = false;
+  let guardBackend = 0;
   const port = {
     listGuilds: () => listGuilds(db),
     listPlaceMessageIds: (places: Parameters<typeof listExportMessageIds>[1]) =>
@@ -797,6 +798,8 @@ try {
     ) => {
       const client = connect().sql;
       try {
+        const [backend] = await client`select pg_backend_pid() as pid`;
+        guardBackend = Number(backend?.pid);
         const guard = await prepareExportGuard(client, places, signal);
         return {
           ...guard,
@@ -1035,6 +1038,9 @@ try {
       await Promise.race([serverCancelled, stalled]);
       resume();
       await Promise.race([guardReleased, stalled]);
+      const [connection] =
+        await sql`select exists (select 1 from pg_stat_activity where pid = ${guardBackend}) as exists`;
+      assert.equal(connection?.exists, false, "専用DB接続を終了すること");
       assert.equal(zipOpened, 0, "切断後にZIPを起動しないこと");
       if (stage === "page") {
         assert.deepEqual(closed, [latest], "最新PITを解放すること");

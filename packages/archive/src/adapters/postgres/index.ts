@@ -3,15 +3,14 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { type StorePort, store } from "../../application/store.js";
 import type { IncomingFile, Transfer } from "../../application/transfer.js";
-import type { ArchivedFile } from "../../domain/attachments.js";
 import type { Observation } from "../../domain/observation.js";
 import { allowed, lock, visible } from "./access.js";
-import { fileColumns, linkedFile } from "./files.js";
-import { blocked, files, links, messages, outbox, revisions } from "./schema.js";
+import { blocked, messages, outbox, revisions } from "./schema.js";
 import { appendVersion } from "./versions.js";
 
 export { erase, pendingRemovals, retryRemovals } from "./erase.js";
 export { completeFiles, findFile, getPolicy, recoverFiles, setPolicy } from "./files.js";
+export { history, readForIndex } from "./history.js";
 
 type Input = Observation<IncomingFile>;
 
@@ -66,32 +65,6 @@ export async function persist(
     source,
   );
   return { status, transfers };
-}
-export async function history(db: Database, guildId: string, channelId: string, id: string) {
-  const rows = await db
-    .select({
-      revision: revisions.revision,
-      content: revisions.content,
-      at: revisions.at,
-      current: sql<boolean>`${messages.current} = ${revisions.revision}`,
-      attachment: fileColumns,
-    })
-    .from(messages)
-    .innerJoin(revisions, eq(messages.id, revisions.id))
-    .leftJoin(links, and(eq(links.messageId, revisions.id), eq(links.revision, revisions.revision)))
-    .leftJoin(files, linkedFile)
-    .where(and(visible(db, guildId, channelId), eq(messages.id, id)))
-    .orderBy(desc(revisions.at), desc(revisions.revision), files.id);
-  const result = new Map<
-    number,
-    { revision: number; content: string; at: Date; current: boolean; attachments: ArchivedFile[] }
-  >();
-  for (const { attachment, ...row } of rows) {
-    const version = result.get(row.revision) ?? { ...row, attachments: [] as ArchivedFile[] };
-    if (attachment) version.attachments.push(attachment);
-    result.set(row.revision, version);
-  }
-  return [...result.values()];
 }
 export function timeline(db: Database, guildId: string, channelId: string) {
   const origin = alias(messages, "origin");

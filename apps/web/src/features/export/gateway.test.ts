@@ -82,8 +82,15 @@ it("保存が終わった後に保存先のmanifestを読み欠損情報を返�
 it("確定処理中に中断されても保存済みであることを伝える", async () => {
   const controller = new AbortController();
   const gateway = createExportGateway({
-    fetcher: async () => new Response(new Uint8Array([1]), { headers: { "content-type": "application/zip" } }),
-    open: async () => ({ write: async () => {}, close: async () => controller.abort(), abort: async () => {} }),
+    fetcher: async () =>
+      new Response(new Uint8Array([1]), { headers: { "content-type": "application/zip" } }),
+    open: async () => ({
+      write: async () => {},
+      close: async () => controller.abort(),
+      abort: async () => {},
+    }),
   });
-  expect(await gateway({ kind: "places", selection: [] }, controller.signal)).toEqual({ status: "unverified" });
+  expect(await gateway({ kind: "places", selection: [] }, controller.signal)).toEqual({
+    status: "unverified",
+  });
 });

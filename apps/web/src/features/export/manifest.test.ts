@@ -12,7 +12,13 @@ const base = { source: "hierarchy", selection: [{ guildId: "1", nodeId: "2" }], 
 const signal = () => new AbortController().signal;
 it("ZIP64のmanifestを読み完全保存を確認する", async () => {
   const zip = await archive(
-    JSON.stringify({ ...base, version: 1, complete: true, indexPending: false, missingAttachments: [] }),
+    JSON.stringify({
+      ...base,
+      version: 1,
+      complete: true,
+      indexPending: false,
+      missingAttachments: [],
+    }),
   );
   expect(await readManifest(zip, signal())).toEqual({
     status: "saved",
@@ -55,14 +61,39 @@ it("中断後は保存成功としない", async () => {
 
 it("対象と投稿数がない完全manifestは未確認", async () => {
   const value = { version: 1, complete: true, indexPending: false, missingAttachments: [] };
-  expect(await readManifest(await archive(JSON.stringify(value)), signal())).toEqual({ status: "unverified" });
+  expect(await readManifest(await archive(JSON.stringify(value)), signal())).toEqual({
+    status: "unverified",
+  });
 });
 it("messages.jsonがないZIPは未確認", async () => {
-  const value = { ...base, version: 1, complete: true, indexPending: false, missingAttachments: [] };
-  expect(await readManifest(await archive(JSON.stringify(value), false), signal())).toEqual({ status: "unverified" });
+  const value = {
+    ...base,
+    version: 1,
+    complete: true,
+    indexPending: false,
+    missingAttachments: [],
+  };
+  expect(await readManifest(await archive(JSON.stringify(value), false), signal())).toEqual({
+    status: "unverified",
+  });
 });
 it("1万件の欠損を含む大きな正常manifestを読む", async () => {
-  const missing = Array.from({ length: 10000 }, (_, i) => ({ messageId: String(i), attachmentId: String(i), name: "合成添付ファイル名".repeat(3), status: "oversize" }));
-  const value = { ...base, version: 1, complete: false, indexPending: false, missingAttachments: missing };
-  expect(await readManifest(await archive(JSON.stringify(value)), signal())).toEqual({ status: "saved", missingFiles: missing, indexPending: false });
+  const missing = Array.from({ length: 10000 }, (_, i) => ({
+    messageId: String(i),
+    attachmentId: String(i),
+    name: "合成添付ファイル名".repeat(3),
+    status: "oversize",
+  }));
+  const value = {
+    ...base,
+    version: 1,
+    complete: false,
+    indexPending: false,
+    missingAttachments: missing,
+  };
+  expect(await readManifest(await archive(JSON.stringify(value)), signal())).toEqual({
+    status: "saved",
+    missingFiles: missing,
+    indexPending: false,
+  });
 });

@@ -90,6 +90,12 @@ it("中断済みなら保存先を開かない", async () => {
   const controller = new AbortController();
   controller.abort();
   const sink = recorder();
-  expect(await (await load())(zip((c) => c.close()), sink.open, controller.signal)).toBe("interrupted");
+  expect(
+    await (await load())(
+      zip((c) => c.close()),
+      sink.open,
+      controller.signal,
+    ),
+  ).toBe("interrupted");
   expect(sink.events).toEqual([]);
 });

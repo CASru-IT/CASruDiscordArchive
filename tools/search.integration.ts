@@ -846,6 +846,7 @@ try {
         condition: { type: "text", value: "境界試験" },
       }),
     });
+    void pending.catch(() => {});
     const stopped = new Promise<never>((_, reject) =>
       controller.signal.addEventListener(
         "abort",
@@ -891,6 +892,7 @@ try {
         condition: { type: "text", value: "境界試験" },
       }),
     });
+    void beforePit.catch(() => {});
     await Promise.race([opening, stopped]);
     await erase(db, storage, a, boundaryChannel, "98200", false);
     await save("98200", boundaryChannel, "PIT前に再取得された合成投稿", 10);

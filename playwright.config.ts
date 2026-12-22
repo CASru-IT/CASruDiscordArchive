@@ -21,8 +21,14 @@ export default defineConfig({
     { name: "api", grep: /@api\b/ },
     // Creating a second Compose network can interrupt an in-flight browser navigation.
     { name: "ui", grep: /@ui\b/, workers: 1 },
-    // Each scenario stops, restarts or breaks its own disposable environment.
-    { name: "integration", grep: /@integration\b/, workers: 1, timeout: 600000 },
+    // Each scenario stops, restarts or breaks its own disposable environment, so two can overlap.
+    {
+      name: "integration",
+      grep: /@integration\b/,
+      workers: 2,
+      fullyParallel: true,
+      timeout: 600000,
+    },
   ],
   use: { headless: true, viewport: { width: 1024, height: 768 }, locale: "ja-JP" },
 });

@@ -14,13 +14,13 @@
 
 ## 画面試験と検査の重複を調べる
 
-同じコミットのPR検査が複数あるときは、まず「Actions」で発火した時刻とPRの操作を照合する。[PRのイベント](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)のうち、作成時にはドラフトでも検査する。レビュー可能への変更だけなら検査済みの内容は変わらない。ドラフトを理由に作成時の検査を省かない。新しいコミットとタイトル・本文の編集はそれぞれ検査対象にする。
+同じコミットのPR検査が複数あるときは、まず「Actions」で発火した時刻とPRの操作を照合する。[PRのイベント](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)のうち、作成時にはドラフトでも検査する。レビュー可能への変更だけなら検査済みの内容は変わらない。ドラフトを理由に作成時の検査を省かない。新しいコミットは検査対象にする。タイトルや本文だけを編集したときは、同じコミットで成功済みの担当は記述だけを確かめて終える。失敗した担当と、まだ終わっていない担当は全体を検査する。このとき `coverage` の概要は作り直さず、前の実行のものを見る。
 
 GitHub Actions の `validate` は通常検査、UI 3分割、使い捨てのDBを使うシナリオ2分割、保存先の分離試験の7台で並行実行する。各台で同じ変更範囲を判定し、使い捨てのDBを使うシナリオと保存先の分離試験が不要なら理由をログに残す。UIは別々のランナーで実行し、各ワーカーが最初にビルドしたアプリとWebのイメージだけを再利用する。DB、添付、認証情報、ネットワークは共有しない。ローカルの `pnpm ci:verify <PR番号>` は全工程を順に実行する。
 
 依存キャッシュの対象は `pnpm store path` のみ。OS、CPU、Node.js、pnpm、ロックファイルごとに分け、通常検査のジョブだけが保存する。復元の成否にかかわらず全台で `pnpm install --frozen-lockfile` を行う。依存の不一致は失敗とする。
 
-速度を比較するときは全体検査同士で、起動から `pr-ci` 完了までの時間と各ジョブの合計時間を分けて記録する。復元ログのヒットの有無とUIと使い捨てのDBの各ジョブの件数も確認する。分割を変更するときは `pnpm bdd:gen` の後に `pnpm exec playwright test --project=ui --list` と各分割の同じコマンド（例 `--shard=1/3` を追加）の一覧を比較し、重複と欠落がないことを確かめる。使い捨てのDBのシナリオも、`--project=integration` で全体と `--shard=1/2`、`--shard=2/2` の一覧を同じように比べる。
+速度を比較するときは全体検査同士で、起動から `pr-ci` 完了までの時間と各ジョブの合計時間を分けて記録する。復元ログのヒットの有無とUIと使い捨てのDBの各ジョブの件数も確認する。分割を変更するときは `pnpm bdd:gen` の後に `pnpm exec playwright test --project=ui --list` と各分割の同じコマンド（例 `--shard=1/3` を追加）の一覧を比較し、重複と欠落がないことを確かめる。使い捨てのDBのシナリオは各担当の中でも2件ずつ同時に動かす。一覧は `--project=integration` で全体と `--shard=1/2`、`--shard=2/2` の一覧を同じように比べる。
 
 UIシナリオは[専用のCompose環境](../../features/fixtures.ts)を一つずつ作り、失敗時も破棄する。あるシナリオの遷移中に別のシナリオがネットワークを変更する状況を避けるため、[UIプロジェクトの同時実行数](https://playwright.dev/docs/api/class-testproject#test-project-workers)を1にする。ドメインとAPIはDocker環境を作らず、並列実行を維持する。接続エラーも操作や検証の失敗もそのまま報告する。`pnpm test:tools` は作業中の `tools/` に限定し、起動中のPRのコピーを実行しない。
 
@@ -49,6 +49,16 @@ PRの検査では、Gherkinだけで動かしたAPI・Bot・共通パッケー�
 rm -rf coverage && pnpm build:maps && GHERKIN_COVERAGE="$PWD/coverage/raw" pnpm test:bdd
 node tools/coverage.ts pack check && node tools/coverage.ts report origin/main check
 ```
+
+## 検査を遅くしない
+
+検査の待ち時間は、PRを1本出すたびに全員が払う。確認の数を減らさずに短く保つ。
+
+- テスト、環境、検査の担当を足すPRでは、Actionsの所要時間を直近の `main` と比べる。一番遅い担当が延びるなら、同じPRで直してから出す。
+- 待つ前に、時間の内訳を見る。起動待ち、同じ準備の繰り返し、順番待ちを先に削る。担当の台数を増やすのは最後にする。台数を増やすと、PRが重なったときの順番待ちが延びる。
+- 使い捨ての環境は、準備の完了を0.5秒おきに確かめる（[設定](../../compose.yaml)の `start_interval`）。サービスを足すときも同じにする。
+- テストは製品の振る舞いを確かめるために足す。CIの設定や開発の決まりを守るためだけのテストやシナリオは足さない。DBのシナリオは環境を1つ起動するので、単体テストや既存のシナリオで確かめられないときだけ足す。
+- PRは手元の検査とレビューを済ませ、本文を固めてから出す。複数のPRを並行して進めるときは、マージの順番を先に決め、後のPRは前のPRが入ってからプッシュする。`main` に1本入るたびに、残りのPRは載せ直しと全検査のやり直しになる。
 
 ## 時間や速さに左右されないテストを書く
 

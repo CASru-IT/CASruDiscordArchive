@@ -139,8 +139,24 @@ async function expectMissing(demo: Demo, status: string) {
   ]);
   expect((await request(demo, "GET", `${path}/attachments/11`)).status).toBe(404);
 }
+async function expectSaved(demo: Demo) {
+  expect(await read<Version[]>(demo, path)).toMatchObject([
+    { attachments: [{ id: "11", status: "saved" }] },
+  ]);
+  const file = await request(demo, "GET", `${path}/attachments/11`);
+  expect(file.status).toBe(200);
+  expect(await file.text()).toBe("AB");
+}
 Given("添付の上限を1バイトにしている", ({ demo }) => setLimit(demo, 1));
 When("2バイトの添付がある「議事録」の投稿を手動取得する", ({ demo }) => {
+  capture(demo);
+});
+Given("2バイトの添付がある「議事録」の投稿を手動取得で保存している", async ({ demo }) => {
+  capture(demo);
+  await expectSaved(demo);
+});
+When("添付の上限を1バイトに下げて同じ投稿を手動取得する", async ({ demo }) => {
+  await setLimit(demo, 1);
   capture(demo);
 });
 When("添付の上限を2バイトに上げて同じ投稿を手動取得する", async ({ demo }) => {
@@ -161,11 +177,4 @@ When("転送できる状態で同じ投稿を手動取得する", ({ demo }) => 
 Then("本文は読め、添付はサイズ超過で未保存と分かる", ({ demo }) => expectMissing(demo, "oversize"));
 Then("本文は読め、添付は転送失敗で未保存と分かる", ({ demo }) => expectMissing(demo, "failed"));
 Then("本文は読め、添付は中断で未保存と分かる", ({ demo }) => expectMissing(demo, "interrupted"));
-Then("版を増やさずに添付を開ける", async ({ demo }) => {
-  expect(await read<Version[]>(demo, path)).toMatchObject([
-    { attachments: [{ id: "11", status: "saved" }] },
-  ]);
-  const file = await request(demo, "GET", `${path}/attachments/11`);
-  expect(file.status).toBe(200);
-  expect(await file.text()).toBe("AB");
-});
+Then("版を増やさずに添付を開ける", ({ demo }) => expectSaved(demo));

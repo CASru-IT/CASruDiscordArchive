@@ -578,3 +578,28 @@ it("次ページ待ちの間に消した投稿が遅れた応答で復活しな�
     hits: [expect.objectContaining({ id: "1" }), expect.objectContaining({ id: "3" })],
   });
 });
+it("消去とセッション終了で保持した投稿者候補を取り除く", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: {
+      search: async () => ({ status: "ok", hits: [], nextCursor: null, indexLag: false }),
+    },
+  });
+  nav.setAuthors([{ name: "佐藤", guildIds: ["1"] }]);
+  nav.openCandidates("from:佐");
+  expect(nav.snapshot().candidates.items).toContainEqual(
+    expect.objectContaining({ kind: "author", label: "佐藤" }),
+  );
+  nav.removeMessage("123");
+  expect(nav.snapshot().candidates.items).not.toContainEqual(
+    expect.objectContaining({ kind: "author" }),
+  );
+  nav.setAuthors([{ name: "佐藤", guildIds: ["1"] }]);
+  nav.invalidateSession();
+  nav.openCandidates("from:佐");
+  expect(nav.snapshot().candidates.items).not.toContainEqual(
+    expect.objectContaining({ kind: "author" }),
+  );
+});

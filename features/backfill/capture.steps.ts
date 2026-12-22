@@ -85,10 +85,13 @@ Given(
   "「雑談」「議事録」「運営相談」を1000件ずつ取得する依頼が、300件を保存した時点で途切れている",
   ({ demo }) => interrupt(demo, [chat, minutes, consultation]),
 );
-When("Botを起動し、後から出した「議事録」の依頼が完了する", async ({ demo }) => {
+const channels: Record<string, string> = { 雑談: chat, お知らせ: notice, 議事録: minutes };
+When("Botを起動し、後から出した「{word}」の依頼が完了する", async ({ demo }, name: string) => {
+  const channel = channels[name];
+  if (!channel) throw Error(`未知のチャンネル: ${name}`);
   startBot(demo);
   // The bot can only reach this request after passing over the interrupted one.
-  const later = await finishedJob(demo, await requestHistory(demo, [minutes], 1));
+  const later = await finishedJob(demo, await requestHistory(demo, [channel], 1));
   expect(later.state).toBe("completed");
 });
 Then("依頼は中断のままで、保存した投稿は300件から増えない", async ({ demo }) => {
@@ -195,16 +198,23 @@ Then("本文は読め、添付は容量不足で未保存と分かる", async ({
 });
 Then("版を増やさずに添付を開ける", ({ demo }) => expectSaved(demo));
 
-async function failBackfill(demo: Demo, mode: "denied" | "connection") {
+async function failBackfill(
+  demo: Demo,
+  selected: string[],
+  limit: number | null,
+  mode: "denied" | "connection" | "expired",
+  channel: string,
+  failAfter: number,
+) {
   demo.env.compose("stop", "--timeout", "3", "bot");
-  demo.jobId = await requestHistory(demo, [chat, minutes], 200);
+  demo.jobId = await requestHistory(demo, selected, limit);
   demo.env.compose(
     ...["exec", "-T", "-e", "APP_ENV=verify", "api"],
-    ...["node", "tools/backfill-failure.integration.ts", mode, chat, "1"],
+    ...["node", "tools/interrupt.integration.ts", channel, mode, String(failAfter)],
   );
 }
 When("「雑談」と「議事録」を200件ずつ手動取得し、「雑談」の途中で権限を失う", ({ demo }) =>
-  failBackfill(demo, "denied"),
+  failBackfill(demo, [chat, minutes], 200, "denied", chat, 1),
 );
 Then(
   "「雑談」は100件を保存したところで権限不足と示され、「議事録」は12件を保存して終わる",
@@ -231,7 +241,7 @@ Then("依頼は一部取得のまま終わり、再開は拒否される", async
 });
 
 When("「雑談」と「議事録」を200件ずつ手動取得し、「雑談」の途中で接続を失う", ({ demo }) =>
-  failBackfill(demo, "connection"),
+  failBackfill(demo, [chat, minutes], 200, "connection", chat, 1),
 );
 Then("「雑談」は100件を保存したところで中断と示され、「議事録」には進まない", async ({ demo }) => {
   const job = await readJob(demo, jobId(demo));
@@ -251,36 +261,76 @@ Then("「雑談」は100件を保存したところで中断と示され、「�
   expect(saved(demo, chat)).toBe(100);
   expect(saved(demo, minutes)).toBe(0);
 });
-When("Botを起動し、後から出した「お知らせ」の依頼が完了する", async ({ demo }) => {
-  startBot(demo);
-  const later = await finishedJob(demo, await requestHistory(demo, [notice], 1));
-  expect(later.state).toBe("completed");
-});
 Then("依頼は中断のままで、「雑談」は100件、「議事録」は0件のままである", async ({ demo }) => {
   expect((await readJob(demo, jobId(demo))).state).toBe("interrupted");
   expect(saved(demo, chat)).toBe(100);
   expect(saved(demo, minutes)).toBe(0);
 });
-Then("「雑談」は200件、「議事録」は12件になり、依頼が完了する", async ({ demo }) => {
-  expect((await readJob(demo, jobId(demo))).state).toBe("completed");
-  expect(await target(demo, chat)).toMatchObject({
-    state: "completed",
-    reason: "limit",
-    scanned: 200,
-    added: 200,
+When("管理者が中断した依頼の再開を同時に2回送る", async ({ demo, counts, statuses }) => {
+  const id = jobId(demo);
+  const generation = () =>
+    Number(query(demo, `select generation from backup_jobs where id='${id}'`));
+  const before = generation();
+  const replies = await Promise.all([
+    request(demo, "POST", `backup-jobs/${id}/resume`),
+    request(demo, "POST", `backup-jobs/${id}/resume`),
+  ]);
+  expect((await finishedJob(demo, id)).state).toBe("completed");
+  counts.push(before, generation());
+  statuses.push(...replies.map((r) => r.status).sort((a, b) => a - b));
+});
+Then(
+  "再開は1回だけ受け付けてもう1回は競合になり、「雑談」は200件、「議事録」は12件で完了する",
+  async ({ demo, counts, statuses }) => {
+    expect(statuses).toEqual([202, 409]);
+    // Accepted once (+1) and claimed once by the running bot (+1).
+    expect(counts[1]).toBe((counts[0] ?? 0) + 2);
+    expect(await target(demo, chat)).toMatchObject({
+      state: "completed",
+      reason: "limit",
+      scanned: 200,
+      added: 200,
+    });
+    expect(await target(demo, minutes)).toMatchObject({
+      state: "completed",
+      reason: "end",
+      scanned: 12,
+      added: 12,
+    });
+    expect(saved(demo, chat)).toBe(200);
+    expect(saved(demo, minutes)).toBe(12);
+  },
+);
+
+When("「お知らせ」の手動取得で実行期限が切れた後に応答が届く", ({ demo }) =>
+  failBackfill(demo, [notice], null, "expired", notice, 0),
+);
+Then("投稿は保存されずに依頼が中断と示される", async ({ demo }) => {
+  expect((await readJob(demo, jobId(demo))).state).toBe("interrupted");
+  expect(await target(demo, notice)).toMatchObject({
+    state: "interrupted",
+    reason: "interrupted",
+    scanned: 0,
+    added: 0,
   });
-  expect(await target(demo, minutes)).toMatchObject({
+  expect(saved(demo, notice)).toBe(0);
+});
+When("Botを起動して管理者が依頼を再開し完了する", async ({ demo }) => {
+  startBot(demo);
+  expect((await resume(demo)).state).toBe("completed");
+});
+Then("「お知らせ」に12件が保存されて完了する", async ({ demo }) => {
+  expect(await target(demo, notice)).toMatchObject({
     state: "completed",
     reason: "end",
     scanned: 12,
     added: 12,
   });
-  expect(saved(demo, chat)).toBe(200);
-  expect(saved(demo, minutes)).toBe(12);
+  expect(saved(demo, notice)).toBe(12);
 });
 
 When(
-  "存在しない場所を含む依頼と、チャンネルのないカテゴリだけの依頼を送る",
+  "存在しない場所を含む依頼、空のカテゴリだけの依頼、全対象が対象外の依頼を送る",
   async ({ demo, statuses }) => {
     query(
       demo,
@@ -299,79 +349,109 @@ When(
       selection: [{ guildId: "1", nodeId: "198" }],
       limit: 10,
     });
-    statuses.push(missing.status, empty.status);
+    expect(query(demo, "select count(*) from backup_jobs")).toBe("0");
+    expect(query(demo, "select count(*) from backup_job_targets")).toBe("0");
+    const skippedId = randomUUID();
+    demo.jobId = skippedId;
+    const skipped = await request(demo, "POST", "backup-jobs", {
+      requestId: skippedId,
+      selection: [
+        { guildId: "1", nodeId: "114" },
+        { guildId: "3", nodeId: "311" },
+      ],
+      limit: null,
+    });
+    expect(await skipped.json()).toEqual({ id: skippedId });
+    statuses.push(missing.status, empty.status, skipped.status);
   },
 );
-Then("どちらも無効な選択として拒否され、依頼も対象も保存されない", async ({ demo, statuses }) => {
-  expect(statuses).toEqual([422, 422]);
-  expect(await read<JobProgress[]>(demo, "backup-jobs")).toEqual([]);
-  expect(query(demo, "select count(*) from backup_jobs")).toBe("0");
-  expect(query(demo, "select count(*) from backup_job_targets")).toBe("0");
-});
+Then(
+  "無効な選択の2件は拒否されて残らず、全対象外の依頼は一部取得として受け付ける",
+  async ({ demo, statuses }) => {
+    expect(statuses).toEqual([422, 422, 202]);
+    const jobs = await read<JobProgress[]>(demo, "backup-jobs");
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]).toMatchObject({
+      id: jobId(demo),
+      state: "partial",
+      limit: null,
+      targets: [
+        { guildId: "1", channelId: "114", state: "skipped", reason: "denied" },
+        { guildId: "3", channelId: "311", state: "skipped", reason: "disabled" },
+        { guildId: "3", channelId: "312", state: "skipped", reason: "disabled" },
+      ],
+    });
+    expect((await request(demo, "POST", `backup-jobs/${jobId(demo)}/resume`)).status).toBe(409);
+  },
+);
 
 When(
-  "同じ依頼番号で「議事録」の手動取得を同時に2回送り、続けて件数を変えて送る",
+  "同じ依頼番号で順序違いの同時再送と設定変更後の再送を送り、続けて件数や選択を変えて送る",
   async ({ demo, statuses }) => {
     const requestId = randomUUID();
     demo.jobId = requestId;
-    const same = [
-      request(demo, "POST", "backup-jobs", {
-        requestId,
-        selection: [{ guildId: "1", nodeId: minutes }],
-        limit: 12,
-      }),
-      request(demo, "POST", "backup-jobs", {
-        requestId,
-        selection: [
-          { guildId: "1", nodeId: minutes },
-          { guildId: "1", nodeId: minutes },
-        ],
-        limit: 12,
-      }),
+    const firstSelection = [
+      { guildId: "1", nodeId: minutes },
+      { guildId: "1", nodeId: consultation },
     ];
-    const replies = await Promise.all(same);
+    const reordered = [
+      { guildId: "1", nodeId: consultation },
+      { guildId: "1", nodeId: minutes },
+      { guildId: "1", nodeId: minutes },
+    ];
+    const replies = await Promise.all([
+      request(demo, "POST", "backup-jobs", { requestId, selection: firstSelection, limit: 12 }),
+      request(demo, "POST", "backup-jobs", { requestId, selection: reordered, limit: 12 }),
+    ]);
     for (const reply of replies) expect(await reply.json()).toEqual({ id: requestId });
-    const changed = await request(demo, "POST", "backup-jobs", {
+    expect((await finishedJob(demo, requestId)).state).toBe("completed");
+    const snapshot = () =>
+      [
+        query(demo, `select row_to_json(j) from backup_jobs as j where id='${requestId}'`),
+        query(
+          demo,
+          `select channel_id,state,reason,scanned,added from backup_job_targets where job_id='${requestId}' order by channel_id`,
+        ),
+      ].join("\n");
+    const beforeChange = snapshot();
+    expect(
+      (await request(demo, "PUT", `guilds/1/channels/${consultation}/rule`, { rule: "exclude" }))
+        .status,
+    ).toBe(200);
+    const afterChange = await request(demo, "POST", "backup-jobs", {
       requestId,
-      selection: [{ guildId: "1", nodeId: minutes }],
+      selection: firstSelection,
+      limit: 12,
+    });
+    expect(await afterChange.json()).toEqual({ id: requestId });
+    expect(snapshot()).toBe(beforeChange);
+    const changedLimit = await request(demo, "POST", "backup-jobs", {
+      requestId,
+      selection: firstSelection,
       limit: 1,
     });
-    statuses.push(replies[0]?.status ?? 0, replies[1]?.status ?? 0, changed.status);
+    const changedSelection = await request(demo, "POST", "backup-jobs", {
+      requestId,
+      selection: [{ guildId: "1", nodeId: minutes }],
+      limit: 12,
+    });
+    statuses.push(
+      replies[0]?.status ?? 0,
+      replies[1]?.status ?? 0,
+      afterChange.status,
+      changedLimit.status,
+      changedSelection.status,
+    );
   },
 );
 Then(
-  "同じ内容の2回は同じ依頼として受け付け、件数を変えた再送は競合で拒否される",
+  "同じ内容の再送は最初の依頼のまま受け付け、件数や選択を変えた再送は競合で拒否される",
   async ({ demo, statuses }) => {
-    expect(statuses).toEqual([202, 202, 409]);
+    expect(statuses).toEqual([202, 202, 202, 409, 409]);
     const jobs = await read<JobProgress[]>(demo, "backup-jobs");
     expect(jobs).toHaveLength(1);
-    expect(jobs[0]).toMatchObject({ id: jobId(demo), limit: 12 });
-    expect((await finishedJob(demo, jobId(demo))).state).toBe("completed");
+    expect(jobs[0]).toMatchObject({ id: jobId(demo), limit: 12, state: "completed" });
     expect(saved(demo, minutes)).toBe(12);
-  },
-);
-
-When("中断した依頼の再開を同時に2回送り、Botを起動する", async ({ demo, counts, statuses }) => {
-  const id = jobId(demo);
-  const generation = () =>
-    Number(query(demo, `select generation from backup_jobs where id='${id}'`));
-  const before = generation();
-  const replies = await Promise.all([
-    request(demo, "POST", `backup-jobs/${id}/resume`),
-    request(demo, "POST", `backup-jobs/${id}/resume`),
-  ]);
-  const after = generation();
-  counts.push(before, after);
-  statuses.push(...replies.map((r) => r.status).sort((a, b) => a - b));
-  startBot(demo);
-  expect((await finishedJob(demo, id)).state).toBe("completed");
-});
-Then(
-  "再開は1回だけ受け付けてもう1回は競合になり、保存した投稿は1000件になる",
-  async ({ demo, counts, statuses }) => {
-    expect(statuses).toEqual([202, 409]);
-    expect(counts[1]).toBe((counts[0] ?? 0) + 1);
-    expect(await target(demo, chat)).toMatchObject({ scanned: 1000, added: 1000, reason: "limit" });
-    expect(saved(demo, chat)).toBe(1000);
+    expect(saved(demo, consultation)).toBe(12);
   },
 );

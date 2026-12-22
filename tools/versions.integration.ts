@@ -57,6 +57,12 @@ try {
       "manual",
     );
     const second = await save({ ...key, kind: "edit", content: "最新の版", editedAt: t3 });
+    const sameTime = await save({
+      ...key,
+      kind: "edit",
+      content: "同時刻の後着版",
+      editedAt: t3,
+    });
     const third = await save({
       ...key,
       kind: "create",
@@ -67,12 +73,24 @@ try {
     });
     console.log(
       JSON.stringify({
-        statuses: [first.status, second.status, third.status],
+        statuses: [first.status, second.status, sameTime.status, third.status],
         times: [t1, t2, t3],
       }),
     );
   } else if (action === "late-partial") {
-    const [t1, t2, t3, t35, t4] = [at(1000), at(2000), at(3000), at(3500), at(4000)];
+    const [t1, t2, t3, t35, t4, t5, t6, t65, t7, t75, t8] = [
+      at(1000),
+      at(2000),
+      at(3000),
+      at(3500),
+      at(4000),
+      at(5000),
+      at(6000),
+      at(6500),
+      at(7000),
+      at(7500),
+      at(8000),
+    ] as const;
     const first = await save({
       ...key,
       kind: "create",
@@ -83,14 +101,53 @@ try {
       reference: null,
     });
     await completeFiles(db, storage, first.transfers);
-    const second = await save({ ...key, kind: "edit", content: "更新後", editedAt: t3 });
-    const third = await save({ ...key, kind: "edit", attachments: [], editedAt: t4 });
-    const fourth = await save({ ...key, kind: "edit", attachments: [], editedAt: t2 });
-    const fifth = await save({ ...key, kind: "edit", content: "差し替え", editedAt: t35 });
+    const results = [
+      first.status,
+      (await save({ ...key, kind: "edit", content: "更新後", editedAt: t3 })).status,
+      (await save({ ...key, kind: "edit", attachments: [], editedAt: t4 })).status,
+      (await save({ ...key, kind: "edit", content: "", editedAt: t5 })).status,
+      (await save({ ...key, kind: "edit", content: "基準", editedAt: t6 })).status,
+      (await save({ ...key, kind: "edit", attachments: [], editedAt: t7 })).status,
+      (
+        await save(
+          {
+            ...key,
+            kind: "create",
+            author: "合成",
+            content: "基準",
+            createdAt: t1,
+            editedAt: t7,
+            attachments: [],
+            reference: null,
+          },
+          "manual",
+        )
+      ).status,
+      (await save({ ...key, kind: "edit", content: "確定版", editedAt: t8 })).status,
+      (
+        await save(
+          {
+            ...key,
+            kind: "create",
+            author: "合成",
+            content: "確定版",
+            createdAt: t1,
+            editedAt: t8,
+            attachments: [],
+            reference: null,
+          },
+          "manual",
+        )
+      ).status,
+      (await save({ ...key, kind: "edit", attachments: [], editedAt: t2 })).status,
+      (await save({ ...key, kind: "edit", content: "差し替え", editedAt: t35 })).status,
+      (await save({ ...key, kind: "edit", content: "遅着本文", editedAt: t65 })).status,
+      (await save({ ...key, kind: "edit", attachments: [file], editedAt: t75 })).status,
+    ];
     console.log(
       JSON.stringify({
-        statuses: [first.status, second.status, third.status, fourth.status, fifth.status],
-        times: [t1, t2, t3, t35, t4],
+        statuses: results,
+        times: [t1, t2, t3, t35, t4, t5, t6, t65, t7, t75, t8],
       }),
     );
   } else throw Error("edit-only / create-only / late-create / late-partial");

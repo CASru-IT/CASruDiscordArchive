@@ -39,6 +39,7 @@ export function Search({
   const refresh = () => setView(nav.snapshot());
   useEffect(() => {
     nav.setCurrentLocation(guild.id, node.id);
+    setView(nav.snapshot());
   }, [nav, guild.id, node.id]);
   useLayoutEffect(() => {
     onModeChange(view.mode === "results");

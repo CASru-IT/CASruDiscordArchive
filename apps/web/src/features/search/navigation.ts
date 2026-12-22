@@ -135,6 +135,7 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
   return {
     snapshot: () => structuredClone(state),
     setCurrentLocation: (guildId, nodeId) => {
+      if (guildId !== current.guildId || nodeId !== current.nodeId) state.mode = "conversation";
       current = { guildId, nodeId };
     },
     updateDraft: (patch) => {

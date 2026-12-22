@@ -38,3 +38,5 @@
 !.github/**/*.md
 !drizzle.config.ts
 !.github/workflows/pr.yml
+
+!compose.yaml

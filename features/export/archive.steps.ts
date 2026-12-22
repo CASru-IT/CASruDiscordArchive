@@ -1369,3 +1369,40 @@ When("次のページの検索対象が消去され同じIDで再取得される
     state.errors.push(error);
   }
 });
+
+When(
+  "DBの対象固定後でPIT取得前に対象の投稿が消去され同じIDで再取得される",
+  async ({ archiveExport }) => {
+    const state = archiveExport.state as ExportContext;
+    try {
+      await runExport(
+        state,
+        {
+          mode: "search",
+          selection: [{ guildId: "1", nodeId: "11" }],
+          search: async () => {
+            const record = state.records.get("1041");
+            if (!record) throw Error("開始時の投稿がありません");
+            state.records.delete("1041");
+            state.records.set("1041", {
+              ...record,
+              versions: [
+                { ...record.versions[0], content: "再取得された別の本文" },
+              ] as FakeRecord["versions"],
+            });
+            return {
+              candidates: true,
+              indexPending: false,
+              ids: (async function* () {
+                yield "1041";
+              })(),
+            };
+          },
+        },
+        { snapshot: true },
+      );
+    } catch (error) {
+      state.errors.push(error);
+    }
+  },
+);

@@ -299,3 +299,27 @@ it("検索結果を表示中に別の会話を選ぶと、検索結果を保持�
   });
   expect(nav.returnToResults()).not.toBeNull();
 });
+
+it("検索欄で条件名と現在の会話の投稿者を候補から入力できる", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: {
+      search: async () => ({ status: "ok", hits: [], nextCursor: null, indexLag: false }),
+    },
+  });
+  nav.openCandidates("学祭 fr");
+  expect(nav.snapshot().candidates.items).toContainEqual(
+    expect.objectContaining({ kind: "filter", label: "from:" }),
+  );
+  nav.selectCandidate();
+  expect(nav.snapshot().draft.query).toBe("学祭 from:");
+  nav.setAuthors(["佐藤", "鈴木"]);
+  nav.openCandidates("学祭 from:佐");
+  expect(nav.snapshot().candidates.items).toContainEqual(
+    expect.objectContaining({ kind: "author", label: "佐藤" }),
+  );
+  nav.selectCandidate();
+  expect(nav.snapshot().draft.query).toBe("学祭 from:佐藤 ");
+});

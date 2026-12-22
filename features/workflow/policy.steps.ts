@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 import { evaluate } from "../../tools/policy.ts";
+import { register } from "../../tools/registration.ts";
 import { Then, When } from "../fixtures.ts";
 
 const title = "feat(archive): 投稿を保存する";
@@ -42,12 +43,28 @@ When("テストと実装が「{word}」のPRを検査する", async ({ policy },
     files: ["packages/archive/src/store.ts"],
     removed: [],
   };
+  const existing = {
+    sha: "c".repeat(40),
+    subject: "test(existing): 保存済み投稿の閲覧を確認する",
+    files: ["features/archive/view.contract.ts"],
+    removed: [] as string[],
+  };
+  const pairs: Record<string, (typeof existing)[]> = {
+    既存検証だけ: [existing],
+    実装後に既存検証: [red, green, existing],
+    既存検証で実装: [existing, green],
+    違反後に既存検証: [green, red, existing],
+    未完了に既存検証: [red, green, { ...red, sha: "d".repeat(40) }, existing],
+    起動処理混在: [{ ...existing, files: [...existing.files, "tools/environment.ts"] }],
+    試験削除: [{ ...existing, removed: existing.files }],
+  };
   const commits =
-    order === "実装先行"
+    pairs[order] ??
+    (order === "実装先行"
       ? [green, red]
       : order === "同じコミット"
         ? [{ ...green, files: [...red.files, ...green.files] }]
-        : [red, green];
+        : [red, green]);
   if (order === "Web設定と混在") red.files.push("infra/web.conf");
   const verification =
     order === "検証の空欄"
@@ -66,4 +83,54 @@ When("テストと実装が「{word}」のPRを検査する", async ({ policy },
 });
 Then("開発順序の検査を「{word}」", async ({ policy }, result: string) => {
   expect(policy.errors.length > 0).toEqual(result === "止める");
+});
+
+When("既存検証の登録で「{word}」を提出する", async ({ policy }, kind: string) => {
+  const target = { pr: 3, branch: change.branch, sha: "a".repeat(40) };
+  const candidate = { sha: target.sha, parent: "b".repeat(40) };
+  const review = {
+    ...target,
+    reviewer: "独立確認者",
+    reason: "保存済み投稿の閲覧",
+    decision: "approve" as const,
+    requirement: "existing" as const,
+    requested: false,
+    milestone: false,
+    unresolved: 0,
+    existing:
+      kind === "記録なし"
+        ? []
+        : [
+            {
+              ...candidate,
+              sha: kind === "別の版" ? "c".repeat(40) : candidate.sha,
+              tests: kind === "対象なし" ? " " : "閲覧例の全行",
+              candidatePassed: kind !== "候補版で失敗",
+              finalPassed: kind !== "最終版で失敗",
+            },
+          ],
+  };
+  let published = false;
+  try {
+    register(review, {
+      inspect: () => ({
+        ...target,
+        requested: false,
+        pending: false,
+        checked: true,
+        existing: [candidate],
+      }),
+      save: () => "record",
+      publish: () => {
+        published = true;
+      },
+      merge: () => {},
+    });
+  } catch (error) {
+    expect(String(error)).toContain("承認条件");
+  }
+  if (!published) policy.errors.push("未承認");
+});
+Then("承認登録を「{word}」", async ({ policy }, result: string) => {
+  expect(policy.errors.length > 0).toBe(result === "止める");
 });

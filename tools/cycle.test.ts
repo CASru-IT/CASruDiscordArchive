@@ -79,3 +79,33 @@ it.each([
   expect(errors([code, red])).not.toEqual([]);
   expect(errors([{ ...red, files: [...red.files, path] }])).not.toEqual([]);
 });
+
+const existing = { ...red, sha: "e".repeat(40), subject: "test(existing): 既存の条件を網羅する" };
+it("テスト専用の補助と資料を使って既存動作を検証できる", () => {
+  expect(
+    errors([
+      red,
+      green,
+      { ...existing, files: ["features/search/navigation.contract.ts", "docs/ui.md"] },
+    ]),
+  ).toEqual([]);
+});
+it.each([
+  "tools/environment.ts",
+  "tools/verify.ts",
+  "infra/web.conf",
+  "package.json",
+  "other.json",
+])("既存検証だけでも実装や検査器の混在を拒否する %s", (path) => {
+  expect(errors([{ ...existing, files: [...existing.files, path] }])).not.toEqual([]);
+});
+it("資料だけの既存検証、試験削除と通常試験の取り残しを拒否する", () => {
+  for (const commits of [
+    [{ ...existing, files: ["docs/ui.md"] }],
+    [{ ...existing, removed: red.files }],
+    [red, green, { ...red, sha: "d".repeat(40) }],
+    [red, green, existing, { ...green, sha: "f".repeat(40) }],
+  ]) {
+    expect(errors(commits)).not.toEqual([]);
+  }
+});

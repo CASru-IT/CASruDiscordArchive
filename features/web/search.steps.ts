@@ -333,6 +333,41 @@ Then("投稿の読み込み中と分かり、応答後に該当投稿が表示�
   await expect(backToResults(page)).toBeVisible();
 });
 
+When(
+  "二つのサーバーに同名の投稿者が保存され、別チャンネルから範囲を指定して投稿者候補を開く",
+  async ({ page, demo }) => {
+    await signIn(demo);
+    expect((await request(demo, "PUT", "guilds/1", { enabled: true })).status).toBe(200);
+    expect((await request(demo, "PUT", "guilds/2", { enabled: true })).status).toBe(200);
+    await fetchHistory(demo, "101", 1);
+    await fetchHistory(demo, "201", 1);
+    await open(page, () => page.reload());
+    await choose(page, "お知らせ");
+    const input = searchBar(page);
+    await input.fill("雑談");
+    await candidateList(page)
+      .getByRole("option")
+      .filter({ hasText: "CASる" })
+      .first()
+      .getByRole("button")
+      .click();
+    await input.fill("学祭準備室");
+    await candidateList(page)
+      .getByRole("option")
+      .filter({ hasText: "サーバー全体" })
+      .getByRole("button")
+      .click();
+    await input.fill("from:小林");
+  },
+);
+Then("二つのサーバーの所属とID不明の案内を持つ候補が表示される", async ({ page }) => {
+  const option = candidateList(page).getByRole("option").filter({ hasText: "小林 葵" });
+  await expect(option).toHaveCount(1);
+  await expect(option).toContainText("CASる");
+  await expect(option).toContainText("学祭準備室");
+  await expect(option).toContainText("ID不明");
+});
+
 When("二件の投稿を検索し一件を開いてから別の投稿を消去する", async ({ page, demo }) => {
   await sendPost(page, "議事録");
   await button(page, "模擬投稿を送る").click();

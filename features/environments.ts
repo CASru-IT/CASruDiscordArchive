@@ -2,8 +2,8 @@ import { environment, sessionId } from "../tools/environment.ts";
 import { until } from "../tools/until.integration.ts";
 import type { Demo } from "./deployment.ts";
 
-// Scenarios that change which services run leave an environment that cannot be reset.
-const disruptive = new Set(["build", "down", "kill", "restart", "rm", "stop", "up"]);
+// Anything else may change which services run, and then the environment cannot be reset.
+const harmless = new Set(["exec", "logs", "port", "ps"]);
 
 // Starting every service is the slowest part of a scenario, so keep them and replace the data.
 export function reusable(image: string) {
@@ -25,8 +25,9 @@ export function reusable(image: string) {
   // New containers drop sessions, login limits, logs and temporary files.
   async function reset({ env, url }: NonNullable<typeof current>) {
     const files = "chmod 755 /attachments && find /attachments -mindepth 1 -delete";
-    env.compose("exec", "-T", "-u", "root", "bot", "sh", "-c", files);
+    // Nothing may still be writing when the files go.
     env.compose("rm", "--stop", "--force", "api", "bot", "migrate");
+    env.compose("run", "--rm", "--no-deps", "-T", "-u", "root", "bot", "sh", "-c", files);
     for (const sql of ["drop database archive with (force)", "create database archive"])
       env.compose("exec", "-T", "db", "psql", "-U", "archive", "-d", "postgres", "-c", sql);
     env.compose("up", "--no-build", "--wait", "--wait-timeout", "210", "web");
@@ -50,12 +51,20 @@ export function reusable(image: string) {
         env: {
           ...env,
           compose: (...args) => {
-            disturbed ||= disruptive.has(args[0] ?? "");
+            disturbed ||= !harmless.has(args[0] ?? "");
             return env.compose(...args);
           },
           up: (...args) => {
             disturbed = true;
             return env.up(...args);
+          },
+          down: () => {
+            disturbed = true;
+            return env.down();
+          },
+          lost: () => {
+            disturbed = true;
+            env.lost();
           },
         },
       };

@@ -152,7 +152,7 @@ it("出力ごとにRustのZIP64子プロセスを起動し、UTF-8と複数エ�
   expect(parsed.entries.get("files/1/2")?.data.toString("utf8")).toBe("chunk-1-chunk-2");
 });
 
-it("圧縮されにくいデータで消費側停止中にバックプレッシャーが働き、再開後に全バイトが届く", async () => {
+it("全入力の完了前に本体の出力を始め、消費側停止中はバックプレッシャーが働き、再開後に全バイトが届く", async () => {
   const createZipper = await loadZipper();
   const controller = new AbortController();
   const session = createZipper().open(controller.signal);
@@ -170,9 +170,9 @@ it("圧縮されにくいデータで消費側停止中にバックプレッシ�
 
   let producedChunks = 0;
   let writeFinished = false;
-  let firstProduced!: () => void;
-  const started = new Promise<void>((resolve) => {
-    firstProduced = resolve;
+  let releaseInput!: () => void;
+  const inputGate = new Promise<void>((resolve) => {
+    releaseInput = resolve;
   });
 
   const writeDone = (async () => {
@@ -180,8 +180,8 @@ it("圧縮されにくいデータで消費側停止中にバックプレッシ�
       "files/1/incompressible",
       (async function* () {
         for (const chunk of sampleChunks) {
+          if (producedChunks === totalChunks / 2) await inputGate;
           producedChunks++;
-          if (producedChunks === 1) firstProduced();
           yield chunk;
         }
       })(),
@@ -190,16 +190,43 @@ it("圧縮されにくいデータで消費側停止中にバックプレッシ�
     writeFinished = true;
   })();
 
-  // Consumer intentionally paused before reading any chunk from session.output.
-  await started;
-  // Yield a few event-loop turns without wall-clock timeouts; pipe backpressure must block producer.
-  for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve));
+  // The second half of the input stays gated until entry data (far more than a ZIP header) arrives,
+  // so an implementation that collects the whole input first can never get past this loop.
+  const received: Buffer[] = [];
+  let receivedBytes = 0;
+  const reader = session.output[Symbol.asyncIterator]();
+  while (receivedBytes <= chunkSize) {
+    const next = await reader.next();
+    if (next.done) throw new Error("output ended before the input was completed");
+    received.push(Buffer.from(next.value));
+    receivedBytes += next.value.byteLength;
+  }
+  expect(producedChunks).toBeLessThanOrEqual(totalChunks / 2);
+
+  // Stop reading, release the input, then let a later export of the same data run to completion.
+  // That completion is the signal at which the stopped export must still be held back.
+  releaseInput();
+  const later = createZipper().open(controller.signal);
+  const laterWritten = (async () => {
+    await later.addEntry(
+      "files/1/incompressible",
+      (async function* () {
+        yield* sampleChunks;
+      })(),
+    );
+    await later.finish();
+  })();
+  for await (const _ of later.output) {
+    // drain
+  }
+  await laterWritten;
   expect(writeFinished).toBe(false);
   expect(producedChunks).toBeLessThan(totalChunks);
 
   // Resume consuming until EOF.
-  const received: Buffer[] = [];
-  for await (const chunk of session.output) received.push(Buffer.from(chunk));
+  for (let next = await reader.next(); !next.done; next = await reader.next()) {
+    received.push(Buffer.from(next.value));
+  }
   await writeDone;
 
   expect(producedChunks).toBe(totalChunks);

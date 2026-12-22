@@ -147,6 +147,31 @@ function createState(): ExportContext {
   };
 }
 
+// Holds its resource from the moment it is opened, like a real file handle. Unlike a generator,
+// return() and destroy() release it even when no chunk has been read yet.
+function openTrackedFile(state: ExportContext, key: string, bytes: Uint8Array) {
+  const mid = Math.max(1, Math.floor(bytes.length / 2));
+  const chunks = [bytes.subarray(0, mid), bytes.subarray(mid)];
+  state.openStreams.add(key);
+  const release = () => {
+    chunks.length = 0;
+    if (state.openStreams.delete(key)) state.closedStreams.push(key);
+  };
+  const iterator = {
+    async next(): Promise<IteratorResult<Uint8Array>> {
+      const value = chunks.shift();
+      if (value) return { done: false, value };
+      release();
+      return { done: true, value: undefined };
+    },
+    async return(): Promise<IteratorResult<Uint8Array>> {
+      release();
+      return { done: true, value: undefined };
+    },
+  };
+  return { [Symbol.asyncIterator]: () => iterator, return: iterator.return, destroy: release };
+}
+
 function makeFakeZipper(
   state: ExportContext,
   hooks?: {
@@ -271,17 +296,7 @@ async function runExport(
         const bytes = state.storage.get(key);
         if (!bytes) return undefined;
         await options?.onOpenFile?.(key);
-        state.openStreams.add(key);
-        return (async function* () {
-          try {
-            const mid = Math.max(1, Math.floor(bytes.length / 2));
-            yield bytes.subarray(0, mid);
-            yield bytes.subarray(mid);
-          } finally {
-            state.openStreams.delete(key);
-            state.closedStreams.push(key);
-          }
-        })();
+        return openTrackedFile(state, key, bytes);
       },
       zipper: makeFakeZipper(state, {
         onEntryStart: options?.onEntryStart,
@@ -1044,6 +1059,86 @@ Then(
     expect(state.zip.emittedChunks.has("manifest.json")).toBe(false);
     expect(state.openedKeys).not.toContain("88888888-8888-4888-8888-888888888888");
     expect(state.openStreams.size).toBe(0);
+  },
+);
+
+Given("最後に添付のない投稿も保存されている", ({ archiveExport }) => {
+  const state = archiveExport.state as ExportContext;
+  const at = new Date("2026-03-04T00:02:00Z");
+  state.records.set("1042", {
+    id: "1042",
+    guildId: "1",
+    channelId: "11",
+    author: "湊",
+    createdAt: at,
+    deletedAt: null,
+    current: 1,
+    reference: null,
+    versions: [
+      { revision: 1, at, current: true, content: "添付のない3件目の本文", attachments: [] },
+    ],
+  });
+});
+
+// Erases the post at the exact moment the first chunk of 1040's attachment has been sent.
+async function eraseDuringFirstFile(state: ExportContext, erasedId: string) {
+  requireExportArchive();
+  try {
+    await runExport(
+      state,
+      { mode: "hierarchy", selection: [{ guildId: "1", nodeId: "11" }], includeThreads: false },
+      {
+        onChunk: (name) => {
+          if (name === "files/1040/601") state.records.delete(erasedId);
+        },
+      },
+    );
+  } catch (error) {
+    state.errors.push(error);
+  }
+}
+
+function expectErasedMidFile(state: ExportContext) {
+  expect(state.errors).toHaveLength(1);
+  expect(state.errors[0]).toMatchObject({ name: "ExportAbortedError", reason: "erased" });
+  expect(state.zip.emittedChunks.has("files/1040/601")).toBe(true);
+  expect(state.zip.emittedChunks.has("files/1041/602")).toBe(false);
+  expect(state.zip.emittedChunks.has("manifest.json")).toBe(false);
+  expect(state.zip.aborted).toBe(true);
+  expect(state.zip.finished).toBe(false);
+  expect(state.openStreams.size).toBe(0);
+}
+
+When("1件目の添付の1チャンク目を送出した後に1件目が消去される", async ({ archiveExport }) => {
+  await eraseDuringFirstFile(archiveExport.state as ExportContext, "1040");
+});
+
+Then(
+  "消去された添付の2チャンク目と後続の添付やmanifest.jsonを送らずに中断し、ZIP子プロセスと開いた資源を解放する",
+  ({ archiveExport }) => {
+    const state = archiveExport.state as ExportContext;
+    expectErasedMidFile(state);
+    const sent = Buffer.concat(state.zip.emittedChunks.get("files/1040/601") ?? []);
+    expect(sent.toString("utf8")).toBe("first-fil");
+  },
+);
+
+When(
+  "全投稿の本文を送出した後、1件目の添付を送出中に添付のない投稿が消去される",
+  async ({ archiveExport }) => {
+    await eraseDuringFirstFile(archiveExport.state as ExportContext, "1042");
+  },
+);
+
+Then(
+  "後続の添付やmanifest.jsonを送らずに中断し、ZIP子プロセスと開いた資源を解放する",
+  ({ archiveExport }) => {
+    const state = archiveExport.state as ExportContext;
+    // The erased post's body had already gone out, so only a re-check of sent posts can stop this.
+    expect(state.zip.entries.get("messages.json")?.toString("utf8")).toContain(
+      "添付のない3件目の本文",
+    );
+    expectErasedMidFile(state);
   },
 );
 

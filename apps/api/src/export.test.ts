@@ -44,7 +44,10 @@ it("クライアント切断で出力処理のAbortSignalを発火し、途中�
   const aborted = new Promise<void>((resolve) => {
     signalAborted = resolve;
   });
-  let streamClosed = false;
+  let outputReleased!: () => void;
+  const released = new Promise<void>((resolve) => {
+    outputReleased = resolve;
+  });
   let mode: "hang" | "abort-mid-stream" = "hang";
 
   const app = await asAdmin({
@@ -62,7 +65,7 @@ it("クライアント切断で出力処理のAbortSignalを発火し、途中�
                 else signal.addEventListener("abort", () => resolve());
               });
             } finally {
-              streamClosed = true;
+              outputReleased();
             }
           })(),
         };
@@ -125,7 +128,8 @@ it("クライアント切断で出力処理のAbortSignalを発火し、途中�
     expect(status1).toBe(200);
     await aborted;
     expect(disconnectSignal?.aborted).toBe(true);
-    expect(streamClosed).toBe(true);
+    // Resolves only from the generator's finally, however many turns the cleanup takes.
+    await released;
 
     // 2. Mid-stream abort/erasure must abort the HTTP response rather than finishing cleanly as a valid ZIP.
     mode = "abort-mid-stream";

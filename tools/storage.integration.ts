@@ -216,7 +216,17 @@ try {
         filtered.limit = ((...limits: Parameters<typeof filtered.limit>) => {
           const result = limit(...limits);
           return Promise.resolve(result).then(async (rows) => {
-            await erase(db, { remove: async () => {} }, aroundGuild, aroundChannel, "980005", true);
+            assert.deepEqual(
+              await erase(
+                db,
+                { remove: async () => {} },
+                aroundGuild,
+                aroundChannel,
+                "980005",
+                true,
+              ),
+              { blocked: true, pending: 0 },
+            );
             return rows;
           }) as unknown as typeof result;
         }) as typeof filtered.limit;
@@ -227,8 +237,7 @@ try {
     return query;
   }) as typeof db.select;
   const raced = await timeline(racing, aroundGuild, aroundChannel, "980005");
-  assert.ok(raced === null || raced.some((row) => row.id === "980005"));
-  await sql`DELETE FROM messages WHERE id = ${"980005"}`;
+  assert.equal(raced, null);
   assert.equal(await timeline(db, aroundGuild, aroundChannel, "980005"), null);
   const otherGuild = "9892",
     otherChannel = "9893";

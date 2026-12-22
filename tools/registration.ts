@@ -1,9 +1,16 @@
 import { confirmed, type Target } from "./confirmation.ts";
 
-import { existingTest } from "./cycle.ts";
+import { existingFix, existingTest } from "./cycle.ts";
 
-type Candidate = { sha: string; parent: string };
-type Evidence = Candidate & { tests: string; candidatePassed: boolean; finalPassed: boolean };
+type Candidate = { sha: string; parent: string; fix?: boolean };
+type Evidence = {
+  sha: string;
+  parent: string;
+  parentFailed?: boolean;
+  tests: string;
+  candidatePassed: boolean;
+  finalPassed: boolean;
+};
 type History = { base: string; head: string; count: number };
 type Commit = { sha: string; parents: string[]; subject: string };
 
@@ -34,6 +41,7 @@ export function inspectHistory(read: () => Commit[]) {
         throw Error("履歴が連続していません");
       seen.add(sha);
       if (existingTest(subject)) candidates.push({ sha, parent });
+      if (existingFix(subject)) candidates.push({ sha, parent, fix: true });
       parent = sha;
     }
     if (parent !== head) throw Error("最新のコミットが一致しません");
@@ -44,14 +52,17 @@ export function inspectHistory(read: () => Commit[]) {
 
 function verified(candidates: Candidate[] = [], evidence: Evidence[] = []) {
   if (!Array.isArray(evidence) || candidates.length !== evidence.length) return false;
-  const expected = new Map(candidates.map((item) => [item.sha, item.parent]));
+  const expected = new Map(candidates.map((item) => [item.sha, item]));
   return evidence.every(
     (item) =>
       item &&
       item.candidatePassed === true &&
       item.finalPassed === true &&
       present(item.tests) &&
-      expected.get(item.sha) === item.parent &&
+      expected.get(item.sha)?.parent === item.parent &&
+      (expected.get(item.sha)?.fix
+        ? item.parentFailed === true
+        : item.parentFailed === undefined) &&
       expected.delete(item.sha),
   );
 }
@@ -117,7 +128,7 @@ export function record(review: Review) {
     `承認理由　${review.reason}`,
     ...(review.existing ?? []).map(
       (item) =>
-        `既存検証　\`${item.parent}\` → \`${item.sha}\`　候補版と最終版で成功　${item.tests}`,
+        `既存検証　\`${item.parent}\` → \`${item.sha}\`　${item.parentFailed ? "親で失敗、" : ""}候補版と最終版で成功　${item.tests}`,
     ),
     human
       ? `人間による確認　${human.reviewer} がチャットで了承。 ${human.result}`

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { attempt } from "./coverage-record.ts";
-import type { Revision } from "./cycle.ts";
+import { commitSubject, type Revision } from "./cycle.ts";
 import { command } from "./environment.ts";
 import { evaluate, impact, linked } from "./policy.ts";
 
@@ -15,7 +15,7 @@ function history(base: string, head: string): Revision[] {
   return hashes.split("\n").map((sha) => {
     if (command("git", "show", "-s", "--format=%P", sha).split(" ").length !== 1)
       throw Error("開発順序を確認できるようにPRの履歴を直線にしてください");
-    const subject = command("git", "show", "-s", "--format=%s", sha);
+    const subject = commitSubject(command("git", "show", "-s", "--format=%B", sha));
     const paths = command(
       "git",
       "diff",

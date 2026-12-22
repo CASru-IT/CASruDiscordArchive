@@ -2,6 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
+import { commitSubject } from "./cycle.ts";
 import { branchIssue, linked } from "./policy.ts";
 import { inspectHistory, queueSquash, type Review, register } from "./registration.ts";
 
@@ -66,7 +67,7 @@ const candidates = inspectHistory(() => {
     .map((row: { sha: string; parents: { sha: string }[]; commit: { message: string } }) => ({
       sha: row.sha,
       parents: row.parents.map((parent) => parent.sha),
-      subject: row.commit.message.split("\n")[0],
+      subject: commitSubject(row.commit.message),
     }));
 });
 

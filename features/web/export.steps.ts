@@ -278,7 +278,6 @@ When("「議事録」を書き出し、応答が届く前にログアウトす�
   await check(page, "議事録", "書き出す").check();
   await expect(targets(page)).toHaveCount(2);
   const cancelled = page.waitForEvent("requestfailed", (r) => r.url().endsWith("/api/exports"));
-  cancelled.catch(() => {});
   const held = await holdResponse(page, exportRoute);
   await save(page).click();
   await held.ready;
@@ -287,8 +286,13 @@ When("「議事録」を書き出し、応答が届く前にログアウトす�
   expect(await targets(page).count()).toBe(0);
   expect(await outcome(page).count()).toBe(0);
   expect(downloads).toEqual([]);
-  // A cancelled transfer cannot receive the response; still release the route in either case.
-  pending.set(page, { downloads, settle: () => Promise.race([held.release(), cancelled]) });
+  pending.set(page, {
+    downloads,
+    settle: async () => {
+      await cancelled;
+      await held.releaseAfterFailure();
+    },
+  });
 });
 async function expectNothingLeft(page: Page) {
   await expect(login(page)).toBeVisible();

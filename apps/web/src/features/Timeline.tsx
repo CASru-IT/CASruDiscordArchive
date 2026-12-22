@@ -57,12 +57,13 @@ export function Timeline({
   const list = useMessageList(rows?.at(-1)?.id, rows?.length);
   const conversation = useRef<HTMLDivElement>(null);
   const restoreFocus = useRef(false);
-  useLayoutEffect(() => {
+  const centerTarget = useCallback(() => {
     if (highlight && rows?.some((row) => row.id === highlight))
       conversation.current
         ?.querySelector(`[data-message-id="${CSS.escape(highlight)}"]`)
         ?.scrollIntoView({ block: "center" });
   }, [highlight, rows]);
+  useLayoutEffect(centerTarget, [centerTarget]);
   function removed(id: string, result: Erasure | null) {
     removeSearchHit(id);
     restoreFocus.current = true;
@@ -115,6 +116,14 @@ export function Timeline({
         className="scroll conversation"
         aria-label="メッセージ一覧"
         tabIndex={-1}
+        onTransitionEnd={(event) => {
+          if (
+            event.target === event.currentTarget &&
+            event.propertyName === "flex-grow" &&
+            !showResults
+          )
+            centerTarget();
+        }}
       >
         <div className="conversation-status" role="status" aria-live="polite">
           <LoadStatus

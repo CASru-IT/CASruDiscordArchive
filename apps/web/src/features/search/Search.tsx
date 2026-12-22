@@ -306,42 +306,42 @@ export function Search({
           }}
         />
         <button type="submit">検索</button>
-      </form>
-      <div
-        id="search-candidates"
-        role="listbox"
-        aria-label="検索候補"
-        className="search-candidates"
-        data-open={view.candidates.open}
-        inert={!view.candidates.open}
-        aria-hidden={!view.candidates.open}
-      >
-        {view.candidates.items.map((item, i) => (
-          <div
-            key={item.key}
-            id={`search-candidate-${i}`}
-            role="option"
-            tabIndex={-1}
-            aria-selected={i === view.candidates.activeIndex}
-          >
-            <button
-              type="button"
-              onClick={() => {
-                while (nav.snapshot().candidates.activeIndex !== i) nav.moveCandidate(1);
-                nav.selectCandidate();
-                refresh();
-              }}
+        <div
+          id="search-candidates"
+          role="listbox"
+          aria-label="検索候補"
+          className="search-candidates"
+          data-open={view.candidates.open}
+          inert={!view.candidates.open}
+          aria-hidden={!view.candidates.open}
+        >
+          {view.candidates.items.map((item, i) => (
+            <div
+              key={item.key}
+              id={`search-candidate-${i}`}
+              role="option"
+              tabIndex={-1}
+              aria-selected={i === view.candidates.activeIndex}
             >
-              {item.label} {item.kind === "place" && <small>{item.affiliation}</small>}
-              {item.kind === "filter" && <small>{item.description}</small>}
-              {item.kind === "author" && <small>{item.affiliation}</small>}
-            </button>
-          </div>
-        ))}
-        <p role="status">
-          <CrossfadeText>{candidateError}</CrossfadeText>
-        </p>
-      </div>
+              <button
+                type="button"
+                onClick={() => {
+                  while (nav.snapshot().candidates.activeIndex !== i) nav.moveCandidate(1);
+                  nav.selectCandidate();
+                  refresh();
+                }}
+              >
+                {item.label} {item.kind === "place" && <small>{item.affiliation}</small>}
+                {item.kind === "filter" && <small>{item.description}</small>}
+                {item.kind === "author" && <small>{item.affiliation}</small>}
+              </button>
+            </div>
+          ))}
+          <p role="status">
+            <CrossfadeText>{candidateError}</CrossfadeText>
+          </p>
+        </div>
+      </form>
       <section ref={scopeList} className="search-scopes" aria-label="検索範囲">
         {scopes.map(({ root, leaving, slot }, position) => {
           const g = guilds.find((item) => item.id === root.guildId);

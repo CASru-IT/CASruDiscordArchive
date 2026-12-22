@@ -104,8 +104,18 @@ export async function prepareExportGuard(
   let verified = 0n;
   try {
     if (searchSnapshot) {
-      Object.assign(connection, { options: client.options });
-      snapshotDb = drizzle(connection as unknown as SqlClient) as Database;
+      const cancellable = new Proxy(connection, {
+        get(target, key, receiver) {
+          if (key === "options") return client.options;
+          if (key === "unsafe")
+            return (...args: Parameters<SqlClient["unsafe"]>) => {
+              const query = target.unsafe(...args);
+              return signal ? query.signal(signal) : query;
+            };
+          return Reflect.get(target, key, receiver);
+        },
+      });
+      snapshotDb = drizzle(cancellable as unknown as SqlClient) as Database;
     }
     await connection`begin isolation level repeatable read`.signal(signal);
     transactionOpen = true;

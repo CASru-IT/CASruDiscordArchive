@@ -167,6 +167,7 @@ export function searchIndex(
         known?: Readonly<Record<string, boolean>>;
       }[],
       deadline?: number,
+      signal?: AbortSignal,
     ) {
       const results: { exists: boolean; matches: boolean }[] = [];
       const started = Date.now();
@@ -299,7 +300,9 @@ export function searchIndex(
             redirect: "error",
             headers: { "content-type": "application/x-ndjson" },
             body: lines.join("\n") + "\n",
-            signal: AbortSignal.timeout(remaining + 2000),
+            signal: signal
+              ? AbortSignal.any([signal, AbortSignal.timeout(remaining + 2000)])
+              : AbortSignal.timeout(remaining + 2000),
           });
           if (!response.ok) {
             const body = await response.json().catch(() => ({}));

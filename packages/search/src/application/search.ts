@@ -57,6 +57,7 @@ export type SearchIndex = {
       known?: Readonly<Record<string, boolean>>;
     }[],
     deadline?: number,
+    signal?: AbortSignal,
   ): Promise<{ snapshot: string; results: { exists: boolean; matches: boolean }[] }>;
 
   close(snapshot: string): Promise<void>;
@@ -149,6 +150,7 @@ export function createSearch(ports: SearchPorts, { pageSize = 100 }: { pageSize?
     setSnapshot: (value: string) => void,
     deadline?: number,
     snapshotPosts?: SearchPorts["posts"],
+    signal?: AbortSignal,
   ) {
     const regex = (c: SearchCondition): string | undefined =>
       c.type === "regex"
@@ -258,7 +260,13 @@ export function createSearch(ports: SearchPorts, { pageSize = 100 }: { pageSize?
       }
     }
     if (pending.length && ports.index.verifyVersions) {
-      const result = await ports.index.verifyVersions(getSnapshot(), query, pending, deadline);
+      const result = await ports.index.verifyVersions(
+        getSnapshot(),
+        query,
+        pending,
+        deadline,
+        signal,
+      );
       setSnapshot(result.snapshot);
       const missing = new Set<string>();
       for (let i = 0; i < pending.length; i++) {
@@ -329,6 +337,7 @@ export function createSearch(ports: SearchPorts, { pageSize = 100 }: { pageSize?
                     },
                     deadline,
                     snapshotPosts,
+                    signal,
                   )
                 ).map((row) => row.id)
               : candidateIds;

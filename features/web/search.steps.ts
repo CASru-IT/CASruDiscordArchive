@@ -1017,3 +1017,83 @@ Then("保存した検索範囲だけが表示され古い残像は現れない",
   await expect(scope.locator('[data-leaving="true"]')).toHaveCount(0);
   await expect(scope).not.toContainText("お知らせ");
 });
+
+When("三つの範囲の先頭を退場途中で再追加する", async ({ page }) => {
+  const input = searchBar(page);
+  for (const name of ["お知らせ", "議事録"]) {
+    await input.fill(name);
+    await candidateList(page)
+      .getByRole("option")
+      .filter({ hasText: "CASる" })
+      .first()
+      .getByRole("button")
+      .click();
+  }
+  const scope = page.getByRole("region", { name: "検索範囲" });
+  await expect(scope.getByRole("button")).toHaveCount(3);
+  await page.addStyleTag({
+    content:
+      '.search-scope-chip[data-leaving="true"], .search-scope-chip[data-returning="true"] { animation-play-state: paused !important; }',
+  });
+  await scope.getByRole("button").first().click();
+  const leaving = scope.locator('[data-leaving="true"]');
+  await expect(leaving).toHaveCount(1);
+  await leaving.evaluate((el) => {
+    const animation = el
+      .getAnimations()
+      .find((a) => a instanceof CSSAnimation && a.animationName === "search-scope-out");
+    if (!animation) throw Error("退場アニメーションがありません");
+    animation.currentTime = Number(animation.effect?.getTiming().duration) / 2;
+  });
+  const positions = await scope
+    .getByRole("button")
+    .evaluateAll((nodes) => nodes.map((el) => el.getBoundingClientRect().x));
+  await input.fill("雑談");
+  await candidateList(page)
+    .getByRole("option")
+    .filter({ hasText: "CASる" })
+    .first()
+    .getByRole("button")
+    .click();
+  const returning = scope.locator('[data-returning="true"]');
+  const after = await scope
+    .getByRole("button")
+    .filter({ hasNotText: "雑談" })
+    .evaluateAll((nodes) => nodes.map((el) => el.getBoundingClientRect().x));
+  expect(after).toEqual(positions);
+  await expect(returning).toHaveCount(1);
+});
+Then("残る範囲はその位置から滑らかに戻る", async ({ page }) => {
+  const returning = page.locator('.search-scope-chip[data-returning="true"]');
+  const animation = await returning.evaluate((el) =>
+    el
+      .getAnimations()
+      .some((a) => a instanceof CSSAnimation && a.animationName === "search-scope-return"),
+  );
+  expect(animation).toBe(true);
+});
+When("範囲を退場途中で検索を閉じ、別の場所と元の場所を順に開く", async ({ page }) => {
+  const input = searchBar(page);
+  await input.fill("お知らせ");
+  await candidateList(page)
+    .getByRole("option")
+    .filter({ hasText: "CASる" })
+    .first()
+    .getByRole("button")
+    .click();
+  await search(page, "展示");
+  await page.addStyleTag({
+    content: '.search-scope-chip[data-leaving="true"] { animation-play-state: paused !important; }',
+  });
+  const scope = page.getByRole("region", { name: "検索範囲" });
+  await scope.getByRole("button").filter({ hasText: "お知らせ" }).click();
+  await expect(scope.locator('[data-leaving="true"]')).toHaveCount(1);
+  await button(page, "検索を閉じる").click();
+  await choose(page, "お知らせ");
+  await choose(page, "雑談");
+});
+Then("閉じる前の退場範囲は再び現れない", async ({ page }) => {
+  const scope = page.getByRole("region", { name: "検索範囲" });
+  await expect(scope.locator('[data-leaving="true"]')).toHaveCount(0);
+  await expect(scope).not.toContainText("お知らせ");
+});

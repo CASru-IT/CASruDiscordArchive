@@ -34,7 +34,7 @@ When("2つのサーバーを有効にして手動取得で別の場所を選び�
   await enable();
   await button(page, "学祭準備室").click();
   await enable();
-  await expect(manual(page)).toBeVisible({ timeout: 5000 });
+  await expect(manual(page)).toBeVisible();
   await manual(page).click();
   await check(page, "春の展示会").check();
   await button(page, "CASる").click();
@@ -104,7 +104,7 @@ When("実行中のBotが止まり管理画面を開き直す", async ({ page, de
 });
 Then("中断した依頼を手動で再開でき、場所ごとに走査数、追加数と理由が分かる", async ({ page }) => {
   await button(page, "再開する").click();
-  await expect(settings(page)).toContainText("部分完了", { timeout: 20000 });
+  await expect(settings(page)).toContainText("部分完了");
   const report = settings(page).getByRole("region", { name: "対象別の進捗" });
   await expect(report).toContainText(/議事録.*2件走査.*2件追加/s);
   await expect(report).toContainText(/春の展示会.*1件走査.*1件追加.*終端/s);

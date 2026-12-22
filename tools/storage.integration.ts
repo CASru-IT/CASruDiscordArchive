@@ -1,5 +1,4 @@
 import { strict as assert } from "node:assert";
-import { setTimeout as wait } from "node:timers/promises";
 import type { IncomingObservation as Observation } from "@casru/archive";
 import { history, persist, timeline } from "@casru/archive/postgres";
 import { connect } from "@casru/db";
@@ -39,22 +38,23 @@ try {
   };
   assert.equal(await save(event), "skipped");
   await enable(db, guildId, true);
-  event.createdAt = new Date().toISOString();
+  const stored = () => db.transaction((tx) => readGuild(tx, guildId));
+  const enabledSince = (await stored())?.enabledSince;
+  assert.ok(enabledSince);
+  event.createdAt = enabledSince;
   const both = await Promise.all([save(event), save(event, "manual")]);
   assert.deepEqual(both.sort(), ["existing", "new"]);
   await counts(event.id, 1);
+  const after = (ms: number) => new Date(Date.parse(enabledSince) + ms).toISOString();
   const edit = {
     ...event,
     kind: "edit" as const,
-    editedAt: new Date(Date.now() + 5000).toISOString(),
+    editedAt: after(5000),
     content: "新版",
   };
   assert.equal(await save(edit), "revision");
   assert.equal(await save(edit), "existing");
-  assert.equal(
-    await save({ ...edit, content: "中間", editedAt: new Date(Date.now() + 2000).toISOString() }),
-    "revision",
-  );
+  assert.equal(await save({ ...edit, content: "中間", editedAt: after(2000) }), "revision");
   assert.equal((await timeline(db, guildId, channelId))[0]?.content, "新版");
   assert.equal(await save({ ...edit, id: "9103" }), "skipped");
   assert.equal(await save({ ...event, kind: "delete" }), "deleted");
@@ -78,10 +78,7 @@ try {
     true,
   );
   assert.equal(
-    await save(
-      { ...already, content: "", editedAt: new Date(Date.now() + 10000).toISOString() },
-      "manual",
-    ),
+    await save({ ...already, content: "", editedAt: after(10000) }, "manual"),
     "revision",
   );
   assert.equal(await save(already, "manual"), "existing");
@@ -121,9 +118,7 @@ try {
     ...event,
     id: "9107",
     channelId: "9110",
-    createdAt: new Date().toISOString(),
   };
-  await wait(5);
   await discover(db, {
     id: guildId,
     name: "試験",
@@ -149,10 +144,12 @@ try {
     (await history(db, guildId, firstPost.channelId, firstPost.id))[0]?.content,
     firstPost.content,
   );
-  await wait(5);
   await setRule(db, guildId, channelId, "inherit");
-  assert.equal(await save({ ...firstPost, id: "9108" }), "skipped");
-  assert.equal(await save({ ...event, id: "9106" }), "skipped");
+  const since = (await stored())?.nodes.find((n) => n.id === channelId)?.since;
+  assert.ok(since);
+  const createdAt = new Date(Date.parse(since) - 1).toISOString();
+  assert.equal(await save({ ...firstPost, id: "9108", createdAt }), "skipped");
+  assert.equal(await save({ ...event, id: "9106", createdAt }), "skipped");
   assert.equal(await save({ ...event, id: "9106" }, "manual"), "new");
   for (const state of ["unavailable", "left", "removed"] as const) {
     await markSource(db, { guildId, channelId, state });

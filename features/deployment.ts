@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { JobProgress } from "@casru/backfill";
 import { expect } from "@playwright/test";
+import "../tools/connection.integration.ts";
 import { login } from "../tools/auth.integration.ts";
 import type { environment } from "../tools/environment.ts";
 
@@ -66,9 +67,7 @@ export async function readJob(demo: Demo, id: string) {
   return job;
 }
 export async function finishedJob(demo: Demo, id: string) {
-  await expect
-    .poll(async () => (await readJob(demo, id)).state, { timeout: 60000 })
-    .not.toMatch(/queued|running/);
+  await expect.poll(async () => (await readJob(demo, id)).state).not.toMatch(/queued|running/);
   return readJob(demo, id);
 }
 export async function fetchHistory(demo: Demo, channelId: string, limit: number | null) {

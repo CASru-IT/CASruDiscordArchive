@@ -19,18 +19,26 @@ it.each([400, 401, 403, 404, 409, 429, 500, 503])(
   },
 );
 it("全送信先の応答を待ち、一つでも失敗すれば完了しない", async () => {
-  const order: string[] = [];
+  let respond!: () => void;
+  const answered = new Promise<void>((resolve) => {
+    respond = resolve;
+  });
+  const settled = vi.fn();
   const write = writer(url, ["a", "b"], {
     report: () => {},
     request: async (target) => {
       if (String(target).includes("/a/")) throw Error("offline");
-      await new Promise((resolve) => setTimeout(resolve, 15));
-      order.push("b");
+      await answered;
       return Response.json({ result: "created" });
     },
   });
-  await expect(write(doc, 3n)).rejects.toThrow();
-  expect(order).toEqual(["b"]);
+  const result = write(doc, 3n).finally(settled);
+  const failure = expect(result).rejects.toThrow();
+  // Every step that does not need the second answer runs before the next macrotask.
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(settled).not.toHaveBeenCalled();
+  respond();
+  await failure;
 });
 it("送信先の欠落と不正な更新番号を拒否する", async () => {
   expect(() => writer(url, [])).toThrow();

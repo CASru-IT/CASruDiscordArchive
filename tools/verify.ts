@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
+import "./connection.integration.ts";
 import { verifyAuth } from "./auth.integration.ts";
 import { verifyJobRequest } from "./backfill.integration.ts";
 import { environment, sessionId } from "./environment.ts";

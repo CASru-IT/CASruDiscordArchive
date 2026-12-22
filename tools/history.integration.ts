@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { randomUUID } from "node:crypto";
-import { setTimeout as delay } from "node:timers/promises";
 import { login } from "./auth.integration.ts";
+import { until } from "./until.integration.ts";
 
 export async function verifyHistory(url: string, password: string, query: (sql: string) => string) {
   const cookie = (await login(url, password)).headers.get("set-cookie")?.split(";")[0];
@@ -27,13 +27,11 @@ export async function verifyHistory(url: string, password: string, query: (sql: 
       query(
         `select channel_id,state,reason,scanned,added from backup_job_targets where job_id='${requestId}' order by channel_id`,
       );
-    const deadline = Date.now() + 90000;
-    let rows = inspect();
-    while (Date.now() < deadline && /\|(queued|running)\|/.test(rows)) {
-      await delay(500);
+    let rows = "";
+    await until(() => {
       rows = inspect();
-    }
-    assert.doesNotMatch(rows, /\|(queued|running)\|/);
+      return !/\|(queued|running)\|/.test(rows);
+    }, "手動取得が終わる");
     return rows;
   };
   const count = () =>

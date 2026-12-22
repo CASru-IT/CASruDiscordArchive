@@ -26,6 +26,27 @@ export async function aim(target: Locator) {
   };
 }
 
+// Toasts leave by themselves. Keep what was shown, so a slow run cannot miss one.
+export function recordNotices(page: Page) {
+  return page.addInitScript(() => {
+    const shown: string[] = [];
+    Object.assign(window, { shownNotices: shown });
+    new MutationObserver(() => {
+      const text = document.querySelector('[role="status"]')?.textContent ?? "";
+      if (text !== (shown.at(-1) ?? "")) shown.push(text);
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  });
+}
+const notices = (page: Page) =>
+  page.evaluate(() => (window as unknown as { shownNotices: string[] }).shownNotices);
+export async function expectNotice(page: Page, text: string, act?: () => Promise<void>) {
+  const from = act ? (await notices(page)).length : 0;
+  await act?.();
+  await expect
+    .poll(async () => (await notices(page)).slice(from).some((shown) => shown.includes(text)))
+    .toBe(true);
+}
+
 export async function expectReducedMotion(region: Locator) {
   const running = await region.evaluate((root) =>
     root.getAnimations({ subtree: true }).some((a) => a.playState === "running"),

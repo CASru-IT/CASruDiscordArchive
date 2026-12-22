@@ -1,11 +1,18 @@
 /// <reference lib="dom" />
 import { expect, type Page } from "@playwright/test";
-import { Then, When } from "../fixtures.ts";
-import { aim, button, expectReducedMotion, holdResponse, modal, watchText } from "./interaction.ts";
+import { Given, Then, When } from "../fixtures.ts";
+import {
+  aim,
+  button,
+  expectNotice,
+  expectReducedMotion,
+  holdResponse,
+  modal,
+  watchText,
+} from "./interaction.ts";
 
 const outside = (page: Page) => page.mouse.click(20, 100);
 const history = (page: Page) => button(page, "履歴と添付");
-const notice = (page: Page) => page.getByRole("status");
 
 Then(
   "履歴と削除と添付設定は内側からのドラッグでは閉じず、外側のクリックで取り消せる",
@@ -59,7 +66,7 @@ Then("サイズ上限の誤りは入力中に分かり、正しく直すまで�
   await field.focus();
   for (const text of ["-1", "1.5", "9007199254740992"]) {
     await field.fill(text);
-    await expect(field).toHaveAttribute("aria-invalid", "true", { timeout: 1500 });
+    await expect(field).toHaveAttribute("aria-invalid", "true");
     await expect(field).toHaveAccessibleDescription(/整数|上限/);
     await expect(field).toBeFocused();
     await expect(save).toBeDisabled();
@@ -80,17 +87,24 @@ Then("保存中は外を押しても閉じず、完了の通知は自動で消�
   await outside(page);
   await expect(modal(page)).toBeVisible();
   await expect(button(page, "設定を保存")).toBeDisabled();
-  await held.release();
+  await expectNotice(page, "添付の保存設定を更新しました", held.release);
   await expect(modal(page)).toHaveCount(0);
-  await expect(notice(page)).toHaveText("添付の保存設定を更新しました");
-  await expect(page.getByText("添付の保存設定を更新しました")).toBeHidden({ timeout: 7000 });
+  await expect(page.getByText("添付の保存設定を更新しました")).toBeHidden();
+});
+Given("通知が自動で消えないよう、画面の時計を止めておく", async ({ page }) => {
+  const now = Date.now();
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(now + 60_000);
 });
 Then("一時的な保存結果はトーストに出て投稿の操作を遮らない", async ({ page }) => {
+  const toast = page.getByText("新着を1件保存しました");
   const open = await aim(history(page));
-  await expect(notice(page)).toHaveText("新着を1件保存しました");
+  await expect(toast).toBeVisible();
   await open();
   await expect(modal(page).getByRole("link")).toBeVisible();
+  await expect(toast).toBeVisible();
   await page.keyboard.press("Escape");
+  await page.clock.resume();
 });
 Then("Discordで削除済みと分かり、投稿の操作は使える", async ({ page }) => {
   await expect(page.getByRole("article").getByText("Discordで削除済み")).toBeVisible();
@@ -104,7 +118,7 @@ Then("一覧の応答待ちに消えた投稿の履歴を開くと、新着だ�
   await held.ready;
   const endpoint = `${demo.url}/api/guilds/1/channels/111/messages/${demo.messageId}`;
   try {
-    await expect(history(page)).toBeEnabled({ timeout: 1500 });
+    await expect(history(page)).toBeEnabled();
     expect((await page.request.delete(endpoint, { headers: { "x-casru": "1" } })).status()).toBe(
       200,
     );

@@ -4,6 +4,7 @@ import { Then, When } from "../fixtures.ts";
 import {
   button,
   modal as dialog,
+  expectNotice,
   expectReducedMotion,
   holdResponse,
   releaseBeforeDialogUpdate,
@@ -204,7 +205,7 @@ When("残っている画面で「{word}」を試みる", async ({ page, demo }, 
 });
 Then("元の投稿は見つからないと表示し、返信の本文だけを残す", async ({ page, demo }) => {
   await expect(dialog(page)).toHaveCount(0);
-  await expect(page.getByRole("status")).toHaveText("対象の記録が見つかりません。");
+  await expectNotice(page, "対象の記録が見つかりません。");
   await expect(page.locator(`article[data-message-id="${demo.messageId}"]`)).toHaveCount(0);
   await expect(article(page)).toHaveCount(1);
   await expect(article(page).locator("p")).not.toBeEmpty();

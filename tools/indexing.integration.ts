@@ -1,11 +1,11 @@
 import { strict as assert } from "node:assert";
-import { setTimeout as wait } from "node:timers/promises";
 import type { IncomingObservation } from "@casru/archive";
 import * as archive from "@casru/archive/postgres";
 import { volume } from "@casru/archive/volume";
 import { connect } from "@casru/db";
 import { discover, enable, readGuild } from "@casru/scope/postgres";
 import { sql as statement } from "drizzle-orm";
+import { until } from "./until.integration.ts";
 
 if (process.env.APP_ENV !== "verify") throw Error("隔離環境専用です");
 const { db, sql } = connect();
@@ -79,18 +79,30 @@ async function delivery() {
   const sequence = 9007199254740993n;
   const state = async () =>
     (
-      await sql`select attempts, next_attempt::text as lease, last_failure as stage, next_attempt > now() as delayed from search_outbox where sequence=${sequence.toString()}`
+      await sql`select attempts, next_attempt::text as lease, last_failure as stage from search_outbox where sequence=${sequence.toString()}`
     )[0];
+  // Bracket the database's own clock, so the length is checked however slowly this runs.
+  const setsNext = async <T>(seconds: number, act: () => Promise<T>) => {
+    const clock = async () => (await sql`select clock_timestamp()::text as at`)[0]?.at as string;
+    const from = await clock();
+    const result = await act();
+    const [row] =
+      await sql`select next_attempt between ${from}::text::timestamptz + make_interval(secs => ${seconds}) and ${await clock()}::text::timestamptz + make_interval(secs => ${seconds}) as exact from search_outbox where sequence=${sequence.toString()}`;
+    assert.equal(row?.exact, true, `次の時刻が${seconds}秒後ではない`);
+    return result;
+  };
   await sql`insert into search_outbox(sequence,message_id) values (${sequence.toString()},${id})`;
-  const claims = await Promise.all([archive.claimIndex(db), archive.claimIndex(db)]);
+  const claims = await setsNext(60, () =>
+    Promise.all([archive.claimIndex(db), archive.claimIndex(db)]),
+  );
   const old = claims.find(Boolean);
   assert(old);
   assert.equal(claims.filter(Boolean).length, 1);
   assert.equal(old.sequence, sequence);
   assert.equal(old.id, id);
-  assert.deepEqual(await state(), { attempts: 1, lease: old.lease, stage: null, delayed: true });
+  assert.deepEqual(await state(), { attempts: 1, lease: old.lease, stage: null });
   await sql`update search_outbox set next_attempt=now()-interval '1 second' where sequence=${sequence.toString()}`;
-  const current = await archive.claimIndex(db);
+  const current = await setsNext(60, () => archive.claimIndex(db));
   assert(current);
   assert.notEqual(current.lease, old.lease);
   await archive.retryIndex(db, old, "read");
@@ -98,13 +110,12 @@ async function delivery() {
     attempts: 2,
     lease: current.lease,
     stage: null,
-    delayed: true,
   });
-  await archive.retryIndex(db, current, "write");
+  await setsNext(2, () => archive.retryIndex(db, current, "write"));
   const failed = await state();
   assert.equal(failed?.stage, "write");
-  assert(failed?.delayed);
   assert.notEqual(failed.lease, current.lease);
+  await sql`update search_outbox set next_attempt=now()+interval '1 hour' where sequence=${sequence.toString()}`;
   assert.equal(await archive.claimIndex(db), undefined);
   await sql`insert into search_outbox(message_id) values (${id})`;
   await archive.completeIndex(db, sequence);
@@ -118,13 +129,11 @@ async function delivery() {
   console.log("OK: competing consumers, lease expiry, retry, bigint, successor");
 }
 async function waitForBlock(pid: number, kind: string) {
-  for (let n = 0; n < 200; n++) {
+  await until(async () => {
     const [row] =
       await sql`select exists(select from pg_locks where not granted and locktype=${kind} and ${pid}::int=any(pg_blocking_pids(pid))) as blocked`;
-    if (row?.blocked) return;
-    await wait(25);
-  }
-  assert.fail("ロック待機を確認できません: " + kind);
+    return Boolean(row?.blocked);
+  }, "ロックを待つ: " + kind);
 }
 
 async function races() {

@@ -57,6 +57,7 @@ export function Search({
     onModeChange(view.mode === "results");
   }, [onModeChange, view.mode]);
   const scopeKey = JSON.stringify({
+    revision: removedId?.sequence,
     selection: view.draft.roots ?? [{ guildId: guild.id, nodeId: node.id }],
     includeThreads:
       view.draft.includeThreads && !/(?:^|\s)threads:false(?:\s|$)/i.test(view.draft.query),

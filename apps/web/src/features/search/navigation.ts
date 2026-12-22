@@ -118,6 +118,7 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
   let sequence = 0;
   let request: SearchRequest | null = null;
   const reset = (endSession = false) => {
+    authors = [];
     if (endSession) removedIds.clear();
     sequence++;
     request = null;
@@ -323,6 +324,12 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
     },
     removeMessage: (id) => {
       removedIds.add(id);
+      authors = [];
+      state.candidates.items = state.candidates.items.filter((item) => item.kind !== "author");
+      state.candidates.activeIndex = Math.min(
+        state.candidates.activeIndex,
+        Math.max(0, state.candidates.items.length - 1),
+      );
       if (state.highlighted?.messageId === id) state.highlighted = null;
       if (state.result.kind === "ok") {
         const hits = state.result.hits.filter((h) => h.id !== id);

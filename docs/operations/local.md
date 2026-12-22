@@ -9,6 +9,8 @@ Node.jsとpnpmは[READMEの指定](../../README.md#ローカルのnodejsを使�
 
 OpenSearchはセキュリティプラグインを無効にした開発専用構成。PostgreSQLとOpenSearchは内部ネットワークに限定し、Webだけを `127.0.0.1` の空きポートに公開する。実データや本番の資格情報は渡さない。
 
+開発環境を全サービスで起動すると、Botに `OPENSEARCH_URL=http://search:9200` が渡り、保存した投稿が自動で索引に反映される。検索を起動しない画面試験では接続先を空にし、更新依頼をDBに残す。`pnpm dev:verify` では[復旧試験](../../tools/search-recovery.integration.ts)で検索停止中の保存と消去、Botの強制終了後の再処理も確認する。
+
 BotとAPIを同時に再起動すると、コンテナのIPアドレスが変わる場合がある。[Webの設定](../../infra/web.conf)ではNginxのワーカー間でAPIの接続先を共有し、Dockerの名前解決で変更を反映する。再起動後はWebの `/api/health` も確認する。[新着保存の動作確認](preview.md#自動で再起動まで確認する)は、保存済みの投稿がWebを通して読めることまで検査する。
 
 ## 独立した試験

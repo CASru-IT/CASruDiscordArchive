@@ -1,5 +1,13 @@
 import { writeFileSync } from "node:fs";
-import { completeFiles, persist, recoverFiles } from "@casru/archive/postgres";
+import {
+  claimIndex,
+  completeFiles,
+  completeIndex,
+  persist,
+  readForIndex,
+  recoverFiles,
+  retryIndex,
+} from "@casru/archive/postgres";
 import { volume } from "@casru/archive/volume";
 import { runNext, type Services } from "@casru/backfill/postgres";
 import { connect } from "@casru/db";
@@ -10,6 +18,8 @@ import {
   listGuilds,
   readGuild,
 } from "@casru/scope/postgres";
+import { indexStep, startIndexing } from "@casru/search";
+import { ensureIndex, writer } from "@casru/search/opensearch";
 import { listenMock } from "@casru/simulator";
 import { PermissionFlagsBits } from "discord.js";
 import { receive } from "./gateway/dispatch.js";
@@ -38,6 +48,22 @@ const history: Services = {
   finish: (transfers) => completeFiles(db, storage, transfers),
 };
 let stopping = false;
+const searchUrl = process.env.OPENSEARCH_URL;
+const indexName = "posts-v1";
+const stopIndexing = searchUrl
+  ? startIndexing(
+      indexStep({
+        prepare: () => ensureIndex(searchUrl, indexName),
+        claim: () => claimIndex(db),
+        read: (id) => readForIndex(db, id),
+        retry: (job, stage) => retryIndex(db, job, stage),
+        complete: async (sequence) => {
+          if (!stopping) await completeIndex(db, sequence);
+        },
+        write: writer(searchUrl, [indexName]),
+      }),
+    )
+  : undefined;
 async function poll() {
   let busy = false;
   try {
@@ -96,5 +122,6 @@ writeFileSync("/tmp/bot.ready", "mock");
 console.log("模擬Gatewayを開始しました");
 process.once("SIGTERM", async () => {
   stopping = true;
+  stopIndexing?.();
   await sql.end({ timeout: 2 });
 });

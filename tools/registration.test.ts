@@ -167,6 +167,16 @@ it("候補と親を一対一で照合し、不一致や対象外の記録では�
     ),
   ).toBe(false);
 });
+it("既存試験で直した場合は同じ試験が親で失敗した証拠も必要", async () => {
+  const { inspectHistory } = await import("./registration.ts");
+  const existing = inspectHistory(() => [
+    { sha: target.sha, parents: [base], subject: "fix(existing): 例外処理を復旧する" },
+  ])({ base, head: target.sha, count: 1 });
+  expect(eligible({ ...review, existing: [evidence] }, { ...gate, existing })).toBe(false);
+  expect(
+    eligible({ ...review, existing: [{ ...evidence, parentFailed: true }] }, { ...gate, existing }),
+  ).toBe(true);
+});
 it("承認記録に候補・親・試験の説明を残す", () => {
   let saved = "";
   register(

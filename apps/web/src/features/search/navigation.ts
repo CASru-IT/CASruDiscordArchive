@@ -113,7 +113,7 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
     canReturn: false,
     exportScope: null,
   };
-  let authors: string[] = [];
+  let authors: { name: string; guildIds: string[] }[] = [];
   let sequence = 0;
   let request: SearchRequest | null = null;
   const reset = () => {
@@ -177,7 +177,9 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
       state.draft = { ...state.draft, ...patch };
     },
     setAuthors: (values) => {
-      authors = [...new Set(values)];
+      authors = values.map((value) =>
+        typeof value === "string" ? { name: value, guildIds: [] } : value,
+      );
     },
     openCandidates: (input) => {
       const fragment = lastFragment(input);
@@ -192,8 +194,16 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
         }));
       const authorItems = fragment.startsWith("from:")
         ? authors
-            .filter((name) => name.includes(fragment.slice(5)))
-            .map((name) => ({ kind: "author" as const, key: `author/${name}`, label: name }))
+            .filter((author) => author.name.includes(fragment.slice(5)))
+            .map((author) => ({
+              kind: "author" as const,
+              key: `author/${author.name}`,
+              label: author.name,
+              affiliation: [
+                ...author.guildIds.map((id) => guilds.find((g) => g.id === id)?.name ?? id),
+                "ID不明",
+              ].join(" / "),
+            }))
         : [];
       const places = fragment.includes(":") ? [] : suggestCandidates(guilds, fragment);
       state.draft.query = prefix + fragment;

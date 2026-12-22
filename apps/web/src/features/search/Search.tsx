@@ -150,6 +150,7 @@ export function Search({
             >
               {item.label} {item.kind === "place" && <small>{item.affiliation}</small>}
               {item.kind === "filter" && <small>{item.description}</small>}
+              {item.kind === "author" && <small>{item.affiliation}</small>}
             </button>
           </div>
         ))}

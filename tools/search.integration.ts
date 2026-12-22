@@ -648,6 +648,34 @@ try {
     );
     if (includeHistory) assert.equal(records[0]?.versions.length, 2);
   }
+  const splitVersion = {
+    type: "and",
+    clauses: [
+      { type: "text", value: "花見" },
+      { type: "text", value: "会場" },
+    ],
+  };
+  const splitSearch = await fetch("http://127.0.0.1:3000/api/search", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-casru": "1", cookie },
+    body: JSON.stringify({ scope: historyScope, condition: splitVersion, includeHistory: true }),
+  });
+  assert.equal(splitSearch.status, 200);
+  const splitHits = (await splitSearch.json()) as { hits: { id: string }[] };
+  assert.deepEqual(splitHits.hits, []);
+  const splitExport = await fetch("http://127.0.0.1:3000/api/exports", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-casru": "1", cookie },
+    body: JSON.stringify({
+      mode: "search",
+      ...historyScope,
+      condition: splitVersion,
+      includeHistory: true,
+    }),
+  });
+  assert.equal(splitExport.status, 200);
+  const splitZip = parseZip64(Buffer.from(await splitExport.arrayBuffer()));
+  assert.deepEqual(JSON.parse(splitZip.get("messages.json")?.toString() ?? "[]"), []);
   console.log("OK: real Kuromoji search pages and ZIP contain the same records in order");
 
   const open = await page(criteria(mixed));

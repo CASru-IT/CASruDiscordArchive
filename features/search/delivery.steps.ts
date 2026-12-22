@@ -68,26 +68,23 @@ Then("反映待ちがなくなり、検索索引には投稿の番号と消去�
   expect(document(demo)).toEqual({ id: demo.messageId, erased: true });
 });
 
+const interrupted = (demo: Demo) =>
+  query(
+    demo,
+    "select count(*) from search_outbox where attempts=1 and last_failure is null and next_attempt>now()+interval '30 seconds'",
+  );
 Given("「雑談」の投稿を検索索引へ反映している途中である", async ({ demo }) => {
   demo.env.compose("pause", "search");
   await post(demo);
-  await expect
-    .poll(
-      () =>
-        query(
-          demo,
-          "select count(*) from search_outbox where attempts=1 and last_failure is null and next_attempt>now()+interval '30 seconds'",
-        ),
-      { timeout: 7000, intervals: [100] },
-    )
-    .toBe("1");
+  await expect.poll(() => interrupted(demo), { timeout: 7000, intervals: [100] }).toBe("1");
 });
 When("Botが強制終了する", ({ demo }) => {
   demo.env.compose("kill", "-s", "SIGKILL", "bot");
   demo.env.compose("unpause", "search");
 });
 Then("検索への反映待ちが残る", ({ demo }) => {
-  expect(waiting(demo)).toBeGreaterThan(0);
+  // Other requests wait behind it, so look for the interrupted one itself.
+  expect(interrupted(demo)).toBe("1");
 });
 When("Botを再起動し、前の処理の持ち時間が過ぎる", ({ demo }) => {
   demo.env.compose("up", "--no-deps", "--no-build", "--wait", "--wait-timeout", "60", "bot");
@@ -106,7 +103,8 @@ When("検索への反映に失敗する", async ({ demo }) => {
 });
 Then("Botのログから失敗したことは分かるが、本文と投稿者は含まれない", async ({ demo }) => {
   const logs = demo.env.compose("logs", "--no-color", "bot");
-  expect(logs).toContain("検索更新");
+  // A failed preparation logs a different message, so require the record of the failed write.
+  expect(logs).toMatch(/検索更新失敗 \{ kind: '\w+', status: (?:null|\d+), sequence: '\d+' \}/);
   const [saved] = await read<{ author: string }[]>(demo, place);
   const secrets = [saved?.author, ...(await versions(demo)).map((v) => v.content)];
   expect(secrets).toHaveLength(3);

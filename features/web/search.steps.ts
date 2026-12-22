@@ -33,7 +33,7 @@ async function search(page: Page, term: string) {
   const input = searchBar(page);
   await expect(input).toBeVisible();
   await input.fill(term);
-  await input.press("Escape");
+  if (await candidateList(page).isVisible()) await input.press("Escape");
   await expect(candidateList(page)).toHaveCount(0);
   await expect(input).toHaveValue(term);
   await input.press("Enter");
@@ -124,9 +124,12 @@ When(
 
     await input.fill("議事録");
     await expect(candidateList(page)).toBeVisible();
-    await input.press("Escape");
+    if (await candidateList(page).isVisible()) await input.press("Escape");
     await expect(candidateList(page)).toHaveCount(0);
     await expect(input).toBeFocused();
+    await input.press("Escape");
+    await expect(input).toHaveValue("");
+    await expect(page.getByRole("button", { name: "検索範囲を確認 1件" })).toBeVisible();
   },
 );
 
@@ -264,7 +267,7 @@ When("条件名と表示中の投稿者を候補から選んで論理式を検�
   const selected = /\s/.test(author) ? `from:${JSON.stringify(author)} ` : `from:${author} `;
   await expect(input).toHaveValue(selected);
   await input.pressSequentially(`${term} OR id:123`);
-  await input.press("Escape");
+  if (await candidateList(page).isVisible()) await input.press("Escape");
   const response = page.waitForResponse(
     (r) => r.url().endsWith("/api/search") && r.request().method() === "POST",
   );
@@ -451,7 +454,7 @@ When(
     });
     const input = searchBar(page);
     await input.fill(term);
-    await input.press("Escape");
+    if (await candidateList(page).isVisible()) await input.press("Escape");
     await input.press("Enter");
     await searchReady;
     const response = await request(demo, "DELETE", `guilds/1/channels/111/messages/${messageId}`);
@@ -620,7 +623,7 @@ When("保存投稿に一致する正規表現を検索欄へ入力して検索�
   const term = await displayedTerm(page);
   const input = searchBar(page);
   await input.fill(`regex:${JSON.stringify(`${term}.*`)}`);
-  await input.press("Escape");
+  if (await candidateList(page).isVisible()) await input.press("Escape");
   const response = page.waitForResponse(
     (r) => r.url().endsWith("/api/search") && r.request().method() === "POST",
   );
@@ -664,7 +667,7 @@ When("履歴を含めスレッドを除いて検索し会話を開いて戻る",
 Then("履歴を除きスレッドを含む設定で検索し直せる", async ({ page }) => {
   const input = searchBar(page);
   await input.fill(`${opened(page).term} history:false threads:true`);
-  await input.press("Escape");
+  if (await candidateList(page).isVisible()) await input.press("Escape");
   const response = page.waitForResponse(
     (r) => r.url().endsWith("/api/search") && r.request().method() === "POST",
   );

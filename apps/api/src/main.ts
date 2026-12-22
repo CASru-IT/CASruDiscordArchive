@@ -57,14 +57,15 @@ const exportPort: ExportPort = {
   readMessage: (id) => readForExport(db, id),
   exists: (id) => exportMessageExists(db, id),
   anyErased: erasureGuard(db),
-  prepareErasureGuard: async (places, signal) => {
+  prepareErasureGuard: async (places, signal, searchSnapshot) => {
     const client = connect().sql;
     try {
-      const guard = await prepareExportGuard(client, places, signal);
+      const guard = await prepareExportGuard(client, places, signal, searchSnapshot);
       return {
         check: guard.check,
         ids: guard.ids,
         select: guard.select,
+        snapshotRead: guard.snapshotRead,
         close: async () => {
           try {
             await guard.close();

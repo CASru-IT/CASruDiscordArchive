@@ -39,7 +39,9 @@ export type ExportPort = {
   prepareErasureGuard?: (
     places: CapturePlace[],
     signal?: AbortSignal,
+    searchSnapshot?: boolean,
   ) => Promise<{
+    snapshotRead?: (id: string) => Promise<ExportRecord | undefined>;
     check: () => Promise<boolean>;
     close: () => Promise<void>;
     ids?: () => AsyncIterable<string>;
@@ -54,6 +56,7 @@ export type ExportPort = {
 export type ExportSearch = (
   places: CapturePlace[],
   signal?: AbortSignal,
+  snapshotRead?: (id: string) => Promise<ExportRecord | undefined>,
 ) => Promise<{ indexPending: boolean; ids: AsyncIterable<string>; candidates?: boolean }>;
 export type ExportRequest = { selection: Selection[]; includeThreads?: boolean } & (
   | { mode: "hierarchy" }
@@ -251,9 +254,9 @@ export async function exportArchive(
   try {
     if (request.mode === "search" && places.length) {
       // The DB generation snapshot precedes PIT creation: an erasure in between cannot be lost.
-      earlyGuard = await port.prepareErasureGuard?.(places, signal);
+      earlyGuard = await port.prepareErasureGuard?.(places, signal, true);
       if (signal?.aborted) throw new ExportAbortedError("cancelled");
-      found = await request.search(places, signal);
+      found = await request.search(places, signal, earlyGuard?.snapshotRead);
     } else if (places.length) {
       found = { indexPending: false, ids: port.listPlaceMessageIds(places) };
     }

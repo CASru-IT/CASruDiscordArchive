@@ -1,6 +1,7 @@
 import type { Database, SqlClient } from "@casru/db";
 import type { CapturePlace } from "@casru/scope";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/postgres-js";
 import { allowed, visible } from "./access.js";
 import { messages } from "./schema.js";
 import { readVersions } from "./version-rows.js";
@@ -80,13 +81,20 @@ export async function prepareExportGuard(
   client: SqlClient,
   places: CapturePlace[],
   signal?: AbortSignal,
+  searchSnapshot = false,
 ) {
   const connection = await client.reserve().signal(signal);
+  let snapshotDb: Database | undefined;
+  let transactionOpen = false;
   let released = false;
   const close = async () => {
     if (released) return;
     released = true;
     try {
+      if (transactionOpen) {
+        await connection`rollback`;
+        transactionOpen = false;
+      }
       await connection`drop table if exists pg_temp.export_selection`;
       await connection`drop table if exists pg_temp.export_snapshot`;
     } finally {
@@ -95,7 +103,12 @@ export async function prepareExportGuard(
   };
   let verified = 0n;
   try {
+    if (searchSnapshot) {
+      Object.assign(connection, { options: client.options });
+      snapshotDb = drizzle(connection as unknown as SqlClient) as Database;
+    }
     await connection`begin isolation level repeatable read`.signal(signal);
+    transactionOpen = true;
     await connection`create temporary table export_snapshot (id text primary key, generation uuid not null, place_order bigint not null, created_at timestamptz not null) on commit preserve rows`.signal(
       signal,
     );
@@ -113,15 +126,21 @@ export async function prepareExportGuard(
     await connection`create index on export_snapshot (place_order, created_at, (length(id)), id)`.signal(
       signal,
     );
-    await connection`commit`.signal(signal);
+    if (!searchSnapshot) {
+      await connection`commit`.signal(signal);
+      transactionOpen = false;
+    }
   } catch (error) {
     await connection`rollback`.catch(() => {});
+    transactionOpen = false;
     await close();
     throw error;
   }
   let erased = false;
   let selected = false;
   return {
+    snapshotRead: (id: string) =>
+      snapshotDb ? readForExport(snapshotDb, id) : Promise.resolve(undefined),
     async select(candidates: AsyncIterable<string>) {
       await connection`create temporary table export_selection (id text primary key, rank bigint not null) on commit preserve rows`.signal(
         signal,
@@ -143,6 +162,10 @@ export async function prepareExportGuard(
       await insert();
       await connection`create index on export_selection (rank)`.signal(signal);
       selected = true;
+      if (transactionOpen) {
+        await connection`commit`.signal(signal);
+        transactionOpen = false;
+      }
     },
     async *ids() {
       if (selected) {

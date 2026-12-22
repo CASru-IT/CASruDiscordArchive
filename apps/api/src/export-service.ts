@@ -33,7 +33,13 @@ export function createExportService({ port, search }: { port: ExportPort; search
               ...(input.includeThreads === undefined
                 ? {}
                 : { includeThreads: input.includeThreads }),
-              search: async (places: CapturePlace[], searchSignal?: AbortSignal) => {
+              search: async (
+                places: CapturePlace[],
+                searchSignal?: AbortSignal,
+                snapshotRead?: (
+                  id: string,
+                ) => Promise<import("@casru/archive").ExportRecord | undefined>,
+              ) => {
                 const result = await search.candidates(
                   {
                     places,
@@ -41,6 +47,48 @@ export function createExportService({ port, search }: { port: ExportPort; search
                     includeHistory: input.includeHistory ?? false,
                   },
                   searchSignal,
+                  snapshotRead &&
+                    (async (ids, includeVersions) => {
+                      const rows = await Promise.all(ids.map(snapshotRead));
+                      return rows.flatMap((row) => {
+                        if (!row) return [];
+                        const current = row.versions.find((version) => version.current);
+                        if (!current) throw Error("現在の版がありません");
+                        return [
+                          {
+                            id: row.id,
+                            guildId: row.guildId,
+                            channelId: row.channelId,
+                            author: row.author,
+                            content: current.content,
+                            createdAt: row.createdAt,
+                            deletedAt: row.deletedAt,
+                            edited:
+                              row.versions.length > 1 ||
+                              current.at.getTime() !== row.createdAt.getTime(),
+                            ...(includeVersions
+                              ? {
+                                  source: {
+                                    id: row.id,
+                                    guildId: row.guildId,
+                                    channelId: row.channelId,
+                                    author: row.author,
+                                    createdAt: row.createdAt,
+                                    deletedAt: row.deletedAt,
+                                    current: current.revision,
+                                    versions: row.versions.map((version) => ({
+                                      revision: version.revision,
+                                      at: version.at,
+                                      content: version.content,
+                                      files: version.attachments,
+                                    })),
+                                  },
+                                }
+                              : {}),
+                          },
+                        ];
+                      });
+                    }),
                 );
                 if (!result.ok) throw new SearchExportFailure(result);
                 return { ids: result.ids, indexPending: result.indexPending, candidates: true };

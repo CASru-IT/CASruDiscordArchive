@@ -13,6 +13,7 @@ export type IncomingObservation = import("./domain/observation.js").Observation<
 export {
   ExportAbortedError,
   type ExportPort,
+  type ExportRecord,
   type ExportRequest,
   ExportScopeError,
   type ExportSearch,

@@ -460,7 +460,7 @@ it("0件でも未取得ページまたは反映待ちがあれば該当なしに
   for (const reply of [
     { status: "ok", hits: [], nextCursor: "next", indexLag: false },
     { status: "ok", hits: [], nextCursor: null, indexLag: true },
-  ] as const) {
+  ] satisfies SearchOutcome[]) {
     const nav = createSearchNavigation({
       guilds,
       current: { guildId: "1", nodeId: "11" },

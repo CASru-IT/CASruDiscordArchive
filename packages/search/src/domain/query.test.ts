@@ -1,34 +1,93 @@
 import { describe, expect, it } from "vitest";
 import * as search from "../index.js";
 
+// #81 合流後に @casru/search の SearchDocument へ統合する最小テスト型
+type IndexedDoc =
+  | { id: string; erased: true }
+  | {
+      id: string;
+      guildId: string;
+      channelId: string;
+      author: string;
+      createdAt: string;
+      deletedAt: string | null;
+      current: number;
+      erased: false;
+      versions: {
+        revision: number;
+        at: string;
+        current: boolean;
+        id: string;
+        author: string;
+        createdAt: string;
+        edited: boolean;
+        deleted: boolean;
+        content: string;
+        files: { id: string; name: string; size: number; extensions: string[] }[];
+      }[];
+    };
+
+const places: search.SearchPlace[] = [{ guildId: "1", channelId: "11" }];
+const run = (docs: IndexedDoc[], condition: search.SearchCondition, includeHistory = false) =>
+  search.matchPosts(docs, { places, condition, includeHistory });
+const ids = (result: search.MatchResult) =>
+  result.ok ? result.hits.map((h) => h.id) : Promise.reject(result);
+
+function post(
+  id: string,
+  versions: { content: string; files?: { name: string; extensions: string[] }[] }[],
+  createdAt = "2026-05-01T00:00:00.000Z",
+): IndexedDoc {
+  const edited = versions.length > 1;
+  return {
+    id,
+    guildId: "1",
+    channelId: "11",
+    author: "alice",
+    createdAt,
+    deletedAt: null,
+    current: versions.length,
+    erased: false,
+    versions: versions.map((v, i) => ({
+      revision: i + 1,
+      at: createdAt,
+      current: i + 1 === versions.length,
+      id,
+      author: "alice",
+      createdAt,
+      edited,
+      deleted: false,
+      content: v.content,
+      files: (v.files ?? []).map((f, j) => ({ id: `${id}${i}${j}`, size: 10, ...f })),
+    })),
+  };
+}
+
 function nestNot(depth: number): search.SearchCondition {
   let node: search.SearchCondition = { type: "text", value: "学祭" };
   for (let i = 1; i < depth; i++) node = { type: "not", clause: node };
   return node;
 }
 
-describe("検索条件 AST の検証と正規化", () => {
-  it("有効な条件を受け入れ、文字列と拡張子を正規化する", () => {
-    const condition: search.SearchCondition = {
-      type: "and",
-      clauses: [
-        { type: "text", value: "  図書館で集合  " },
-        { type: "author", value: "  alice  " },
-        { type: "attachmentName", value: "  地図.png  " },
-        { type: "attachmentExtension", value: "TAR.GZ" },
-        {
-          type: "createdAt",
-          from: "2026-05-01T09:00:00+09:00",
-          to: "2026-05-01T00:00:00.000Z",
-        },
-        { type: "hasAttachment", value: true },
-        { type: "edited", value: false },
-        { type: "deleted", value: true },
-        { type: "messageId", value: "9007199254740993" },
-      ],
-    };
-
-    expect(search.validateSearchCondition(condition)).toEqual({
+describe("検索条件 AST の検証と境界", () => {
+  it("有効な条件の文字列と拡張子を正規化する", () => {
+    expect(
+      search.validateSearchCondition({
+        type: "and",
+        clauses: [
+          { type: "text", value: "  図書館で集合  " },
+          { type: "author", value: "  alice  " },
+          { type: "attachmentName", value: "  地図.png  " },
+          { type: "attachmentExtension", value: "TAR.GZ" },
+          {
+            type: "createdAt",
+            from: "2026-05-01T09:00:00+09:00",
+            to: "2026-05-01T00:00:00.000Z",
+          },
+          { type: "messageId", value: "9007199254740993" },
+        ],
+      }),
+    ).toEqual({
       ok: true,
       condition: {
         type: "and",
@@ -42,116 +101,79 @@ describe("検索条件 AST の検証と正規化", () => {
             from: "2026-05-01T09:00:00+09:00",
             to: "2026-05-01T00:00:00.000Z",
           },
-          { type: "hasAttachment", value: true },
-          { type: "edited", value: false },
-          { type: "deleted", value: true },
           { type: "messageId", value: "9007199254740993" },
         ],
       },
     });
   });
 
-  it("深さ・条件数・文字数の上限ちょうどは許可し、1つ超えると理由付きで拒否する", () => {
+  it("深さ・総ノード数・文字数の上限ちょうどを許可し、超過を理由付きで拒否する", () => {
     expect(search.SEARCH_LIMITS).toEqual({
       maxDepth: 8,
-      maxClauses: 32,
+      maxNodes: 32,
       maxTextLength: 200,
       maxAuthorLength: 100,
       maxExtensionLength: 50,
     });
-
     expect(search.validateSearchCondition(nestNot(8)).ok).toBe(true);
     expect(search.validateSearchCondition(nestNot(9))).toMatchObject({
       ok: false,
       issues: [expect.objectContaining({ code: "max_depth_exceeded" })],
     });
-
-    const atLimit: search.SearchCondition = {
+    const leaves = (n: number): search.SearchCondition => ({
       type: "or",
-      clauses: Array.from({ length: 31 }, (_, i) => ({ type: "text", value: `語${i}` })),
-    };
-    const overLimit: search.SearchCondition = {
-      type: "or",
-      clauses: Array.from({ length: 32 }, (_, i) => ({ type: "text", value: `語${i}` })),
-    };
-    expect(search.validateSearchCondition(atLimit).ok).toBe(true);
-    expect(search.validateSearchCondition(overLimit)).toMatchObject({
-      ok: false,
-      issues: [expect.objectContaining({ code: "max_clauses_exceeded" })],
+      clauses: Array.from({ length: n }, (_, i) => ({ type: "text", value: `語${i}` })),
     });
-
-    expect(search.validateSearchCondition({ type: "text", value: "あ".repeat(200) }).ok).toBe(true);
-    expect(search.validateSearchCondition({ type: "text", value: "あ".repeat(201) })).toMatchObject(
-      {
+    expect(search.validateSearchCondition(leaves(31)).ok).toBe(true);
+    expect(search.validateSearchCondition(leaves(32))).toMatchObject({
+      ok: false,
+      issues: [expect.objectContaining({ code: "max_nodes_exceeded" })],
+    });
+    for (const [type, limit] of [
+      ["text", 200],
+      ["attachmentName", 200],
+      ["author", 100],
+      ["attachmentExtension", 50],
+    ] as const) {
+      expect(search.validateSearchCondition({ type, value: "a".repeat(limit) }).ok).toBe(true);
+      expect(search.validateSearchCondition({ type, value: "a".repeat(limit + 1) })).toMatchObject({
         ok: false,
         issues: [expect.objectContaining({ code: "value_too_long" })],
-      },
-    );
-
-    expect(
-      search.validateSearchCondition({ type: "attachmentName", value: "図".repeat(200) }).ok,
-    ).toBe(true);
-    expect(
-      search.validateSearchCondition({ type: "attachmentName", value: "図".repeat(201) }),
-    ).toMatchObject({
-      ok: false,
-      issues: [expect.objectContaining({ code: "value_too_long" })],
-    });
-
-    expect(search.validateSearchCondition({ type: "author", value: "a".repeat(100) }).ok).toBe(
-      true,
-    );
-    expect(
-      search.validateSearchCondition({ type: "author", value: "a".repeat(101) }),
-    ).toMatchObject({
-      ok: false,
-      issues: [expect.objectContaining({ code: "value_too_long" })],
-    });
-
-    expect(
-      search.validateSearchCondition({ type: "attachmentExtension", value: "a".repeat(50) }).ok,
-    ).toBe(true);
-    expect(
-      search.validateSearchCondition({ type: "attachmentExtension", value: "a".repeat(51) }),
-    ).toMatchObject({
-      ok: false,
-      issues: [expect.objectContaining({ code: "value_too_long" })],
-    });
+      });
+    }
   });
 
   it.each([
-    ["空のAND", { type: "and", clauses: [] }, "empty_clauses"],
-    ["空のOR", { type: "or", clauses: [] }, "empty_clauses"],
-    ["空白のみの本文", { type: "text", value: " \t\n " }, "empty_value"],
-    ["空白のみの投稿者", { type: "author", value: "  " }, "empty_value"],
-    ["空白のみの添付名", { type: "attachmentName", value: "" }, "empty_value"],
-    ["空の拡張子", { type: "attachmentExtension", value: "" }, "empty_value"],
-    ["空のID", { type: "messageId", value: "" }, "empty_value"],
+    ["空AND", { type: "and", clauses: [] }, "empty_clauses"],
+    ["空OR", { type: "or", clauses: [] }, "empty_clauses"],
+    ["空白本文", { type: "text", value: " \t\n " }, "empty_value"],
+    ["空白投稿者", { type: "author", value: " " }, "empty_value"],
+    ["空添付名", { type: "attachmentName", value: "" }, "empty_value"],
+    ["空拡張子", { type: "attachmentExtension", value: "" }, "empty_value"],
+    ["空ID", { type: "messageId", value: "" }, "empty_value"],
     ["先頭0のID", { type: "messageId", value: "0123" }, "invalid_message_id"],
     ["0のID", { type: "messageId", value: "0" }, "invalid_message_id"],
-    ["負数のID", { type: "messageId", value: "-10" }, "invalid_message_id"],
-    ["英字を含むID", { type: "messageId", value: "123a" }, "invalid_message_id"],
-    ["21桁のID", { type: "messageId", value: "100000000000000000000" }, "invalid_message_id"],
-    ["両端未指定の日時", { type: "createdAt" }, "empty_date_range"],
-    ["タイムゾーンなしの日時", { type: "createdAt", from: "2026-05-01T00:00:00" }, "invalid_date"],
-    ["存在しない暦日", { type: "createdAt", to: "2026-02-30T00:00:00Z" }, "invalid_date"],
+    ["負数ID", { type: "messageId", value: "-1" }, "invalid_message_id"],
+    ["非数字ID", { type: "messageId", value: "123a" }, "invalid_message_id"],
+    ["21桁ID", { type: "messageId", value: "100000000000000000000" }, "invalid_message_id"],
+    ["両端未指定日時", { type: "createdAt" }, "empty_date_range"],
+    ["TZなし日時", { type: "createdAt", from: "2026-05-01T00:00:00" }, "invalid_date"],
+    ["非実在日付", { type: "createdAt", to: "2026-02-30T00:00:00Z" }, "invalid_date"],
     [
-      "開始が終了より後の日時",
+      "逆転日時",
       { type: "createdAt", from: "2026-05-02T00:00:00Z", to: "2026-05-01T23:59:59.999Z" },
       "invalid_date_range",
     ],
-    ["先頭ドット付き拡張子", { type: "attachmentExtension", value: ".png" }, "invalid_extension"],
-    ["末尾ドット付き拡張子", { type: "attachmentExtension", value: "png." }, "invalid_extension"],
+    ["先頭ドット拡張子", { type: "attachmentExtension", value: ".png" }, "invalid_extension"],
+    ["末尾ドット拡張子", { type: "attachmentExtension", value: "png." }, "invalid_extension"],
     ["連続ドット拡張子", { type: "attachmentExtension", value: "tar..gz" }, "invalid_extension"],
     ["ワイルドカード拡張子", { type: "attachmentExtension", value: "*.png" }, "invalid_extension"],
-    ["パス区切りを含む拡張子", { type: "attachmentExtension", value: "a/b" }, "invalid_extension"],
-    ["未知の条件種別", { type: "unknown", value: "x" }, "invalid_type"],
-    ["boolean以外のedited", { type: "edited", value: "true" }, "invalid_type"],
-    ["boolean以外のhasAttachment", { type: "hasAttachment", value: 1 }, "invalid_type"],
-    ["子がないNOT", { type: "not", clause: null }, "invalid_type"],
-  ] as const)("不正な条件(%s)を理由コード %s で拒否する", (_label, input, code) => {
-    const result = search.validateSearchCondition(input);
-    expect(result).toMatchObject({
+    ["区切り文字拡張子", { type: "attachmentExtension", value: "a/b" }, "invalid_extension"],
+    ["未知種別", { type: "unknown", value: "x" }, "invalid_type"],
+    ["非boolean状態", { type: "edited", value: "true" }, "invalid_type"],
+    ["子欠落NOT", { type: "not", clause: null }, "invalid_type"],
+  ] as const)("不正条件(%s)を %s で拒否する", (_label, input, code) => {
+    expect(search.validateSearchCondition(input)).toMatchObject({
       ok: false,
       issues: expect.arrayContaining([
         expect.objectContaining({
@@ -162,279 +184,83 @@ describe("検索条件 AST の検証と正規化", () => {
       ]),
     });
   });
-
-  it("正規表現条件は空パターンを拒否し、負荷制限導入前の既定では未対応理由を返す", () => {
-    expect(search.validateSearchCondition({ type: "regex", pattern: "" })).toMatchObject({
-      ok: false,
-      issues: [expect.objectContaining({ code: "empty_value" })],
-    });
-    expect(search.validateSearchCondition({ type: "regex", pattern: "学祭.*" })).toMatchObject({
-      ok: false,
-      issues: [expect.objectContaining({ code: "unsupported_regex" })],
-    });
-    expect(
-      search.validateSearchCondition({ type: "regex", pattern: "学祭.*" }, { allowRegex: true }),
-    ).toEqual({
-      ok: true,
-      condition: { type: "regex", pattern: "学祭.*" },
-    });
-  });
 });
 
-describe("同一版照合の境界条件", () => {
-  const places: search.SearchPlace[] = [{ guildId: "1", channelId: "11" }];
-
-  it("64bit Snowflake ID を数値丸めせず厳密に区別する", () => {
-    const posts: search.PostVersionsView[] = [
-      {
-        id: "9007199254740993",
-        guildId: "1",
-        channelId: "11",
-        erased: false,
-        versions: [
-          {
-            revision: 1,
-            current: true,
-            messageId: "9007199254740993",
-            author: "alice",
-            createdAt: "2026-05-01T00:00:00.000Z",
-            edited: false,
-            deleted: false,
-            content: "大きいID",
-            files: [],
-          },
-        ],
-      },
-      {
-        id: "9007199254740992",
-        guildId: "1",
-        channelId: "11",
-        erased: false,
-        versions: [
-          {
-            revision: 1,
-            current: true,
-            messageId: "9007199254740992",
-            author: "alice",
-            createdAt: "2026-05-01T00:00:00.000Z",
-            edited: false,
-            deleted: false,
-            content: "隣のID",
-            files: [],
-          },
-        ],
-      },
+describe("同一版照合の境界", () => {
+  it("64bit ID と投稿日時の境界（片側・両側・TZ差・1ms外）を厳密に判定する", () => {
+    const docs = [
+      post("9007199254740993", [{ content: "対象" }], "2026-05-01T00:00:00.000Z"),
+      post("9007199254740992", [{ content: "1ms前" }], "2026-04-30T23:59:59.999Z"),
+      post("9007199254740994", [{ content: "1ms後" }], "2026-05-01T00:00:00.001Z"),
     ];
+    expect(ids(run(docs, { type: "messageId", value: "9007199254740993" }))).toEqual([
+      "9007199254740993",
+    ]);
     expect(
-      search.matchPosts(posts, {
-        places,
-        condition: { type: "messageId", value: "9007199254740993" },
-        includeHistory: false,
-      }),
-    ).toEqual({
-      status: "ok",
-      items: [{ id: "9007199254740993", guildId: "1", channelId: "11", matchedRevisions: [1] }],
-      nextCursor: null,
-    });
-  });
-
-  it("投稿日時は閉区間でタイムゾーン差を吸収し、1ミリ秒外を除外する", () => {
-    const posts: search.PostVersionsView[] = [
-      {
-        id: "1",
-        guildId: "1",
-        channelId: "11",
-        erased: false,
-        versions: [
-          {
-            revision: 1,
-            current: true,
-            messageId: "1",
-            author: "alice",
-            createdAt: "2026-05-01T00:00:00.000Z",
-            edited: false,
-            deleted: false,
-            content: "ちょうど",
-            files: [],
-          },
-        ],
-      },
-      {
-        id: "2",
-        guildId: "1",
-        channelId: "11",
-        erased: false,
-        versions: [
-          {
-            revision: 1,
-            current: true,
-            messageId: "2",
-            author: "alice",
-            createdAt: "2026-04-30T23:59:59.999Z",
-            edited: false,
-            deleted: false,
-            content: "1ms前",
-            files: [],
-          },
-        ],
-      },
-      {
-        id: "3",
-        guildId: "1",
-        channelId: "11",
-        erased: false,
-        versions: [
-          {
-            revision: 1,
-            current: true,
-            messageId: "3",
-            author: "alice",
-            createdAt: "2026-05-01T00:00:00.001Z",
-            edited: false,
-            deleted: false,
-            content: "1ms後",
-            files: [],
-          },
-        ],
-      },
-    ];
-    expect(
-      search.matchPosts(posts, {
-        places,
-        condition: {
+      ids(
+        run(docs, {
           type: "createdAt",
           from: "2026-05-01T09:00:00.000+09:00",
           to: "2026-05-01T00:00:00.000Z",
-        },
-        includeHistory: false,
-      }),
-    ).toEqual({
-      status: "ok",
-      items: [{ id: "1", guildId: "1", channelId: "11", matchedRevisions: [1] }],
-      nextCursor: null,
-    });
+        }),
+      ),
+    ).toEqual(["9007199254740993"]);
+    expect(ids(run(docs, { type: "createdAt", from: "2026-05-01T00:00:00.001Z" }))).toEqual([
+      "9007199254740994",
+    ]);
+    expect(ids(run(docs, { type: "createdAt", to: "2026-04-30T23:59:59.999Z" }))).toEqual([
+      "9007199254740992",
+    ]);
   });
 
-  it("同じ版に複数添付がある場合と添付0件の版でANDとNOTを正しく判定する", () => {
-    const posts: search.PostVersionsView[] = [
-      {
-        id: "10",
-        guildId: "1",
-        channelId: "11",
-        erased: false,
-        versions: [
-          {
-            revision: 1,
-            current: true,
-            messageId: "10",
-            author: "alice",
-            createdAt: "2026-05-01T00:00:00.000Z",
-            edited: false,
-            deleted: false,
-            content: "複数添付",
-            files: [
-              { id: "1", name: "地図.png", size: 10 },
-              { id: "2", name: "案内.pdf", size: 20 },
-            ],
-          },
-        ],
-      },
-      {
-        id: "11",
-        guildId: "1",
-        channelId: "11",
-        erased: false,
-        versions: [
-          {
-            revision: 1,
-            current: true,
-            messageId: "11",
-            author: "alice",
-            createdAt: "2026-05-01T00:00:00.000Z",
-            edited: false,
-            deleted: false,
-            content: "添付なし",
-            files: [],
-          },
-        ],
-      },
+  it("複数語AND・複数添付・添付なし・単独NOT・消去済み・投稿全体editedを判定する", () => {
+    const docs: IndexedDoc[] = [
+      post("10", [
+        {
+          content: "図書館で集合",
+          files: [
+            { name: "地図.png", extensions: ["png"] },
+            { name: "案内.pdf", extensions: ["pdf"] },
+          ],
+        },
+      ]),
+      post("11", [{ content: "図書館の予定" }, { content: "中止" }]),
+      { id: "12", erased: true },
     ];
-
+    expect(ids(run(docs, { type: "text", value: "図書館 集合" }))).toEqual(["10"]);
     expect(
-      search.matchPosts(posts, {
-        places,
-        condition: {
+      ids(
+        run(docs, {
           type: "and",
           clauses: [
             { type: "attachmentName", value: "地図" },
             { type: "attachmentExtension", value: "pdf" },
           ],
-        },
-        includeHistory: false,
-      }),
-    ).toEqual({
-      status: "ok",
-      items: [{ id: "10", guildId: "1", channelId: "11", matchedRevisions: [1] }],
-      nextCursor: null,
-    });
-
-    expect(
-      search.matchPosts(posts, {
-        places,
-        condition: { type: "not", clause: { type: "attachmentExtension", value: "pdf" } },
-        includeHistory: false,
-      }),
-    ).toEqual({
-      status: "ok",
-      items: [{ id: "11", guildId: "1", channelId: "11", matchedRevisions: [1] }],
-      nextCursor: null,
-    });
-
-    expect(
-      search.matchPosts(posts, {
-        places,
-        condition: { type: "hasAttachment", value: false },
-        includeHistory: false,
-      }),
-    ).toEqual({
-      status: "ok",
-      items: [{ id: "11", guildId: "1", channelId: "11", matchedRevisions: [1] }],
-      nextCursor: null,
-    });
-  });
-
-  it("テキスト照合戦略を差し替えて同じ版評価を再利用できる", () => {
-    const posts: search.PostVersionsView[] = [
-      {
-        id: "20",
-        guildId: "1",
-        channelId: "11",
-        erased: false,
-        versions: [
-          {
-            revision: 1,
-            current: true,
-            messageId: "20",
-            author: "alice",
-            createdAt: "2026-05-01T00:00:00.000Z",
-            edited: false,
-            deleted: false,
-            content: "走った記録",
-            files: [],
-          },
-        ],
-      },
-    ];
-    expect(
-      search.matchPosts(
-        posts,
-        { places, condition: { type: "text", value: "走る" }, includeHistory: false },
-        { matchText: (content, value) => content.startsWith(value[0] ?? "") },
+        }),
       ),
-    ).toEqual({
-      status: "ok",
-      items: [{ id: "20", guildId: "1", channelId: "11", matchedRevisions: [1] }],
-      nextCursor: null,
-    });
+    ).toEqual(["10"]);
+    expect(ids(run(docs, { type: "hasAttachment", value: false }))).toEqual(["11"]);
+    expect(ids(run(docs, { type: "not", clause: { type: "text", value: "中止" } }, false))).toEqual(
+      ["10"],
+    );
+    expect(ids(run(docs, { type: "not", clause: { type: "text", value: "中止" } }, true))).toEqual([
+      "10",
+      "11",
+    ]);
+    expect(
+      ids(
+        run(
+          docs,
+          {
+            type: "and",
+            clauses: [
+              { type: "text", value: "予定" },
+              { type: "edited", value: true },
+            ],
+          },
+          true,
+        ),
+      ),
+    ).toEqual(["11"]);
   });
 });

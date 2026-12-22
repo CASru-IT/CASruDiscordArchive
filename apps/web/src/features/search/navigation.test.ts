@@ -752,3 +752,19 @@ it("会話から戻ると編集中の候補を破棄し復元条件を書き換�
   nav.selectCandidate();
   expect(nav.snapshot().draft.query).toBe("投稿 history:true threads:false");
 });
+
+it("新しい検索中と失敗後には古い検索の書き出し範囲を使えない", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const pending = deferred<SearchOutcome>();
+  const search = vi.fn().mockResolvedValueOnce({ status: "ok", hits: [], nextCursor: null, indexLag: false }).mockReturnValueOnce(pending.promise);
+  const nav = createSearchNavigation({ guilds, current: { guildId: "1", nodeId: "11" }, gateway: { search } });
+  nav.updateDraft({ query: "first" });
+  await nav.submit();
+  expect(nav.snapshot().exportScope).not.toBeNull();
+  nav.updateDraft({ query: "second" });
+  const task = nav.submit();
+  expect(nav.snapshot().exportScope).toBeNull();
+  pending.resolve({ status: "unavailable" });
+  await task;
+  expect(nav.snapshot().exportScope).toBeNull();
+});

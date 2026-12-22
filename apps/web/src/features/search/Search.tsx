@@ -93,6 +93,16 @@ export function Search({
   const lastLocation = useRef({ guildId: guild.id, nodeId: node.id });
   const searchInput = useRef<HTMLInputElement>(null);
   const pendingRestore = useRef<{ scrollTop: number; focusedHitId: string | null } | null>(null);
+  useEffect(() => {
+    const cancelRestore = (event: Event) => {
+      if (event.isTrusted) pendingRestore.current = null;
+    };
+    const events = ["keydown", "pointerdown", "wheel", "touchstart"] as const;
+    for (const event of events) window.addEventListener(event, cancelRestore, true);
+    return () => {
+      for (const event of events) window.removeEventListener(event, cancelRestore, true);
+    };
+  }, []);
   const refresh = () => {
     let next = nav.snapshot();
     let roots = next.draft.roots ?? [lastLocation.current];

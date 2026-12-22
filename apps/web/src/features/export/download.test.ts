@@ -69,3 +69,19 @@ it.each([
   expect(await receive(response, sink.open)).toBe(result);
   expect(sink.events).toEqual([]);
 });
+it("保存先を閉じている間の中断を保存成功にしない", async () => {
+  const controller = new AbortController();
+  const receive = await load();
+  const result = await receive(
+    zip((c) => c.close()),
+    async () => ({
+      write: async () => {},
+      close: async () => {
+        controller.abort();
+      },
+      abort: async () => {},
+    }),
+    controller.signal,
+  );
+  expect(result).toBe("interrupted");
+});

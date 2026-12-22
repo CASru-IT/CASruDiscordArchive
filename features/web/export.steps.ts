@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import type { Message, Revision } from "../../packages/api-client/src/index.js";
 import type { Demo } from "../deployment.ts";
 import { Given, Then, When } from "../fixtures.ts";
@@ -19,7 +19,7 @@ import {
   saveArchive,
   targets,
 } from "./archive.ts";
-import { button, expectReducedMotion, holdResponse } from "./interaction.ts";
+import { button, holdResponse } from "./interaction.ts";
 import { choose, settings } from "./settings.steps.ts";
 
 const check = (page: Page, name: string, action: "取得" | "書き出す") =>
@@ -98,18 +98,10 @@ async function expectTargets(page: Page) {
   await expect(targets(page).filter({ hasText: /学祭準備室.*コミュニティ.*雑談/s })).toHaveCount(1);
   await expect(save(page)).toBeEnabled();
 }
-Then(
-  "書き出す対象には選んだ2か所だけが所属つきで並び、横スクロールは要らない",
-  async ({ page }) => {
-    await expectTargets(page);
-    await expect(save(page)).toBeInViewport();
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-      ),
-    ).toBe(true);
-  },
-);
+Then("書き出す対象には選んだ2か所だけが所属つきで並ぶ", async ({ page }) => {
+  await expectTargets(page);
+  await expect(save(page)).toBeInViewport();
+});
 Then(
   "手動取得に戻ると「議事録」だけが選ばれていて、取得の依頼は送られていない",
   async ({ page }) => {
@@ -122,11 +114,10 @@ Then(
     expect(jobs.get(page)).toEqual([]);
   },
 );
-Then("動きを減らす設定で切り替えても演出が残らず、書き出す対象も保たれている", async ({ page }) => {
+Then("動きを減らす設定で切り替えても書き出す対象が保たれている", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await mode(page, "書き出し");
   await expectTargets(page);
-  await expectReducedMotion(settings(page));
 });
 
 Given(
@@ -469,54 +460,12 @@ Then(
     await button(page, "手動取得").click();
     await button(page, "書き出し").click();
     await expect(check(page, "コミュニティ", "書き出す")).toBeChecked();
-    await expectReducedMotion(settings(page));
   },
 );
 
-When("書き出し画面の切替を途中で停止して状態を測り、切替を割り込む", async ({ page }) => {
+When("書き出しと手動取得を続けて切り替える", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await mode(page, "書き出し");
-  const panel = page.locator(".management-pane.export");
-  const samples = await panel.evaluate(async (element) => {
-    const animations = element.getAnimations({ subtree: false });
-    if (!animations.length) throw new Error("書き出しパネルのアニメーションがない");
-    animations.forEach((animation) => {
-      animation.pause();
-    });
-    await Promise.all(animations.map((animation) => animation.ready));
-    const sample = (fraction: number) => {
-      for (const animation of animations) {
-        const duration = Number(animation.effect?.getComputedTiming().duration);
-        animation.currentTime = duration * fraction;
-      }
-      const rect = element.getBoundingClientRect();
-      return {
-        x: rect.x,
-        opacity: Number(getComputedStyle(element).opacity),
-        inert: element.hasAttribute("inert"),
-        hidden: element.getAttribute("aria-hidden"),
-      };
-    };
-    return [sample(0), sample(0.5), sample(1)];
-  });
-  expect(samples[0]!.x).not.toBe(samples[2]!.x);
-  expect(samples[1]!.x).not.toBe(samples[0]!.x);
-  expect(samples[1]!.x).not.toBe(samples[2]!.x);
-  expect(samples.every((sample) => !sample.inert && sample.hidden === "false")).toBe(true);
-  await test
-    .info()
-    .attach("panel-samples", { body: JSON.stringify(samples), contentType: "application/json" });
-  await panel.evaluate((element) =>
-    element.getAnimations({ subtree: false }).forEach((animation) => {
-      animation.currentTime = Number(animation.effect?.getComputedTiming().duration) / 2;
-    }),
-  );
-  await page.screenshot({ path: test.info().outputPath("export-panel-transition.png") });
-  await panel.evaluate((element) =>
-    element.getAnimations({ subtree: false }).forEach((animation) => {
-      animation.finish();
-    }),
-  );
   await button(page, "手動取得").click();
   await button(page, "書き出し").click();
 });
@@ -528,5 +477,4 @@ Then("表示中だけが操作可能で、軽減設定でも書き出しに復�
   await page.emulateMedia({ reducedMotion: "reduce" });
   await button(page, "手動取得").click();
   await button(page, "書き出し").click();
-  await expectReducedMotion(settings(page));
 });

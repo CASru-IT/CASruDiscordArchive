@@ -128,8 +128,8 @@ export async function timeline(db: Database, guildId: string, channelId: string,
           visible(db, guildId, channelId),
           target && side !== "latest"
             ? side === "before"
-              ? sql`(${messages.createdAt}, ${messages.id}) <= (${target.createdAt}, ${target.id})`
-              : sql`(${messages.createdAt}, ${messages.id}) > (${target.createdAt}, ${target.id})`
+              ? sql`(${messages.createdAt}, ${messages.id}) <= (${target.createdAt.toISOString()}, ${target.id})`
+              : sql`(${messages.createdAt}, ${messages.id}) > (${target.createdAt.toISOString()}, ${target.id})`
             : undefined,
         ),
       )

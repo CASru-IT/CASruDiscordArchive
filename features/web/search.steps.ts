@@ -1443,3 +1443,77 @@ When("引用符内のスレッド指定に似た文字を含む投稿者条件�
 Then("候補のスレッド範囲は検索条件と一致する", async ({ page }) => {
   expect(authorScopes.get(page)?.includeThreads).toBe(true);
 });
+
+When("一覧の展開途中に検索欄へ新しい語を入力する", async ({ page }) => {
+  await expect(highlighted(page)).toHaveCount(1);
+  await page.addStyleTag({ content: ".search-results { transition-duration: 100s !important; }" });
+  await backToResults(page).click();
+  const list = searchResults(page);
+  await expect
+    .poll(() =>
+      list.evaluate((el) =>
+        el
+          .getAnimations()
+          .some(
+            (animation) =>
+              animation instanceof CSSTransition && animation.transitionProperty === "max-height",
+          ),
+      ),
+    )
+    .toBe(true);
+  await list.evaluate((el) => {
+    const animation = el
+      .getAnimations()
+      .find((item) => item instanceof CSSTransition && item.transitionProperty === "max-height");
+    if (!animation) throw Error("一覧の展開がありません");
+    animation.pause();
+    animation.currentTime = 50_000;
+  });
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await searchBar(page).fill("次の検索語");
+  await list.evaluate(async (el) => {
+    const animation = el
+      .getAnimations()
+      .find((item) => item instanceof CSSTransition && item.transitionProperty === "max-height");
+    if (!animation) throw Error("一覧の展開がありません");
+    const ended = new Promise<void>((resolve) => {
+      el.addEventListener("transitionend", (event) => {
+        if (
+          event instanceof TransitionEvent &&
+          event.target === el &&
+          event.propertyName === "max-height"
+        )
+          resolve();
+      });
+    });
+    animation.finish();
+    await ended;
+  });
+});
+Then("展開完了後も入力欄のフォーカスを保つ", async ({ page }) => {
+  await expect(searchBar(page)).toBeFocused();
+  await expect(searchBar(page)).toHaveValue("次の検索語");
+});
+const oldAroundRequests = new WeakMap<Page, string[]>();
+When("別の投稿を検索してチャンネルを往復する", async ({ page }) => {
+  const oldId = await highlighted(page).getAttribute("data-message-id");
+  if (!oldId) throw Error("以前の投稿IDがありません");
+  await backToResults(page).click();
+  const newId = await hit(page, opened(page).term).first().getAttribute("data-hit");
+  if (!newId || newId === oldId) throw Error("別の投稿IDがありません");
+  await search(page, `id:${newId}`);
+  await expect(page.locator(`[data-hit="${newId}"]`)).toBeVisible();
+  const requests: string[] = [];
+  oldAroundRequests.set(page, requests);
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.searchParams.get("around") === oldId) requests.push(request.url());
+  });
+  await choose(page, "議事録");
+  await choose(page, "雑談");
+  await expect(page.getByRole("article").first()).toBeVisible();
+});
+Then("以前の投稿の強調と位置指定は復活しない", async ({ page }) => {
+  await expect(highlighted(page)).toHaveCount(0);
+  expect(oldAroundRequests.get(page)).toEqual([]);
+});

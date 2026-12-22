@@ -1285,7 +1285,7 @@ Then("検索ボタンは入力枠に揃い候補は入力枠の下にある", as
   expect(Math.abs(input.y + input.height - (submit.y + submit.height))).toBeLessThanOrEqual(1);
   expect(candidates.y).toBeGreaterThanOrEqual(input.y + input.height);
 });
-When("多数の投稿を検索し会話の展開中に該当投稿を取得する", async ({ page, demo }) => {
+async function openExpandingConversation(page: Page, demo: Parameters<typeof signIn>[0]) {
   await signIn(demo);
   expect((await request(demo, "PUT", "guilds/1", { enabled: true })).status).toBe(200);
   await fetchHistory(demo, "101", 120);
@@ -1316,6 +1316,10 @@ When("多数の投稿を検索し会話の展開中に該当投稿を取得す�
       ),
     )
     .toBe(true);
+  return conversation;
+}
+When("多数の投稿を検索し会話の展開中に該当投稿を取得する", async ({ page, demo }) => {
+  const conversation = await openExpandingConversation(page, demo);
   for (const fraction of [0.5, 0.75, 0.95]) {
     await conversation.evaluate((el, fraction) => {
       const animation = el
@@ -1556,4 +1560,51 @@ Then("展開完了後も操作したスクロール位置を保つ", async ({ pa
   await expect
     .poll(() => searchResults(page).evaluate((el) => el.scrollTop))
     .toBe(interruptedScroll.get(page));
+});
+
+const interruptedConversationScroll = new WeakMap<Page, number>();
+When("会話の展開途中にホイールで以前の投稿へ移動する", async ({ page, demo }) => {
+  const conversation = await openExpandingConversation(page, demo);
+  await conversation.evaluate((el) => {
+    const animation = el
+      .getAnimations()
+      .find((item) => item instanceof CSSTransition && item.transitionProperty === "flex-grow");
+    if (!animation) throw Error("会話の展開がありません");
+    animation.pause();
+    animation.currentTime = 50_000;
+  });
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+  const before = await conversation.evaluate((el) => el.scrollTop);
+  await conversation.hover();
+  await page.mouse.wheel(0, -1000);
+  await expect.poll(() => conversation.evaluate((el) => el.scrollTop)).toBeLessThan(before - 500);
+  interruptedConversationScroll.set(page, await conversation.evaluate((el) => el.scrollTop));
+  await conversation.evaluate(async (el) => {
+    const animation = el
+      .getAnimations()
+      .find((item) => item instanceof CSSTransition && item.transitionProperty === "flex-grow");
+    if (!animation) throw Error("会話の展開がありません");
+    const ended = new Promise<void>((resolve) =>
+      el.addEventListener("transitionend", (event) => {
+        if (
+          event instanceof TransitionEvent &&
+          event.target === el &&
+          event.propertyName === "flex-grow"
+        )
+          resolve();
+      }),
+    );
+    animation.finish();
+    await ended;
+  });
+});
+Then("会話の展開完了後も操作した位置を保つ", async ({ page }) => {
+  await expect
+    .poll(() => page.locator(".conversation").evaluate((el) => el.scrollTop))
+    .toBe(interruptedConversationScroll.get(page));
 });

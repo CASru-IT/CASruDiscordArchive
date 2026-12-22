@@ -55,4 +55,4 @@ Botの[検索更新処理](../packages/search/src/application/worker.ts)は新�
 - `revision` は受信順に割り当てる番号で、`current` が一覧に表示する版を示す。遅れて届いた過去の版は履歴だけに加える。時刻が同じで本文が異なる場合は後から受け取った版を優先する。
 - Discord側で削除通知を受けても一覧の `deletedAt` に検知時刻を記録し、本文と履歴は残す。取得元の一時障害や消失ではこの時刻を変更しない。除外後でもIDだけの削除通知は既存の記録と照合し、未保存・禁止・保存先不一致なら何も変更しない。
 
-[0003_source_state.sql](../infra/migrations/0003_source_state.sql) は取得元の状態を既定値付きの列で追加する。既存の投稿を書き換えず、切り戻し時は列を残したまま旧版を利用できる。`pnpm dev:verify` で順不同の更新と再送、取得元の消失、禁止後の非表示、認証と階層の照合をまとめて検査する。
+[0003_source_state.sql](../infra/migrations/0003_source_state.sql) は取得元の状態を既定値付きの列で追加する。既存の投稿を書き換えず、切り戻し時は列を残したまま旧版を利用できる。[順不同な編集と版の継承の結果](../features/archive/versions.feature)は[使い捨ての環境](../features/AGENTS.md)で確認し、`pnpm dev:verify` で順不同の更新と再送、取得元の消失、禁止後の非表示、認証と階層の照合をまとめて検査する。

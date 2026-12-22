@@ -2,6 +2,8 @@ import { isDeepStrictEqual } from "node:util";
 import type { Write } from "../../application/sync.js";
 import { definition } from "./mapping.js";
 
+export { buildVersionQuery } from "./query.js";
+
 type Notice = {
   kind: "transport" | "response" | "configuration" | "unavailable";
   status: number | null;

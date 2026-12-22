@@ -39,6 +39,31 @@ async function search(page: Page, term: string) {
   await expect(searchResults(page)).toBeVisible();
 }
 
+// Wait for indexing and make completed writes visible before sending a search.
+async function waitForSearchIndex(demo: Parameters<typeof query>[0]) {
+  await expect
+    .poll(() =>
+      query(
+        demo,
+        "select initialized::text || '|' || (select count(*) from search_outbox)::text from search_indexes where state='active'",
+      ),
+    )
+    .toBe("true|0");
+  const response = JSON.parse(
+    demo.env.compose(
+      "exec",
+      "-T",
+      "search",
+      "curl",
+      "-fsS",
+      "-X",
+      "POST",
+      "http://localhost:9200/posts-*/_refresh",
+    ),
+  ) as { _shards: { failed: number } };
+  expect(response._shards.failed).toBe(0);
+}
+
 // The simulated post is edited right after it arrives, so take the word from the version on screen.
 // Stop at the first symbol: the query syntax is not decided yet.
 async function displayedTerm(page: Page) {
@@ -128,14 +153,7 @@ When("保存済みの投稿を検索して結果一覧の途中から該当投�
   await choose(page, "雑談");
   await expect(page.getByRole("article")).toHaveCount(100);
 
-  await expect
-    .poll(() =>
-      query(
-        demo,
-        "select initialized::text || '|' || (select count(*) from search_outbox)::text from search_indexes where state='active'",
-      ),
-    )
-    .toBe("true|0");
+  await waitForSearchIndex(demo);
   const term = await displayedTerm(page);
   await search(page, term);
   await expect(hit(page, term).first()).toBeVisible();
@@ -195,14 +213,7 @@ Then("動きを減らす設定で検索結果と会話を往復しても演出�
 
 When("検索結果から開いた投稿を削除確定して結果一覧へ戻る", async ({ page, demo }) => {
   await sendPost(page, "議事録");
-  await expect
-    .poll(() =>
-      query(
-        demo,
-        "select initialized::text || '|' || (select count(*) from search_outbox)::text from search_indexes where state='active'",
-      ),
-    )
-    .toBe("true|0");
+  await waitForSearchIndex(demo);
   const term = await displayedTerm(page);
   await search(page, term);
   await expect(hit(page, term)).toHaveCount(1);
@@ -224,16 +235,10 @@ Then("消去した投稿は結果一覧に残らず、残りの操作へフォ�
 });
 
 When("検索結果を表示したままログアウトする", async ({ page, demo }) => {
-  // The erased post was the only result, so show another one before leaving.
+  // Start a new search in the other channel; the previous scope stays pinned until closed.
+  await button(page, "検索を閉じる").click();
   await sendPost(page, "お知らせ");
-  await expect
-    .poll(() =>
-      query(
-        demo,
-        "select initialized::text || '|' || (select count(*) from search_outbox)::text from search_indexes where state='active'",
-      ),
-    )
-    .toBe("true|0");
+  await waitForSearchIndex(demo);
   const term = await displayedTerm(page);
   await search(page, term);
   await expect(hit(page, term)).toHaveCount(1);
@@ -250,14 +255,7 @@ Then("検索条件と結果が即時に取り除かれログイン画面へ戻�
 
 When("条件名と表示中の投稿者を候補から選んで論理式を検索する", async ({ page, demo }) => {
   await sendPost(page, "議事録");
-  await expect
-    .poll(() =>
-      query(
-        demo,
-        "select initialized::text || '|' || (select count(*) from search_outbox)::text from search_indexes where state='active'",
-      ),
-    )
-    .toBe("true|0");
+  await waitForSearchIndex(demo);
   const author = await page.getByRole("article").first().locator("b").innerText();
   const term = await displayedTerm(page);
   const input = searchBar(page);
@@ -304,14 +302,7 @@ Then("条件式が検索APIへ渡り、一致した投稿から会話へ移っ�
 const heldAround = new WeakMap<Page, () => void>();
 When("投稿位置の応答を保留して検索結果から会話を開く", async ({ page, demo }) => {
   await sendPost(page, "議事録");
-  await expect
-    .poll(() =>
-      query(
-        demo,
-        "select initialized::text || '|' || (select count(*) from search_outbox)::text from search_indexes where state='active'",
-      ),
-    )
-    .toBe("true|0");
+  await waitForSearchIndex(demo);
   const term = await displayedTerm(page);
   await search(page, term);
   await expect(hit(page, term)).toHaveCount(1);
@@ -376,14 +367,7 @@ When("二件の投稿を検索し一件を開いてから別の投稿を消去�
   await sendPost(page, "議事録");
   await button(page, "模擬投稿を送る").click();
   await expect(page.getByRole("article")).toHaveCount(2);
-  await expect
-    .poll(() =>
-      query(
-        demo,
-        "select initialized::text || '|' || (select count(*) from search_outbox)::text from search_indexes where state='active'",
-      ),
-    )
-    .toBe("true|0");
+  await waitForSearchIndex(demo);
   const term = await displayedTerm(page);
   await search(page, term);
   const target = hit(page, term).first();
@@ -434,14 +418,7 @@ When(
   async ({ page, demo }) => {
     await signIn(demo);
     await sendPost(page, "議事録");
-    await expect
-      .poll(() =>
-        query(
-          demo,
-          "select initialized::text || '|' || (select count(*) from search_outbox)::text from search_indexes where state='active'",
-        ),
-      )
-      .toBe("true|0");
+    await waitForSearchIndex(demo);
     const term = await displayedTerm(page);
     await search(page, term);
     const target = hit(page, term);
@@ -546,14 +523,7 @@ When("議事録と配下のスレッドを検索し、スレッドの投稿を�
   expect((await request(demo, "PUT", "guilds/1", { enabled: true })).status).toBe(200);
   await fetchHistory(demo, "111", 1);
   await fetchHistory(demo, "112", 1);
-  await expect
-    .poll(() =>
-      query(
-        demo,
-        "select initialized::text || '|' || (select count(*) from search_outbox)::text from search_indexes where state='active'",
-      ),
-    )
-    .toBe("true|0");
+  await waitForSearchIndex(demo);
   await open(page, () => page.reload());
   await choose(page, "議事録");
   await expect(page.getByRole("article")).toHaveCount(1);
@@ -580,14 +550,7 @@ When("二つのサーバーを範囲に加えて別サーバーのスレッド�
     expect((await request(demo, "PUT", `guilds/${id}`, { enabled: true })).status).toBe(200);
   await fetchHistory(demo, "111", 1);
   await fetchHistory(demo, "212", 1);
-  await expect
-    .poll(() =>
-      query(
-        demo,
-        "select initialized::text || '|' || (select count(*) from search_outbox)::text from search_indexes where state='active'",
-      ),
-    )
-    .toBe("true|0");
+  await waitForSearchIndex(demo);
   await open(page, () => page.reload());
   await choose(page, "議事録");
   await expect(page.getByRole("article")).toHaveCount(1);

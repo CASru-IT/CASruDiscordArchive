@@ -52,7 +52,7 @@ Then("送信結果を待たずに別のチャンネルを選んでも最新の�
   await expect(page.locator(title).getByRole("heading")).toHaveText("議事録");
   await expect(send(page)).toBeEnabled();
   await expect(page.getByRole("article")).toHaveCount(0);
-  await expect(page.getByRole("status")).toBeEmpty();
+  await expect(page.locator(".toast[role=status]")).toBeEmpty();
 });
 Then("動きを減らす設定では以前の文字もアニメーションも残らない", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });

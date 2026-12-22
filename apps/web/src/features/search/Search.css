@@ -32,13 +32,21 @@
   overflow-x: auto;
   overflow-y: hidden;
 }
-.search-scope-chip {
+.search-panel .search-scope-chip {
   flex: none;
   box-sizing: border-box;
   margin-right: 4px;
   white-space: nowrap;
   overflow: hidden;
-  animation: search-scope-in var(--motion) both;
+  opacity: 1;
+  transition:
+    opacity var(--motion),
+    background-color var(--motion);
+}
+@starting-style {
+  .search-panel .search-scope-chip {
+    opacity: 0;
+  }
 }
 .search-scope-chip[data-leaving="true"] {
   pointer-events: none;
@@ -47,21 +55,14 @@
 .search-scope-chip[data-returning="true"] {
   animation: search-scope-return var(--motion) both;
 }
-@keyframes search-scope-in {
-  from {
-    opacity: 0;
-    transform: translateY(-3px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
 @keyframes search-scope-out {
   from {
-    opacity: 1;
-    transform: translateY(0);
+    opacity: var(--scope-from-opacity);
+    transform: var(--scope-from-transform);
     width: var(--scope-width);
+    margin-right: var(--scope-from-margin);
+    padding-left: var(--scope-from-left);
+    padding-right: var(--scope-from-right);
   }
   to {
     opacity: 0;

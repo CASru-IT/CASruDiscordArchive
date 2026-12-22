@@ -1,126 +1,13 @@
 import { expect } from "@playwright/test";
 import type { Guild, Node } from "../../packages/scope/src/index.js";
 import { Given, Then, When } from "../fixtures.ts";
-
-type ScopeSelection = { guildId: string; nodeId: string | null };
-type PlaceInfo = {
-  guildId: string;
-  guildName: string;
-  channelId: string;
-  channelName: string;
-  kind: "channel" | "thread";
-  categoryName: string | null;
-  parentChannelName: string | null;
-  breadcrumb: string;
-};
-type Candidate =
-  | {
-      kind: "place";
-      key: string;
-      label: string;
-      affiliation: string;
-      selection: ScopeSelection;
-      nodeKind: "guild" | "category" | "channel" | "thread";
-    }
-  | { kind: "filter"; key: string; label: string; description: string };
-type SearchCriteria = {
-  query: string;
-  mode: "plain" | "regex";
-  history: boolean;
-  includeThreads: boolean;
-  roots: ScopeSelection[] | null;
-  author?: string | undefined;
-  from?: string | undefined;
-  to?: string | undefined;
-  attachment?: { has?: boolean; kind?: string; name?: string } | undefined;
-  state?: { edited?: boolean; deleted?: boolean } | undefined;
-  messageId?: string | undefined;
-};
-type SearchHit = {
-  id: string;
-  guildId: string;
-  channelId: string;
-  author: string;
-  snippet: string;
-  createdAt: string;
-  edited: boolean;
-  deletedAt: string | null;
-  matchedRevision?: number;
-};
-type SearchOutcome =
-  | {
-      status: "ok";
-      hits: SearchHit[];
-      total?: number;
-      nextCursor: string | null;
-      indexLag: boolean;
-    }
-  | { status: "rejected"; reason: string }
-  | { status: "timeout"; reason?: string }
-  | { status: "unavailable"; reason?: string }
-  | { status: "unauthorized" };
-type SearchRequest = {
-  criteria: SearchCriteria;
-  places: { guildId: string; channelId: string }[];
-  cursor: string | null;
-};
-type SearchResultView =
-  | { kind: "idle" }
-  | {
-      kind: "ok";
-      hits: (SearchHit & { place: PlaceInfo | null })[];
-      total?: number;
-      nextCursor: string | null;
-      indexLag: boolean;
-      empty: boolean;
-    }
-  | { kind: "rejected" | "timeout" | "unavailable"; message: string };
-type SearchViewState = {
-  mode: "conversation" | "results";
-  draft: SearchCriteria;
-  validationError: string | null;
-  candidates: { open: boolean; items: Candidate[]; activeIndex: number };
-  loading: boolean;
-  result: SearchResultView;
-  scrollTop: number;
-  focusedHitId: string | null;
-  highlighted: { guildId: string; channelId: string; messageId: string } | null;
-  canReturn: boolean;
-  exportScope: {
-    criteria: SearchCriteria;
-    places: { guildId: string; channelId: string }[];
-    includeThreads: boolean;
-  } | null;
-};
-type SearchNavigation = {
-  snapshot: () => SearchViewState;
-  setCurrentLocation: (guildId: string, nodeId: string) => void;
-  updateDraft: (patch: Partial<SearchCriteria>) => void;
-  openCandidates: (input: string) => void;
-  moveCandidate: (delta: 1 | -1) => void;
-  selectCandidate: () => void;
-  closeCandidates: () => void;
-  submit: () => Promise<boolean>;
-  loadMore: () => Promise<boolean>;
-  openHit: (
-    hitId: string,
-    scrollTop: number,
-  ) => { guildId: string; channelId: string; messageId: string } | null;
-  returnToResults: () => { scrollTop: number; focusedHitId: string | null } | null;
-  removeMessage: (messageId: string) => void;
-  closeSearch: () => void;
-  invalidateSession: () => void;
-};
-type SearchNavigationModule = {
-  describePlace: (guilds: Guild[], guildId: string, channelId: string) => PlaceInfo | null;
-  suggestCandidates: (guilds: Guild[], input: string) => Candidate[];
-  createSearchNavigation: (options: {
-    guilds: Guild[];
-    current: { guildId: string; nodeId: string };
-    gateway: { search: (request: SearchRequest) => Promise<SearchOutcome> };
-    onUnauthorized?: () => void;
-  }) => SearchNavigation;
-};
+import type {
+  Candidate,
+  SearchNavigation,
+  SearchNavigationModule,
+  SearchOutcome,
+  SearchRequest,
+} from "./navigation.contract.ts";
 
 async function loadNavigation(): Promise<SearchNavigationModule> {
   const target = new URL("../../apps/web/src/features/search/navigation.ts", import.meta.url).href;
@@ -205,15 +92,21 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+type PendingCall = {
+  gate: ReturnType<typeof deferred<SearchOutcome>>;
+  done: Promise<boolean>;
+};
+
 type ScenarioContext = {
   guilds: Guild[];
   nav: SearchNavigation;
   requests: SearchRequest[];
   nextOutcome: () => Promise<SearchOutcome>;
-  pending: ReturnType<typeof deferred<SearchOutcome>>[];
+  pending: PendingCall[];
   opened?: { guildId: string; channelId: string; messageId: string } | null;
   returned?: { scrollTop: number; focusedHitId: string | null } | null;
   candidates?: Candidate[];
+  validationMessages: string[];
   unauthorizedCount: number;
 };
 
@@ -229,11 +122,11 @@ async function setup(key: object, outcome?: SearchOutcome) {
   const mod = await loadNavigation();
   const guilds = syntheticGuilds();
   const requests: SearchRequest[] = [];
-  const pending: ReturnType<typeof deferred<SearchOutcome>>[] = [];
   const state: ScenarioContext = {
     guilds,
     requests,
-    pending,
+    pending: [],
+    validationMessages: [],
     unauthorizedCount: 0,
     nextOutcome: async () =>
       outcome ?? {
@@ -247,14 +140,14 @@ async function setup(key: object, outcome?: SearchOutcome) {
             snippet: "学祭の集合時刻を共有します",
             createdAt: "2026-05-01T09:00:00.000Z",
             edited: false,
-            deletedAt: null,
+            deletedAt: "2026-05-01T12:00:00.000Z",
           },
           {
             id: "1002",
             guildId: "1",
             channelId: "12",
             author: "担当A",
-            snippet: "学祭ステージの機材の配置案",
+            snippet: "学祭ステージの機材の配置案（初版）",
             createdAt: "2026-05-01T10:00:00.000Z",
             edited: true,
             deletedAt: null,
@@ -282,6 +175,28 @@ async function setup(key: object, outcome?: SearchOutcome) {
   });
   contexts.set(key, state);
   return { mod, state };
+}
+
+function selectPlaceByKeyboard(
+  nav: SearchNavigation,
+  input: string,
+  guildId: string,
+  nodeId: string,
+) {
+  nav.openCandidates(input);
+  const { items } = nav.snapshot().candidates;
+  const index = items.findIndex(
+    (item) =>
+      item.kind === "place" &&
+      item.selection.guildId === guildId &&
+      item.selection.nodeId === nodeId,
+  );
+  expect(index, `候補 ${guildId}/${nodeId} が見つかりません`).toBeGreaterThanOrEqual(0);
+  for (let i = 0; i < index; i++) nav.moveCandidate(1);
+  expect(nav.snapshot().candidates.activeIndex).toBe(index);
+  nav.selectCandidate();
+  expect(nav.snapshot().candidates.open).toBe(false);
+  return items;
 }
 
 Given("サーバーAからDに同名の「雑談」と配下のスレッドが保存されている", async ({ search }) => {
@@ -326,19 +241,16 @@ Given("サーバーAからDに同名の「雑談」と配下のスレッドが�
 });
 
 When(
-  "検索バーで「雑談」の候補を開き、サーバーAとサーバーBの「雑談」とサーバーDのスレッドを範囲に加える",
+  "検索バーで候補をキーボード操作してサーバーAとサーバーBの「雑談」とサーバーDのスレッドを範囲に加える",
   async ({ search }) => {
     const state = ctx(search);
+    state.candidates = selectPlaceByKeyboard(state.nav, "雑談", "1", "11");
+    selectPlaceByKeyboard(state.nav, "雑談", "2", "21");
+    selectPlaceByKeyboard(state.nav, "受付班", "4", "42");
     state.nav.openCandidates("雑談");
-    state.candidates = state.nav.snapshot().candidates.items;
-    state.nav.updateDraft({
-      query: "学祭",
-      roots: [
-        { guildId: "1", nodeId: "11" },
-        { guildId: "2", nodeId: "21" },
-        { guildId: "4", nodeId: "42" },
-      ],
-    });
+    state.nav.closeCandidates();
+    expect(state.nav.snapshot().candidates.open).toBe(false);
+    state.nav.updateDraft({ query: "学祭" });
     expect(await state.nav.submit()).toBe(true);
   },
 );
@@ -347,23 +259,46 @@ Then("同名の候補と検索結果にサーバー名と階層が表示され�
   const state = ctx(search);
   const placeCandidates = (state.candidates ?? []).filter((item) => item.kind === "place");
   expect(placeCandidates.length).toBeGreaterThanOrEqual(4);
-  const keys = new Set(placeCandidates.map((item) => item.key));
-  expect(keys.size).toBe(placeCandidates.length);
-  const affiliations = placeCandidates.map((item) => item.affiliation);
-  expect(affiliations.some((text) => text.includes("サーバーA"))).toBe(true);
-  expect(affiliations.some((text) => text.includes("サーバーB"))).toBe(true);
-  expect(affiliations.some((text) => text.includes("サーバーD"))).toBe(true);
+  expect(new Set(placeCandidates.map((item) => item.key)).size).toBe(placeCandidates.length);
+  const candidateA = placeCandidates.find(
+    (item) => item.selection.guildId === "1" && item.selection.nodeId === "11",
+  );
+  const candidateB = placeCandidates.find(
+    (item) => item.selection.guildId === "2" && item.selection.nodeId === "21",
+  );
+  expect(candidateA?.affiliation).toContain("サーバーA");
+  expect(candidateA?.affiliation).toContain("運営");
+  expect(candidateB?.affiliation).toContain("サーバーB");
+  expect(candidateB?.affiliation).toContain("企画");
+  expect(candidateA?.key).not.toBe(candidateB?.key);
 
   const view = state.nav.snapshot();
   expect(view.result.kind).toBe("ok");
   if (view.result.kind !== "ok") return;
-  const breadcrumbs = view.result.hits.map((hit) => hit.place?.breadcrumb);
-  expect(breadcrumbs[0]).toContain("サーバーA");
-  expect(breadcrumbs[0]).toContain("雑談");
-  expect(breadcrumbs[1]).toContain("サーバーB");
-  expect(breadcrumbs[1]).toContain("雑談");
-  expect(breadcrumbs[2]).toContain("サーバーD");
-  expect(breadcrumbs[2]).toContain("受付班");
+  const places = view.result.hits.map((hit) => hit.place);
+  expect(places[0]).toMatchObject({
+    guildId: "1",
+    channelId: "11",
+    guildName: "サーバーA",
+    categoryName: "運営",
+    channelName: "雑談",
+  });
+  expect(places[0]?.breadcrumb).toContain("サーバーA");
+  expect(places[0]?.breadcrumb).toContain("運営");
+  expect(places[1]).toMatchObject({
+    guildId: "2",
+    channelId: "21",
+    guildName: "サーバーB",
+    categoryName: "企画",
+    channelName: "雑談",
+  });
+  expect(places[2]).toMatchObject({
+    guildId: "4",
+    channelId: "42",
+    guildName: "サーバーD",
+    parentChannelName: "雑談",
+    channelName: "受付班",
+  });
 });
 
 Then("取得対象から除外された場所も検索範囲に含められる", ({ search }) => {
@@ -375,33 +310,72 @@ Then("取得対象から除外された場所も検索範囲に含められる",
   expect(sent).toEqual(["1/11", "1/12", "1/13", "2/21", "4/42"]);
 });
 
-Given("サーバーAの「雑談」を開いて「学祭」を検索し結果一覧を表示している", async ({ search }) => {
-  const { state } = await setup(search);
-  state.nav.updateDraft({
-    query: "学祭",
-    includeThreads: false,
-    roots: [
-      { guildId: "1", nodeId: "11" },
-      { guildId: "1", nodeId: "12" },
-    ],
-  });
+When("範囲を変えずに検索する", async ({ search }) => {
+  const state = ctx(search);
+  state.nav.updateDraft({ query: "学祭" });
   expect(await state.nav.submit()).toBe(true);
-  expect(state.nav.snapshot().mode).toBe("results");
 });
+
+Then("現在の「雑談」と配下のスレッドだけが検索される", ({ search }) => {
+  const state = ctx(search);
+  const sent = state.requests
+    .at(-1)
+    ?.places.map((p) => `${p.guildId}/${p.channelId}`)
+    .sort();
+  expect(sent).toEqual(["1/11", "1/12", "1/13"]);
+});
+
+When("検索範囲をすべて外して空のまま検索しようとする", async ({ search }) => {
+  const state = ctx(search);
+  state.nav.updateDraft({ roots: [] });
+  expect(await state.nav.submit()).toBe(false);
+});
+
+Then("全体へ広げず、範囲の選択を促す訂正案内が出て検索は送信されない", ({ search }) => {
+  const state = ctx(search);
+  expect(state.requests).toHaveLength(1);
+  expect(state.nav.snapshot().validationError).toMatch(/範囲|選択/);
+});
+
+Given(
+  "サーバーAの「雑談」を開いて過去版一致と削除済み投稿を含む「学祭」を検索している",
+  async ({ search }) => {
+    const { state } = await setup(search);
+    state.nav.updateDraft({
+      query: "学祭",
+      history: true,
+      includeThreads: false,
+      roots: [
+        { guildId: "1", nodeId: "11" },
+        { guildId: "1", nodeId: "12" },
+      ],
+    });
+    expect(await state.nav.submit()).toBe(true);
+    expect(state.nav.snapshot().mode).toBe("results");
+  },
+);
 
 When("結果一覧を途中までスクロールして別スレッドの投稿を開く", ({ search }) => {
   const state = ctx(search);
   state.opened = state.nav.openHit("1002", 420);
 });
 
-Then("該当スレッドの投稿が強調され、検索結果へ戻る操作が使える", ({ search }) => {
-  const state = ctx(search);
-  expect(state.opened).toEqual({ guildId: "1", channelId: "12", messageId: "1002" });
-  const view = state.nav.snapshot();
-  expect(view.mode).toBe("conversation");
-  expect(view.highlighted).toEqual({ guildId: "1", channelId: "12", messageId: "1002" });
-  expect(view.canReturn).toBe(true);
-});
+Then(
+  "過去版一致とDiscordで削除済みを区別でき、該当スレッドの投稿が強調されて検索結果へ戻れる",
+  ({ search }) => {
+    const state = ctx(search);
+    expect(state.opened).toEqual({ guildId: "1", channelId: "12", messageId: "1002" });
+    const view = state.nav.snapshot();
+    expect(view.mode).toBe("conversation");
+    expect(view.highlighted).toEqual({ guildId: "1", channelId: "12", messageId: "1002" });
+    expect(view.canReturn).toBe(true);
+    expect(view.result.kind).toBe("ok");
+    if (view.result.kind === "ok") {
+      expect(view.result.hits[0]?.deletedAt).not.toBeNull();
+      expect(view.result.hits[1]?.matchedRevision).toBe(1);
+    }
+  },
+);
 
 When("別のチャンネルを見てから検索結果へ戻る", ({ search }) => {
   const state = ctx(search);
@@ -418,6 +392,7 @@ Then(
     const view = state.nav.snapshot();
     expect(view.mode).toBe("results");
     expect(view.draft.query).toBe("学祭");
+    expect(view.draft.history).toBe(true);
     expect(view.scrollTop).toBe(420);
     expect(view.focusedHitId).toBe("1002");
     expect(view.result.kind).toBe("ok");
@@ -429,9 +404,8 @@ Then(
 
 Then("全件書き出し用の条件にスレッド除外を含む検索条件全体が引き継がれる", ({ search }) => {
   const state = ctx(search);
-  const scope = state.nav.snapshot().exportScope;
-  expect(scope).toEqual({
-    criteria: expect.objectContaining({ query: "学祭", includeThreads: false }),
+  expect(state.nav.snapshot().exportScope).toEqual({
+    draft: expect.objectContaining({ query: "学祭", history: true, includeThreads: false }),
     includeThreads: false,
     places: [
       { guildId: "1", channelId: "11" },
@@ -466,7 +440,7 @@ When("検索の応答が「{word}」で返る", async ({ search }, kind: string)
       nextCursor: null,
       indexLag: true,
     },
-    条件拒否: { status: "rejected", reason: "正規表現が長すぎます" },
+    条件拒否: { status: "rejected", reason: "検索条件が上限を超えています" },
     時間切れ: { status: "timeout", reason: "検索が時間内に完了しませんでした" },
     通信障害: { status: "unavailable", reason: "検索サービスに接続できません" },
   };
@@ -499,27 +473,36 @@ Then(
   },
 );
 
-When("未知の場所や逆転した日時範囲を指定して検索しようとする", async ({ search }) => {
-  const state = ctx(search);
-  state.nav.updateDraft({
-    query: "学祭",
-    roots: [{ guildId: "1", nodeId: "9999" }],
-  });
-  expect(await state.nav.submit()).toBe(false);
-  expect(state.nav.snapshot().validationError).toBeTruthy();
+When(
+  "未知の場所、逆転した日時範囲、不正なメッセージIDを順に指定して検索しようとする",
+  async ({ search }) => {
+    const state = ctx(search);
+    state.validationMessages = [];
 
-  state.nav.updateDraft({
-    roots: [{ guildId: "1", nodeId: "11" }],
-    from: "2026-05-10T00:00:00.000Z",
-    to: "2026-05-01T00:00:00.000Z",
-  });
-  expect(await state.nav.submit()).toBe(false);
-});
+    state.nav.updateDraft({ query: "学祭", roots: [{ guildId: "1", nodeId: "9999" }] });
+    expect(await state.nav.submit()).toBe(false);
+    state.validationMessages.push(state.nav.snapshot().validationError ?? "");
 
-Then("検索は送信されず訂正案内が出る", ({ search }) => {
+    state.nav.updateDraft({
+      roots: [{ guildId: "1", nodeId: "11" }],
+      from: "2026-05-10T00:00:00.000Z",
+      to: "2026-05-01T00:00:00.000Z",
+    });
+    expect(await state.nav.submit()).toBe(false);
+    state.validationMessages.push(state.nav.snapshot().validationError ?? "");
+
+    state.nav.updateDraft({ from: undefined, to: undefined, messageId: "abc-invalid" });
+    expect(await state.nav.submit()).toBe(false);
+    state.validationMessages.push(state.nav.snapshot().validationError ?? "");
+  },
+);
+
+Then("いずれも検索は送信されず、原因と直し方が分かる訂正案内が出る", ({ search }) => {
   const state = ctx(search);
   expect(state.requests).toHaveLength(0);
-  expect(state.nav.snapshot().validationError).toBeTruthy();
+  expect(state.validationMessages[0]).toMatch(/見つかりません|不明|範囲/);
+  expect(state.validationMessages[1]).toMatch(/日時|開始|終了|前後/);
+  expect(state.validationMessages[2]).toMatch(/ID|数字/);
 });
 
 When("有効な範囲と条件に直して検索する", async ({ search }) => {
@@ -528,6 +511,7 @@ When("有効な範囲と条件に直して検索する", async ({ search }) => {
     roots: [{ guildId: "1", nodeId: "11" }],
     from: "2026-05-01T00:00:00.000Z",
     to: "2026-05-10T00:00:00.000Z",
+    messageId: "1234567890",
   });
   expect(await state.nav.submit()).toBe(true);
 });
@@ -541,22 +525,20 @@ Then("検証エラーが消えて検索が実行される", ({ search }) => {
 
 Given("サーバーAの「雑談」を開いて1回目の検索の応答を保留している", async ({ search }) => {
   const { state } = await setup(search);
-  const first = deferred<SearchOutcome>();
-  state.pending.push(first);
-  state.nextOutcome = () => first.promise;
+  const gate = deferred<SearchOutcome>();
+  state.nextOutcome = () => gate.promise;
   state.nav.updateDraft({ query: "古い条件" });
-  void state.nav.submit();
+  state.pending.push({ gate, done: state.nav.submit() });
   expect(state.nav.snapshot().loading).toBe(true);
 });
 
 When("応答を待たずに別の条件で2回目の検索を実行し、2回目が先に完了する", async ({ search }) => {
   const state = ctx(search);
-  const second = deferred<SearchOutcome>();
-  state.pending.push(second);
-  state.nextOutcome = () => second.promise;
+  const gate = deferred<SearchOutcome>();
+  state.nextOutcome = () => gate.promise;
   state.nav.updateDraft({ query: "新しい条件" });
-  const running = state.nav.submit();
-  second.resolve({
+  const done = state.nav.submit();
+  gate.resolve({
     status: "ok",
     hits: [
       {
@@ -570,16 +552,17 @@ When("応答を待たずに別の条件で2回目の検索を実行し、2回目
         deletedAt: null,
       },
     ],
-    total: 1,
-    nextCursor: null,
+    total: 2,
+    nextCursor: "page-2",
     indexLag: false,
   });
-  await running;
+  expect(await done).toBe(true);
 });
 
 When("遅れて1回目の応答が届く", async ({ search }) => {
-  const state = ctx(search);
-  state.pending[0]?.resolve({
+  const first = ctx(search).pending.shift();
+  if (!first) throw Error("1回目の保留要求がありません");
+  first.gate.resolve({
     status: "ok",
     hits: [
       {
@@ -597,12 +580,11 @@ When("遅れて1回目の応答が届く", async ({ search }) => {
     nextCursor: null,
     indexLag: false,
   });
-  await Promise.resolve();
+  expect(await first.done).toBe(false);
 });
 
 Then("2回目の検索結果だけが維持される", ({ search }) => {
-  const state = ctx(search);
-  const view = state.nav.snapshot();
+  const view = ctx(search).nav.snapshot();
   expect(view.loading).toBe(false);
   expect(view.result.kind).toBe("ok");
   if (view.result.kind === "ok") {
@@ -610,23 +592,117 @@ Then("2回目の検索結果だけが維持される", ({ search }) => {
   }
 });
 
-When("3回目の検索の応答を保留したまま検索を閉じる", ({ search }) => {
+When(
+  "次ページの重複結果を読み込み、さらに次ページ待ちの間に新しい検索を割り込ませる",
+  async ({ search }) => {
+    const state = ctx(search);
+    state.nextOutcome = async () => ({
+      status: "ok",
+      hits: [
+        {
+          id: "5002",
+          guildId: "1",
+          channelId: "11",
+          author: "司会",
+          snippet: "重複する1件目",
+          createdAt: "2026-05-02T10:00:00.000Z",
+          edited: false,
+          deletedAt: null,
+        },
+        {
+          id: "5003",
+          guildId: "1",
+          channelId: "12",
+          author: "担当A",
+          snippet: "追加された2件目",
+          createdAt: "2026-05-02T11:00:00.000Z",
+          edited: false,
+          deletedAt: null,
+        },
+      ],
+      total: 3,
+      nextCursor: "page-3",
+      indexLag: false,
+    });
+    expect(await state.nav.loadMore()).toBe(true);
+    const merged = state.nav.snapshot().result;
+    expect(merged.kind).toBe("ok");
+    if (merged.kind === "ok") {
+      expect(merged.hits.map((hit) => hit.id)).toEqual(["5002", "5003"]);
+    }
+
+    const staleGate = deferred<SearchOutcome>();
+    state.nextOutcome = () => staleGate.promise;
+    const staleLoad = state.nav.loadMore();
+
+    state.nextOutcome = async () => ({
+      status: "ok",
+      hits: [
+        {
+          id: "5010",
+          guildId: "1",
+          channelId: "11",
+          author: "司会",
+          snippet: "割り込んだ検索結果",
+          createdAt: "2026-05-03T09:00:00.000Z",
+          edited: false,
+          deletedAt: null,
+        },
+      ],
+      total: 1,
+      nextCursor: null,
+      indexLag: false,
+    });
+    state.nav.updateDraft({ query: "割り込み検索" });
+    expect(await state.nav.submit()).toBe(true);
+
+    staleGate.resolve({
+      status: "ok",
+      hits: [
+        {
+          id: "5004",
+          guildId: "1",
+          channelId: "11",
+          author: "司会",
+          snippet: "遅れた次ページ",
+          createdAt: "2026-05-02T12:00:00.000Z",
+          edited: false,
+          deletedAt: null,
+        },
+      ],
+      total: 3,
+      nextCursor: null,
+      indexLag: false,
+    });
+    expect(await staleLoad).toBe(false);
+  },
+);
+
+Then("投稿はIDごとに1件で保たれ、遅れた次ページ応答は破棄される", ({ search }) => {
+  const view = ctx(search).nav.snapshot();
+  expect(view.result.kind).toBe("ok");
+  if (view.result.kind === "ok") {
+    expect(view.result.hits.map((hit) => hit.id)).toEqual(["5010"]);
+  }
+});
+
+When("検索の応答を保留したまま検索を閉じる", ({ search }) => {
   const state = ctx(search);
-  const third = deferred<SearchOutcome>();
-  state.pending.push(third);
-  state.nextOutcome = () => third.promise;
+  const gate = deferred<SearchOutcome>();
+  state.nextOutcome = () => gate.promise;
   state.nav.updateDraft({ query: "閉じる直前の検索" });
-  void state.nav.submit();
+  state.pending.push({ gate, done: state.nav.submit() });
   state.nav.closeSearch();
 });
 
-When("遅れて3回目の応答が届く", async ({ search }) => {
-  const state = ctx(search);
-  state.pending[2]?.resolve({
+When("遅れてその応答が届く", async ({ search }) => {
+  const held = ctx(search).pending.shift();
+  if (!held) throw Error("保留中の要求がありません");
+  held.gate.resolve({
     status: "ok",
     hits: [
       {
-        id: "5003",
+        id: "5099",
         guildId: "1",
         channelId: "11",
         author: "司会",
@@ -640,27 +716,25 @@ When("遅れて3回目の応答が届く", async ({ search }) => {
     nextCursor: null,
     indexLag: false,
   });
-  await Promise.resolve();
+  expect(await held.done).toBe(false);
 });
 
 Then("通常の会話表示が維持される", ({ search }) => {
-  const state = ctx(search);
-  const view = state.nav.snapshot();
+  const view = ctx(search).nav.snapshot();
   expect(view.mode).toBe("conversation");
   expect(view.canReturn).toBe(false);
   expect(view.result.kind).toBe("idle");
 });
 
-When("選択していた投稿が消去されたと分かる", ({ search }) => {
+When("結果から開いて強調している投稿が消去または404で見つからないと分かる", ({ search }) => {
   const state = ctx(search);
   state.nav.openHit("1001", 120);
-  state.nav.returnToResults();
+  expect(state.nav.snapshot().highlighted?.messageId).toBe("1001");
   state.nav.removeMessage("1001");
 });
 
-Then("その投稿は結果一覧から即時に除かれ、残りの項目へフォーカス先が移る", ({ search }) => {
-  const state = ctx(search);
-  const view = state.nav.snapshot();
+Then("強調が解除されて結果一覧から即時に除かれ、残りの項目へフォーカス先が移る", ({ search }) => {
+  const view = ctx(search).nav.snapshot();
   expect(view.highlighted).toBeNull();
   expect(view.focusedHitId).toBe("1002");
   expect(view.result.kind).toBe("ok");
@@ -669,19 +743,27 @@ Then("その投稿は結果一覧から即時に除かれ、残りの項目へ�
   }
 });
 
-When("検索の応答を保留したままログアウトする", ({ search }) => {
-  const state = ctx(search);
-  const held = deferred<SearchOutcome>();
-  state.pending.push(held);
-  state.nextOutcome = () => held.promise;
-  state.nav.updateDraft({ query: "ログアウト直前" });
-  void state.nav.submit();
-  state.nav.invalidateSession();
+When("最後の1件も消去される", ({ search }) => {
+  ctx(search).nav.removeMessage("1002");
 });
 
-When("遅れて検索の応答が届く", async ({ search }) => {
+Then("フォーカス復帰先が検索バーに戻る", ({ search }) => {
+  const view = ctx(search).nav.snapshot();
+  expect(view.focusedHitId).toBeNull();
+  expect(view.result.kind).toBe("ok");
+  if (view.result.kind === "ok") {
+    expect(view.result.hits).toHaveLength(0);
+  }
+});
+
+When("検索の応答を保留したままログアウトし、遅れて応答が届く", async ({ search }) => {
   const state = ctx(search);
-  state.pending.at(-1)?.resolve({
+  const gate = deferred<SearchOutcome>();
+  state.nextOutcome = () => gate.promise;
+  state.nav.updateDraft({ query: "ログアウト直前" });
+  const done = state.nav.submit();
+  state.nav.invalidateSession();
+  gate.resolve({
     status: "ok",
     hits: [
       {
@@ -699,16 +781,33 @@ When("遅れて検索の応答が届く", async ({ search }) => {
     nextCursor: null,
     indexLag: false,
   });
-  await Promise.resolve();
+  expect(await done).toBe(false);
 });
 
 Then("保持していた検索条件と結果はすべて消え、応答が届いても復活しない", ({ search }) => {
-  const state = ctx(search);
-  const view = state.nav.snapshot();
+  const view = ctx(search).nav.snapshot();
   expect(view.mode).toBe("conversation");
   expect(view.draft.query).toBe("");
   expect(view.result.kind).toBe("idle");
   expect(view.canReturn).toBe(false);
   expect(view.exportScope).toBeNull();
   expect(view.highlighted).toBeNull();
+});
+
+When("再び検索して401権限喪失の応答を受ける", async ({ search }) => {
+  const state = ctx(search);
+  state.nextOutcome = async () => ({ status: "unauthorized" });
+  state.nav.updateDraft({ query: "権限喪失の確認" });
+  expect(await state.nav.submit()).toBe(false);
+});
+
+Then("セッション終了が通知され、検索条件と結果は即時に破棄される", ({ search }) => {
+  const state = ctx(search);
+  expect(state.unauthorizedCount).toBe(1);
+  const view = state.nav.snapshot();
+  expect(view.mode).toBe("conversation");
+  expect(view.draft.query).toBe("");
+  expect(view.result.kind).toBe("idle");
+  expect(view.canReturn).toBe(false);
+  expect(view.exportScope).toBeNull();
 });

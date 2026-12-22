@@ -287,7 +287,14 @@ function useMessageList(latest: string | undefined, count: number | undefined) {
     if (anchor && content.contains(anchor.node) && anchor.node !== row) {
       // Compensate only for rows inserted above the reader, even if both ends load.
       viewport.scrollTop += anchor.node.offsetTop - anchor.offset;
-    } else if (latest && count && count >= previousCount.current)
+    } else if (
+      latest &&
+      count &&
+      count >= previousCount.current &&
+      (!anchor ||
+        !content.contains(anchor.node) ||
+        viewport.scrollTop + viewport.clientHeight >= before)
+    )
       viewport.scrollTop = viewport.scrollHeight;
     previousCount.current = count ?? 0;
     if (!before || Math.max(before, height) > viewport.clientHeight || before === height) return;

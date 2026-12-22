@@ -28,8 +28,12 @@ export function useConversation(
   around?: string,
   missing?: (id: string) => void,
 ) {
-  const [rows, setRows] = useState<Message[]>();
-  const [edges, setEdges] = useState({ before: false, after: false, generation: 0 });
+  const [window, setWindow] = useState<{
+    rows: Message[] | undefined;
+    before: boolean;
+    after: boolean;
+    generation: number;
+  }>({ rows: undefined, before: false, after: false, generation: 0 });
   const [pending, setPending] = useState(false);
   const [selection] = useState(createRequestScope);
   const {
@@ -49,12 +53,22 @@ export function useConversation(
       if (!current()) return false;
       // The timeline returns the latest 100, or 49 before the anchor and 50 after it.
       const index = around ? data.findIndex((row) => row.id === around) : -1;
-      setEdges((previous) => ({
-        before: around ? index === 49 : data.length === 100,
-        after: !!around && data.length - index - 1 === 50,
-        generation: previous.generation + 1,
-      }));
-      setRows(withoutRemoved(data, removed));
+      const before = around ? index === 49 : data.length === 100;
+      const after = !!around && data.length - index - 1 === 50;
+      setWindow((previous) => {
+        // Replace the refreshed range, retaining adjacent pages only at a known overlap.
+        const old = previous.rows ?? [];
+        const start = before ? old.findIndex((row) => row.id === data[0]?.id) : -1;
+        const end = after ? old.findIndex((row) => row.id === data.at(-1)?.id) : -1;
+        const prefix = start > 0 ? old.slice(0, start) : [];
+        const suffix = end >= 0 ? old.slice(end + 1) : [];
+        return {
+          rows: withoutRemoved([...prefix, ...data, ...suffix], removed),
+          before: start >= 0 ? previous.before : before,
+          after: end >= 0 ? previous.after : after,
+          generation: previous.generation + 1,
+        };
+      });
       return removed.size === 0;
     } catch (e) {
       if (current()) {
@@ -66,7 +80,7 @@ export function useConversation(
   }, [guildId, id, fail, reads, around, missing]);
 
   useLayoutEffect(() => {
-    setRows(undefined);
+    setWindow((previous) => ({ ...previous, rows: undefined }));
     setPending(false);
     if (kind !== "category") void load();
     return () => {
@@ -90,11 +104,15 @@ export function useConversation(
       if (pivot < 0) return false;
       const older = side === "before";
       const batch = older ? page.slice(0, pivot) : page.slice(pivot + 1);
-      setEdges((previous) => ({ ...previous, [side]: batch.length === (older ? 49 : 50) }));
-      setRows((previous) => {
-        if (!previous || previous.at(older ? 0 : -1)?.id !== anchor) return previous;
+      setWindow((previous) => {
+        const { rows } = previous;
+        if (!rows || rows.at(older ? 0 : -1)?.id !== anchor) return previous;
         const extra = withoutRemoved(batch, removed);
-        return older ? [...extra, ...previous] : [...previous, ...extra];
+        return {
+          ...previous,
+          [side]: extra.length > 0 && batch.length === (older ? 49 : 50),
+          rows: older ? [...extra, ...rows] : [...rows, ...extra],
+        };
       });
       return true;
     } catch (error) {
@@ -124,8 +142,11 @@ export function useConversation(
   function remove(message: string, result: Erasure | null) {
     // Discard only obsolete entries of a refresh already in flight. Keep its new posts.
     omissions.current.add(message);
-    setRows((previous) => previous && withoutRemoved(previous, new Set([message])));
+    setWindow((previous) => ({
+      ...previous,
+      rows: previous.rows && withoutRemoved(previous.rows, new Set([message])),
+    }));
     notify(removalNotice(result));
   }
-  return { rows, edges, extend, pending, simulate, remove };
+  return { rows: window.rows, edges: window, extend, pending, simulate, remove };
 }

@@ -43,8 +43,25 @@ export async function searchGateway(request: SearchRequest): Promise<SearchOutco
       }),
     });
     if (response.status === 401 || response.status === 403) return { status: "unauthorized" };
-    if (response.status === 400 || response.status === 410 || response.status === 422)
-      return { status: "rejected", reason: "検索条件を確認して、もう一度検索してください。" };
+    if (response.status === 400 || response.status === 410 || response.status === 422) {
+      let reason = "検索条件を確認して、もう一度検索してください。";
+      if (response.status === 410)
+        reason = "検索の有効期限が切れました。もう一度検索してください。";
+      if (response.status === 422) {
+        const body: unknown = await response.json().catch(() => null);
+        if (body && typeof body === "object" && "issues" in body && Array.isArray(body.issues)) {
+          const issue: unknown = body.issues[0];
+          if (
+            issue &&
+            typeof issue === "object" &&
+            "message" in issue &&
+            typeof issue.message === "string"
+          )
+            reason = issue.message;
+        }
+      }
+      return { status: "rejected", reason };
+    }
     if (response.status === 504) return { status: "timeout" };
     if (!response.ok) return { status: "unavailable" };
     const data =

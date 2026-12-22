@@ -102,6 +102,7 @@ try {
       node("1", "channel", "0"),
       node("2", "thread", "1"),
       node("3", "thread", "1"),
+      node("4", "category"),
     ];
     await discover(db, { id, name: "合成", nodes });
     await enable(db, id, true);
@@ -538,7 +539,17 @@ try {
   assert.equal(login.status, 200);
   const cookie = login.headers.get("set-cookie")?.split(";")[0];
   assert.ok(cookie);
-  const scope = { selection: [channel(a)], includeThreads: false };
+  for (const [id, place] of [
+    ["97990", `${b}1`],
+    ["97991", `${a}2`],
+    ["97992", `${d}2`],
+    ["97993", `${a}1`],
+  ] as const) {
+    await save(id, place, "学祭の合成投稿", 52);
+    await apiWrite(project(await readForIndex(db, id)), ++sequence);
+  }
+  await erase(db, storage, a, `${a}1`, "97993", true); // 索引は意図的に更新しない。
+  const scope = { selection: [channel(a), channel(b), thread(d, 2)], includeThreads: false };
   const condition = { type: "text", value: "学祭" };
   const expected: string[] = [];
   let cursor: string | null = null;
@@ -563,6 +574,10 @@ try {
     pages++;
   } while (cursor !== null);
   assert.ok(pages > 1, "検索が複数ページになること");
+  assert.ok(expected.includes("97990"), "同名の別チャンネルを含むこと");
+  assert.ok(expected.includes("97992"), "明示したスレッドを含むこと");
+  assert.ok(!expected.includes("97991"), "選択配下のスレッドを除外すること");
+  assert.ok(!expected.includes("97993"), "古い索引の再取得禁止済み投稿を除くこと");
   const response = await fetch("http://127.0.0.1:3000/api/exports", {
     method: "POST",
     headers: { "content-type": "application/json", "x-casru": "1", cookie },
@@ -583,6 +598,26 @@ try {
   // Kuromojiの原形一致は単純な部分文字列評価と一致しない。
   await save("97999", `${a}1`, "林檎を食べました", 51);
   await apiWrite(project(await readForIndex(db, "97999")), ++sequence);
+  // 検索APIとZIP APIで不正条件・空範囲の理由をそのまま一致させる。
+  for (const [testScope, testCondition] of [
+    [scope, { type: "not-a-condition" }],
+    [{ selection: [{ guildId: a, nodeId: `${a}4` }], includeThreads: false }, condition],
+  ] as const) {
+    const headers = { "content-type": "application/json", "x-casru": "1", cookie };
+    const listResponse = await fetch("http://127.0.0.1:3000/api/search", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ scope: testScope, condition: testCondition }),
+    });
+    const zipResponse = await fetch("http://127.0.0.1:3000/api/exports", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ mode: "search", ...testScope, condition: testCondition }),
+    });
+    assert.equal(listResponse.status, 422);
+    assert.equal(zipResponse.status, listResponse.status);
+    assert.deepEqual(await zipResponse.json(), await listResponse.json());
+  }
   const inflected = { type: "text", value: "食べる" };
   assert.equal("林檎を食べました".includes(inflected.value), false);
   const inflectedSearch = await fetch("http://127.0.0.1:3000/api/search", {

@@ -203,6 +203,8 @@ Then(
     expect(file.status).toBe("oversize");
     expect(entries).not.toContain(`files/${id}/${file.id}`);
     expect(manifest).toMatchObject({
+      version: 1,
+      source: "hierarchy",
       complete: false,
       missingAttachments: [
         { messageId: id, attachmentId: file.id, name: file.name, status: "oversize" },

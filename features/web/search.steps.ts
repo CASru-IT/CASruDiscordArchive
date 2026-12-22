@@ -595,6 +595,7 @@ When("0件で反映待ちの検索と、続きがある空ページを順に受�
   let calls = 0;
   await page.route("**/api/search", async (route) => {
     calls++;
+    if (calls === 3) return route.fulfill({ status: 503 });
     const body =
       calls === 1
         ? { ok: true, hits: [], nextCursor: null, indexPending: true }
@@ -615,7 +616,9 @@ When("0件で反映待ちの検索と、続きがある空ページを順に受�
   await expect(searchResults(page)).not.toContainText("該当する投稿はありません");
   await search(page, "検証");
 });
-Then("反映待ちを区別し、空ページの続きまで自動で取得して該当なしを示す", async ({ page }) => {
+Then("反映待ちを区別し、続きの取得失敗から再試行して一覧に戻れる", async ({ page }) => {
+  await button(page, "再試行").click();
+  await expect(searchResults(page)).toBeFocused();
   await expect(searchResults(page)).toContainText("該当する投稿はありません");
 });
 

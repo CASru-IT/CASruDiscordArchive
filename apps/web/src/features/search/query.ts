@@ -57,11 +57,26 @@ export function parseSearchInput(input: string): ParsedInput {
   try {
     let history = false,
       includeThreads = true;
-    const tokens = tokensOf(input).filter((token) => {
+    const rawTokens = tokensOf(input);
+    const flags = new Map<string, string>();
+    let depth = 0;
+    const tokens = rawTokens.filter((token, index) => {
+      if (token === "(") depth++;
+      if (token === ")") depth--;
       const match = /^(history|threads):(true|false)$/i.exec(token);
       if (!match) return true;
-      if (match[1]?.toLowerCase() === "history") history = match[2]?.toLowerCase() === "true";
-      else includeThreads = match[2]?.toLowerCase() === "true";
+      const name = match[1]?.toLowerCase() ?? "";
+      const value = match[2]?.toLowerCase() ?? "";
+      if (
+        depth !== 0 ||
+        ["AND", "OR", "NOT"].includes(rawTokens[index - 1] ?? "") ||
+        ["AND", "OR"].includes(rawTokens[index + 1] ?? "") ||
+        (flags.has(name) && flags.get(name) !== value)
+      )
+        throw Error("履歴とスレッドの指定は論理式の外に置いてください。");
+      flags.set(name, value);
+      if (name === "history") history = value === "true";
+      else includeThreads = value === "true";
       return false;
     });
     let pos = 0;

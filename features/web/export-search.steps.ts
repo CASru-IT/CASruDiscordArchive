@@ -307,7 +307,7 @@ When(
 );
 Then("新着は結果に出ず、反映待ちがあると検索APIと画面で分かる", async ({ page }) => {
   expect(await shownIds(page, inBoth.length)).toEqual(inBoth);
-  await expect(results(page)).toContainText("反映待ち");
+  await expect(results(page)).toContainText("反映を待っている");
 });
 async function erase(demo: Demo, channel: string) {
   const path = `guilds/${channel.slice(0, 1)}/channels/${channel}/messages/${postIn(channel).id}`;

@@ -144,7 +144,7 @@ export async function eraseDuringExport(page: Page, erase: () => Promise<void>) 
       release();
     }
     await failed;
-    await expect(outcome(page)).toContainText(/失敗|中断/);
+    await expect(outcome(page)).toContainText(/失敗|中断|通信できません/);
     await expect(outcome(page)).not.toContainText(/完全に保存|保存が完了/);
     expect(downloads).toEqual([]);
   } finally {

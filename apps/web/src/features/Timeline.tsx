@@ -56,9 +56,13 @@ export function Timeline({
   );
   const list = useMessageList(rows?.at(-1)?.id, rows?.length);
   const conversation = useRef<HTMLDivElement>(null);
+  const userMoved = useRef(false);
+  useLayoutEffect(() => {
+    if (target) userMoved.current = false;
+  }, [target]);
   const restoreFocus = useRef(false);
   const centerTarget = useCallback(() => {
-    if (highlight && rows?.some((row) => row.id === highlight))
+    if (!userMoved.current && highlight && rows?.some((row) => row.id === highlight))
       conversation.current
         ?.querySelector(`[data-message-id="${CSS.escape(highlight)}"]`)
         ?.scrollIntoView({ block: "center" });
@@ -93,12 +97,25 @@ export function Timeline({
         expanding = false;
       }
     };
+    const userInteraction = (event: Event) => {
+      if (!event.isTrusted) return;
+      if (
+        event instanceof KeyboardEvent &&
+        !["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)
+      )
+        return;
+      userMoved.current = true;
+      expanding = false;
+    };
+    const interactions = ["wheel", "pointerdown", "touchstart", "keydown"] as const;
+    for (const event of interactions) element.addEventListener(event, userInteraction, true);
     observer.observe(element);
     element.addEventListener("transitionrun", transitionRun);
     element.addEventListener("transitionend", transitionStop);
     element.addEventListener("transitioncancel", transitionStop);
     return () => {
       observer.disconnect();
+      for (const event of interactions) element.removeEventListener(event, userInteraction, true);
       element.removeEventListener("transitionrun", transitionRun);
       element.removeEventListener("transitionend", transitionStop);
       element.removeEventListener("transitioncancel", transitionStop);

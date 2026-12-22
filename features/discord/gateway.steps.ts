@@ -7,11 +7,22 @@ const thread = "112";
 const accounting = "114";
 
 type Post = { id: string; content: string; edited: boolean; deletedAt: string | null };
-type Version = { revision: number; content: string; current: boolean };
+type Version = {
+  revision: number;
+  content: string;
+  current: boolean;
+  attachments: { id: string; name: string; size: number }[];
+};
 type GuildView = {
   id: string;
   source?: "available" | "unavailable" | "left";
-  nodes: { id: string; name: string; removed?: boolean; decision: string }[];
+  nodes: {
+    id: string;
+    name: string;
+    accessible: boolean;
+    removed?: boolean;
+    decision: string;
+  }[];
 };
 
 const runGateway = (demo: Demo, action: string) =>
@@ -26,45 +37,71 @@ const guild = async (demo: Demo) => {
   return found;
 };
 
+async function expectPreserved(
+  demo: Demo,
+  options: { source?: "unavailable" | "left"; removed?: boolean },
+) {
+  const view = await guild(demo);
+  if (options.source) expect(view.source).toBe(options.source);
+  for (const [id, name] of [
+    [chat, "雑談"],
+    [thread, "春の展示会"],
+  ] as const) {
+    expect(view.nodes.find((n) => n.id === id)).toMatchObject({
+      name,
+      decision: "denied",
+      ...(options.removed === undefined ? {} : { removed: options.removed }),
+    });
+  }
+  expect(await posts(demo, chat)).toMatchObject([
+    { id: "9601", content: "チャンネルの投稿", deletedAt: null },
+  ]);
+  expect(await posts(demo, thread)).toMatchObject([
+    { id: "9602", content: "スレッドの投稿", deletedAt: null },
+  ]);
+  expect(await versions(demo, chat, "9601")).toMatchObject([{ content: "チャンネルの投稿" }]);
+  expect(await versions(demo, thread, "9602")).toMatchObject([{ content: "スレッドの投稿" }]);
+  expect(query(demo, "select count(*) from messages")).toBe("2");
+}
+
 When(
-  "Gatewayから「雑談」に2件の新着、1件目の編集と欠けた更新、2件と未保存分の一括削除、個人宛ての削除が届く",
+  "閲覧権限のない「会計」、個人宛て、未登録チャンネル、本文取得の許可がない状態の「雑談」の新着に続けて、許可された「雑談」の3件の新着・編集・空文字編集・添付取り外し・欠けた更新・単体削除・一括削除・個人宛て削除が届く",
   ({ demo }) => {
     runGateway(demo, "lifecycle");
   },
 );
 Then(
-  "1件目は初版と編集後の2版が履歴に残り、2件とも削除日時が記録されたまま本文を読める",
+  "1件目は初版・編集・空文字・添付取り外しの4版が履歴に残り、3件とも削除日時が記録されたまま本文を読める",
   async ({ demo }) => {
     const list = await posts(demo, chat);
-    expect(list).toHaveLength(2);
+    expect(list).toHaveLength(3);
     const first = list.find((p) => p.id === "9401");
     const second = list.find((p) => p.id === "9402");
-    expect(first).toMatchObject({ content: "編集後です", edited: true });
+    const third = list.find((p) => p.id === "9403");
+    expect(first).toMatchObject({ content: "", edited: true });
     expect(first?.deletedAt).toBeTruthy();
     expect(second).toMatchObject({ content: "二件目です", edited: false });
     expect(second?.deletedAt).toBeTruthy();
+    expect(third).toMatchObject({ content: "三件目です", edited: false });
+    expect(third?.deletedAt).toBeTruthy();
+    const file = [{ id: "9411", name: "memo.txt", size: 2 }];
     expect(
-      (await versions(demo, chat, "9401")).map((v) => ({ content: v.content, current: v.current })),
+      (await versions(demo, chat, "9401")).map((v) => ({
+        content: v.content,
+        current: v.current,
+        attachments: v.attachments.map(({ id, name, size }) => ({ id, name, size })),
+      })),
     ).toEqual([
-      { content: "編集後です", current: true },
-      { content: "初版です", current: false },
+      { content: "", current: true, attachments: [] },
+      { content: "", current: false, attachments: file },
+      { content: "編集後です", current: false, attachments: file },
+      { content: "初版です", current: false, attachments: file },
     ]);
   },
 );
-Then("未保存の投稿や個人宛ての削除ではDBに空の記録が増えない", ({ demo }) => {
-  expect(query(demo, "select count(*) from messages")).toBe("2");
-  expect(query(demo, "select count(*) from message_revisions")).toBe("3");
-});
-
-When(
-  "Gatewayから閲覧権限のない「会計」、本文取得の許可がない状態の「雑談」、個人宛ての新着が届く",
-  ({ demo }) => {
-    runGateway(demo, "blocked");
-  },
-);
-Then("どの投稿もDBに保存されず、一覧にも現れない", async ({ demo }) => {
-  expect(query(demo, "select count(*) from messages")).toBe("0");
-  expect(await posts(demo, chat)).toEqual([]);
+Then("拒否対象・未保存・個人宛ての通知ではDBに記録が増えない", async ({ demo }) => {
+  expect(query(demo, "select count(*) from messages")).toBe("3");
+  expect(query(demo, "select count(*) from message_revisions")).toBe("6");
   expect(await posts(demo, accounting)).toEqual([]);
 });
 
@@ -84,67 +121,60 @@ Given(
 When("「雑談」とスレッド「春の展示会」の削除通知が届き、続いて両方に新着が届く", ({ demo }) => {
   runGateway(demo, "lose-places");
 });
-Then(
-  "階層と保存済みの投稿は削除日時を付けずに読め、消失後の新着は保存されない",
-  async ({ demo }) => {
-    const view = await guild(demo);
-    expect(view.nodes.find((n) => n.id === chat)).toMatchObject({
-      name: "雑談",
-      removed: true,
-      decision: "denied",
-    });
-    expect(view.nodes.find((n) => n.id === thread)).toMatchObject({
-      name: "春の展示会",
-      removed: true,
-      decision: "denied",
-    });
-    expect(await posts(demo, chat)).toMatchObject([
-      { id: "9601", content: "チャンネルの投稿", deletedAt: null },
-    ]);
-    expect(await posts(demo, thread)).toMatchObject([
-      { id: "9602", content: "スレッドの投稿", deletedAt: null },
-    ]);
-    expect(await versions(demo, chat, "9601")).toMatchObject([{ content: "チャンネルの投稿" }]);
-    expect(await versions(demo, thread, "9602")).toMatchObject([{ content: "スレッドの投稿" }]);
-    expect(query(demo, "select count(*) from messages")).toBe("2");
-  },
+Then("階層と保存済みの投稿は削除日時を付けずに読め、消失後の新着は保存されない", ({ demo }) =>
+  expectPreserved(demo, { removed: true }),
 );
 
-When("サーバーの一時障害の通知が届き、続いて「雑談」に新着が届く", ({ demo }) => {
+When("サーバーの一時障害の通知が届き、続いて「雑談」と「春の展示会」に新着が届く", ({ demo }) => {
   runGateway(demo, "guild-unavailable");
 });
 Then(
-  "サーバーは一時障害として記録され、保存済みの投稿は削除日時を付けずに読めて新着は保存されない",
-  async ({ demo }) => {
-    const view = await guild(demo);
-    expect(view.source).toBe("unavailable");
-    expect(view.nodes.find((n) => n.id === chat)).toMatchObject({
-      name: "雑談",
-      decision: "denied",
-    });
-    expect(await posts(demo, chat)).toMatchObject([
-      { id: "9601", content: "チャンネルの投稿", deletedAt: null },
-    ]);
-    expect(query(demo, "select count(*) from messages")).toBe("2");
-  },
+  "サーバーは一時障害として記録され、「雑談」と「春の展示会」の階層と保存済みの投稿は削除日時を付けずに読めて新着は保存されない",
+  ({ demo }) => expectPreserved(demo, { source: "unavailable" }),
 );
 
-When("サーバーからBotが離脱した通知が届き、続いて「雑談」に新着が届く", ({ demo }) => {
-  runGateway(demo, "guild-left");
-});
+When(
+  "サーバーからBotが離脱した通知が届き、続いて「雑談」と「春の展示会」に新着が届く",
+  ({ demo }) => {
+    runGateway(demo, "guild-left");
+  },
+);
 Then(
-  "サーバーは離脱として記録され、階層と保存済みの投稿は削除日時を付けずに読めて新着は保存されない",
+  "サーバーは離脱として記録され、「雑談」と「春の展示会」の階層と保存済みの投稿は削除日時を付けずに読めて新着は保存されない",
+  ({ demo }) => expectPreserved(demo, { source: "left" }),
+);
+
+When(
+  "スレッド「春の展示会」を除いた完全な階層を再検出し、「雑談」に復帰前と復帰後の新着が届く",
+  ({ demo }) => {
+    runGateway(demo, "rediscover");
+  },
+);
+Then(
+  "「春の展示会」は削除扱いにせず保存済みの投稿が読め、「雑談」は復帰後の新着だけが保存される",
   async ({ demo }) => {
     const view = await guild(demo);
-    expect(view.source).toBe("left");
-    expect(view.nodes.find((n) => n.id === chat)).toMatchObject({
-      name: "雑談",
+    expect(view.source).toBe("available");
+    expect(view.nodes.find((n) => n.id === thread)).toMatchObject({
+      name: "春の展示会",
+      accessible: false,
+      removed: false,
       decision: "denied",
     });
-    expect(await posts(demo, chat)).toMatchObject([
-      { id: "9601", content: "チャンネルの投稿", deletedAt: null },
+    expect(view.nodes.find((n) => n.id === chat)).toMatchObject({
+      name: "雑談",
+      accessible: true,
+      removed: false,
+      decision: "included",
+    });
+    expect(await posts(demo, thread)).toMatchObject([
+      { id: "9602", content: "スレッドの投稿", deletedAt: null },
     ]);
-    expect(await versions(demo, chat, "9601")).toMatchObject([{ content: "チャンネルの投稿" }]);
-    expect(query(demo, "select count(*) from messages")).toBe("2");
+    expect(await versions(demo, thread, "9602")).toMatchObject([{ content: "スレッドの投稿" }]);
+    expect((await posts(demo, chat)).map((p) => [p.id, p.content, p.deletedAt])).toEqual([
+      ["9601", "チャンネルの投稿", null],
+      ["9610", "復帰後の投稿", null],
+    ]);
+    expect(query(demo, "select count(*) from messages")).toBe("3");
   },
 );

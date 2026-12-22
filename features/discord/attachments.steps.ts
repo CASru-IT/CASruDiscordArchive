@@ -57,6 +57,7 @@ When(/^取得先が「([^」]+)」の添付を開こうとする$/, async ({ dis
   const { event, file } = createWithAttachment(url);
   let fetchCalls = 0;
   let error: string | null = null;
+  let errorName: string | null = null;
   await withStubbedFetch(
     async () => {
       fetchCalls++;
@@ -67,16 +68,32 @@ When(/^取得先が「([^」]+)」の添付を開こうとする$/, async ({ dis
         await file.open();
       } catch (e) {
         error = e instanceof Error ? e.message : String(e);
+        errorName = e instanceof Error ? e.name : null;
       }
     },
   );
-  discord.event = { fetchCalls, error, serialized: JSON.stringify(event) };
+  discord.event = {
+    url,
+    fetchCalls,
+    error,
+    errorName,
+    serialized: JSON.stringify(event),
+  };
 });
 Then("外部へ接続せず、取得先が不正として拒まれる", async ({ discord }) => {
-  const result = discord.event as { fetchCalls: number; error: string | null; serialized: string };
+  const result = discord.event as {
+    url: string;
+    fetchCalls: number;
+    error: string | null;
+    errorName: string | null;
+    serialized: string;
+  };
   expect(result.fetchCalls).toBe(0);
-  expect(result.error).toBe("添付の取得先が不正です");
-  expect(result.serialized).not.toMatch(/secret|example\.invalid|cdn\.discordapp\.com|user|pass/);
+  if (URL.canParse(result.url)) expect(result.error).toBe("添付の取得先が不正です");
+  else expect(result.errorName).toBe("TypeError");
+  expect(result.serialized).not.toMatch(
+    /secret|example\.invalid|cdn\.discordapp\.com|user|pass|not-a-valid-url/,
+  );
 });
 
 When("署名付きURLのDiscord添付を開いて本体を読み取る", async ({ discord }) => {

@@ -190,3 +190,44 @@ Then("再試行の応答待ちに警告と無効なボタンが見える", async
     ),
   ).toBeVisible();
 });
+
+When("ログアウト失敗後に実際のログイン応答を保留する", async ({ page, demo }) => {
+  let firstDelete = true;
+  let release = () => {};
+  let ready = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const received = new Promise<void>((resolve) => {
+    ready = resolve;
+  });
+  await page.route("**/api/session", async (route) => {
+    if (route.request().method() === "DELETE" && firstDelete) {
+      firstDelete = false;
+      return route.fulfill({ status: 500, body: "failed" });
+    }
+    if (route.request().method() === "POST") {
+      const response = await route.fetch();
+      ready();
+      await gate;
+      return route.fulfill({ response });
+    }
+    return route.continue();
+  });
+  await page.getByRole("button", { name: "ログアウト", exact: true }).click();
+  const retry = page.getByRole("button", { name: "ログアウトを再試行" });
+  await expect(retry).toBeVisible();
+  await page.getByLabel("パスワード").fill(readFileSync(demo.env.adminSecret, "utf8").trim());
+  await page.getByRole("button", { name: "ログイン", exact: true }).click();
+  await received;
+  try {
+    await expect(retry).toBeDisabled({ timeout: 5000 });
+  } finally {
+    release();
+  }
+});
+Then("ログイン中の再試行は無効でログイン後も認証が維持される", async ({ page }) => {
+  await expect(page.getByRole("navigation", { name: "サーバー" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("navigation", { name: "サーバー" })).toBeVisible();
+});

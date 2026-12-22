@@ -1,16 +1,9 @@
 import { existsSync } from "node:fs";
 import { expect, it } from "vitest";
 
-// Route and saving method are undecided. This holds for a Blob and for a file written as it arrives.
-type Sink = {
-  write: (chunk: Uint8Array) => Promise<void>;
-  close: () => Promise<void>;
-  abort: () => Promise<void>;
-};
-type Receive = (
-  response: Response,
-  open: () => Promise<Sink>,
-) => Promise<"saved" | "interrupted" | "unknown" | "unavailable" | "unauthorized">;
+import type { ArchiveSink, receiveArchive } from "./download.js";
+
+type Receive = typeof receiveArchive;
 
 async function load(): Promise<Receive> {
   const file = new URL("./download.ts", import.meta.url);
@@ -23,7 +16,7 @@ function recorder() {
   return {
     events,
     bytes,
-    open: async (): Promise<Sink> => {
+    open: async (): Promise<ArchiveSink> => {
       events.push("open");
       return {
         write: async (chunk) => void bytes.push(...chunk),

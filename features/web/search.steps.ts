@@ -1526,3 +1526,34 @@ Then("以前の投稿の強調と位置指定は復活しない", async ({ page 
   await expect(highlighted(page)).toHaveCount(0);
   expect(oldAroundRequests.get(page)).toEqual([]);
 });
+
+const interruptedFocus = new WeakMap<Page, string>();
+const interruptedScroll = new WeakMap<Page, number>();
+When("一覧の展開途中にTabで別の投稿へ移動する", async ({ page }) => {
+  await interruptReturn(page, async () => {
+    const before = await page.evaluate(() => document.activeElement?.getAttribute("data-hit"));
+    if (!before) throw Error("復元された投稿にフォーカスがありません");
+    await page.keyboard.press("Tab");
+    const after = await page.evaluate(() => document.activeElement?.getAttribute("data-hit"));
+    if (!after || after === before) throw Error("別の投稿にフォーカスを移せません");
+    interruptedFocus.set(page, after);
+  });
+});
+Then("展開完了後も移動先の投稿にフォーカスが残る", async ({ page }) => {
+  await expect(page.locator(`[data-hit="${interruptedFocus.get(page)}"]`)).toBeFocused();
+});
+When("一覧の展開途中にホイールでスクロールする", async ({ page }) => {
+  await interruptReturn(page, async () => {
+    const list = searchResults(page);
+    const before = await list.evaluate((el) => el.scrollTop);
+    await list.hover();
+    await page.mouse.wheel(0, -300);
+    await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeLessThan(before);
+    interruptedScroll.set(page, await list.evaluate((el) => el.scrollTop));
+  });
+});
+Then("展開完了後も操作したスクロール位置を保つ", async ({ page }) => {
+  await expect
+    .poll(() => searchResults(page).evaluate((el) => el.scrollTop))
+    .toBe(interruptedScroll.get(page));
+});

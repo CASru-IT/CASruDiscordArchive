@@ -12,6 +12,7 @@ import {
   expectNoSecrets,
   exportRoute,
   ids,
+  installSavePicker,
   outcome,
   save,
   saveArchive,
@@ -325,6 +326,7 @@ Then("ログインし直しても、前の対象と結果は残っていない",
 When("「議事録」の書き出しで通信が失敗する", async ({ page }) => {
   await mode(page, "書き出し");
   await check(page, "議事録", "書き出す").check();
+  await installSavePicker(page);
   await page.route(exportRoute, (route) => route.abort("failed"), { times: 1 });
   const failed = page.waitForEvent("requestfailed", (request) =>
     request.url().endsWith("/api/exports"),
@@ -335,6 +337,7 @@ When("「議事録」の書き出しで通信が失敗する", async ({ page }) 
 Then("書き出しの失敗が分かり、完全保存とは表示されない", async ({ page }) => {
   await expect(outcome(page)).toContainText(/失敗|中断|通信/);
   await expect(outcome(page)).not.toContainText(/完全に保存|保存が完了|保存しました/);
+  expect(await page.evaluate(() => (window as any).__archivePicker)).toMatchObject({ committed: false, bytes: [] });
 });
 
 When("「議事録」の書き出しで欠損情報のないmanifestを含むZIPを受け取る", async ({ page }) => {

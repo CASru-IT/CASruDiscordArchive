@@ -52,13 +52,11 @@ it("APIの条件拒否を訂正可能なエラーにする", async () => {
   }
 });
 it("検索欄の論理式と正規表現をAPIの条件として渡す", async () => {
-  const fetcher = vi
-    .spyOn(globalThis, "fetch")
-    .mockResolvedValue(
-      new Response(JSON.stringify({ ok: true, hits: [], nextCursor: null, indexPending: false }), {
-        status: 200,
-      }),
-    );
+  const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    new Response(JSON.stringify({ ok: true, hits: [], nextCursor: null, indexPending: false }), {
+      status: 200,
+    }),
+  );
   try {
     await searchGateway({
       ...request,
@@ -82,6 +80,30 @@ it("検索欄の論理式と正規表現をAPIの条件として渡す", async (
         },
         { type: "not", clause: { type: "deleted", value: true } },
       ],
+    });
+  } finally {
+    fetcher.mockRestore();
+  }
+});
+it("APIが返す条件の訂正理由を表示できる", async () => {
+  const fetcher = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          ok: false,
+          code: "invalid_condition",
+          issues: [
+            { code: "invalid_regex", path: "condition", message: "正規表現を確認してください" },
+          ],
+        }),
+        { status: 422 },
+      ),
+    );
+  try {
+    expect(await searchGateway(request)).toMatchObject({
+      status: "rejected",
+      reason: "正規表現を確認してください",
     });
   } finally {
     fetcher.mockRestore();

@@ -33,6 +33,7 @@ export async function retryIndex(db: Database, job: Claim, stage: Failure) {
     .where(and(eq(outbox.sequence, job.sequence), sql`${outbox.next} = ${job.lease}::timestamptz`));
 }
 
+// A successful write covers this sequence even if its lease expired. Later edits have their own rows.
 export async function completeIndex(db: Database, sequence: bigint) {
   await db.delete(outbox).where(eq(outbox.sequence, sequence));
 }

@@ -920,6 +920,132 @@ try {
     await controlledApp.close();
   }
 
+  // 実PITを使い、取得・次ページ待ちでクライアントを切断して資源を確認する。
+  for (const stage of ["open", "page"] as const) {
+    let resume!: () => void;
+    let reached!: () => void;
+    let cancelled!: () => void;
+    let released!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    const entered = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    const serverCancelled = new Promise<void>((resolve) => {
+      cancelled = resolve;
+    });
+    const guardReleased = new Promise<void>((resolve) => {
+      released = resolve;
+    });
+    const actual = searchIndex(base, async () => activeName);
+    let latest = "";
+    const closed: string[] = [];
+    const cancellableIndex = {
+      ...actual,
+      async open(signal?: AbortSignal) {
+        if (stage === "open") {
+          reached();
+          await gate;
+        }
+        latest = await actual.open(signal);
+        return latest;
+      },
+      async read(...args: Parameters<typeof actual.read>) {
+        if (stage === "page" && args[2]) {
+          reached();
+          await gate;
+        }
+        const result = await actual.read(...args);
+        latest = result.snapshot;
+        return result;
+      },
+      async close(id: string) {
+        closed.push(id);
+        await actual.close(id);
+      },
+    };
+    const service = createSearch(
+      {
+        guilds: () => listGuilds(db),
+        pending: () => indexPending(db),
+        posts: (ids) => findPosts(db, ids),
+        index: cancellableIndex,
+      },
+      { pageSize: 1 },
+    );
+    let zipOpened = 0;
+    const testPort = {
+      ...port,
+      prepareErasureGuard: async (
+        places: Parameters<typeof prepareExportGuard>[1],
+        signal?: AbortSignal,
+      ) => {
+        signal?.addEventListener("abort", cancelled, { once: true });
+        const guard = await port.prepareErasureGuard(places, signal);
+        return {
+          ...guard,
+          close: async () => {
+            try {
+              await guard.close();
+            } finally {
+              released();
+            }
+          },
+        };
+      },
+      zipper: {
+        open(signal: AbortSignal) {
+          zipOpened++;
+          return port.zipper.open(signal);
+        },
+      },
+    };
+    const app = await buildApp({
+      db,
+      exportArchive: createExportService({ port: testPort, search: service }),
+    } as unknown as Parameters<typeof buildApp>[0]);
+    const address = await app.listen({ host: "127.0.0.1", port: 0 });
+    const httpPort = new URL(address).port;
+    const disconnect = new AbortController();
+    let failTimeout!: (error: Error) => void;
+    const stalled = new Promise<never>((_, reject) => {
+      failTimeout = reject;
+    });
+    const timer = setTimeout(() => failTimeout(Error("切断後の解放が完了しません")), 30000);
+    try {
+      const request = fetch(`${address}/api/exports`, {
+        method: "POST",
+        signal: disconnect.signal,
+        headers: {
+          "content-type": "application/json",
+          "x-casru": "1",
+          cookie: `casru_session_${httpPort}=${token}`,
+        },
+        body: JSON.stringify({
+          mode: "search",
+          selection: [{ guildId: a, nodeId: boundaryChannel }],
+          includeThreads: false,
+          condition: { type: "text", value: "境界試験" },
+        }),
+      });
+      void request.catch(() => {});
+      await Promise.race([entered, stalled]);
+      disconnect.abort();
+      await Promise.race([serverCancelled, stalled]);
+      resume();
+      await Promise.race([guardReleased, stalled]);
+      assert.equal(zipOpened, 0, "切断後にZIPを起動しないこと");
+      if (stage === "page") assert.deepEqual(closed, [latest], "最新PITを解放すること");
+      else assert.deepEqual(closed, [], "PIT未取得なら削除要求は不要");
+    } finally {
+      clearTimeout(timer);
+      disconnect.abort();
+      resume();
+      await app.close();
+    }
+  }
+
   const open = await page(criteria(mixed));
   const removed = await fetch(`${base}/_search/point_in_time/_all`, { method: "DELETE" });
   assert(removed.ok);

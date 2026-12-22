@@ -35,7 +35,7 @@ function presentation(row: Revision) {
       (path) =>
         path.endsWith(".md") ||
         path === "apps/web/index.html" ||
-        (!testPath(path) && /^apps\/web\/src\/.+\.(?:css|tsx|svg)$/.test(path)),
+        (!testPath(path) && /^apps\/web\/src\/.+\.(?:css|tsx?|svg)$/.test(path)),
     )
   );
 }
@@ -57,6 +57,7 @@ export function verifyCycle(title: string, records: Revision[]) {
     if (existingFix(row.subject)) {
       if (!row.files.some(implementation) || row.files.some(testPath) || row.removed.some(testPath))
         errors.push(`${row.sha.slice(0, 12)} 既存試験での修正にテスト変更は含められません`);
+      completed = true;
       continue;
     }
     if (existingTest(row.subject)) {

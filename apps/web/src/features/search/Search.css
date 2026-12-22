@@ -1,5 +1,10 @@
 .search-panel {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 0 1 auto;
+  transition: flex-grow var(--panel);
   padding: 12px 18px;
   border-bottom: 1px solid var(--line);
 }
@@ -35,7 +40,21 @@
   background: #252525;
 }
 .search-results {
-  max-height: 40vh;
+  flex: 0 1 auto;
+  max-height: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+  transition:
+    max-height var(--panel),
+    opacity var(--panel);
+}
+.search-results[data-open="true"] {
+  flex: 1;
+  max-height: 100vh;
+  opacity: 1;
+  overflow-y: auto;
+  pointer-events: auto;
 }
 .search-hit {
   display: flex;
@@ -50,13 +69,10 @@
   color: var(--muted);
 }
 .timeline[data-search-results="true"] .search-panel {
-  display: flex;
-  flex-direction: column;
   flex: 1;
-  min-height: 0;
 }
 .timeline[data-search-results="true"] .search-results {
-  max-height: none;
+  max-height: 100vh;
 }
 .timeline .conversation,
 .conversation-footer {

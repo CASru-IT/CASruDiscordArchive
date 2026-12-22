@@ -38,6 +38,7 @@ export function Search({
   const [view, setView] = useState(nav.snapshot);
   const list = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
+  const pendingRestore = useRef<{ scrollTop: number; focusedHitId: string | null } | null>(null);
   const refresh = () => setView(nav.snapshot());
   useEffect(() => {
     nav.setCurrentLocation(guild.id, node.id);
@@ -62,17 +63,22 @@ export function Search({
     await task;
     refresh();
   };
+  const restore = () => {
+    const position = pendingRestore.current;
+    if (!list.current || !position) return;
+    list.current.scrollTop = position.scrollTop;
+    const target = list.current.querySelector<HTMLButtonElement>(
+      `[data-hit="${CSS.escape(position.focusedHitId ?? "")}"]`,
+    );
+    (target ?? searchInput.current)?.focus({ preventScroll: true });
+  };
   const back = () => {
-    const position = nav.returnToResults();
+    pendingRestore.current = nav.returnToResults();
     refresh();
     requestAnimationFrame(() => {
-      if (list.current && position) {
-        list.current.scrollTop = position.scrollTop;
-        const focusTarget = list.current.querySelector<HTMLButtonElement>(
-          `[data-hit="${CSS.escape(position.focusedHitId ?? "")}"]`,
-        );
-        (focusTarget ?? searchInput.current)?.focus({ preventScroll: true });
-      }
+      restore();
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+        pendingRestore.current = null;
     });
   };
   return (
@@ -178,67 +184,83 @@ export function Search({
           検索結果へ戻る
         </button>
       )}
-      {view.mode === "results" && (
-        <section className="search-results scroll" ref={list} aria-label="検索結果">
-          <button
-            type="button"
-            onClick={() => {
-              nav.closeSearch();
-              refresh();
-            }}
-          >
-            検索を閉じる
-          </button>
-          {view.loading && <p role="status">検索中…</p>}
-          {view.result.kind === "ok" && (
-            <>
-              {view.result.indexLag && <p>検索への反映を待っている投稿があります。</p>}
-              {view.result.empty && <p>該当する投稿はありません。</p>}
-              {view.result.hits.map((hit) => (
-                <button
-                  className="search-hit"
-                  data-hit={hit.id}
-                  key={hit.id}
-                  type="button"
-                  onClick={() => {
-                    const target = nav.openHit(hit.id, list.current?.scrollTop ?? 0);
-                    if (target) {
-                      const g = guilds.find((g) => g.id === target.guildId);
-                      const n = g?.nodes.find((n) => n.id === target.channelId);
-                      if (g && n) {
-                        openMessage(target.guildId, target.channelId, target.messageId);
-                        select(g, n);
-                      }
+      <section
+        className="search-results scroll"
+        ref={list}
+        aria-label="検索結果"
+        data-open={view.mode === "results"}
+        inert={view.mode !== "results"}
+        aria-hidden={view.mode !== "results"}
+        onTransitionEnd={(event) => {
+          if (
+            event.target === event.currentTarget &&
+            event.propertyName === "max-height" &&
+            view.mode === "results" &&
+            pendingRestore.current
+          ) {
+            restore();
+            pendingRestore.current = null;
+          }
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => {
+            nav.closeSearch();
+            refresh();
+          }}
+        >
+          検索を閉じる
+        </button>
+        {view.loading && <p role="status">検索中…</p>}
+        {view.result.kind === "ok" && (
+          <>
+            {view.result.indexLag && <p>検索への反映を待っている投稿があります。</p>}
+            {view.result.empty && <p>該当する投稿はありません。</p>}
+            {view.result.hits.map((hit) => (
+              <button
+                className="search-hit"
+                data-hit={hit.id}
+                key={hit.id}
+                type="button"
+                onClick={() => {
+                  const target = nav.openHit(hit.id, list.current?.scrollTop ?? 0);
+                  if (target) {
+                    const g = guilds.find((g) => g.id === target.guildId);
+                    const n = g?.nodes.find((n) => n.id === target.channelId);
+                    if (g && n) {
+                      openMessage(target.guildId, target.channelId, target.messageId);
+                      select(g, n);
                     }
-                    refresh();
-                  }}
-                >
-                  <small>{hit.place?.breadcrumb}</small>
-                  <strong>{hit.author}</strong>
-                  <span>{hit.snippet}</span>
-                  {hit.deletedAt && <small>Discordで削除済み</small>}
-                </button>
-              ))}
-              {view.result.nextCursor && (
-                <button
-                  type="button"
-                  disabled={view.loading}
-                  onClick={() => {
-                    const task = nav.loadMore();
-                    refresh();
-                    void task.then(refresh);
-                  }}
-                >
-                  続きを読み込む
-                </button>
-              )}
-            </>
-          )}
-          {view.result.kind !== "idle" && view.result.kind !== "ok" && (
-            <p role="alert">{view.result.message}</p>
-          )}
-        </section>
-      )}
+                  }
+                  refresh();
+                }}
+              >
+                <small>{hit.place?.breadcrumb}</small>
+                <strong>{hit.author}</strong>
+                <span>{hit.snippet}</span>
+                {hit.deletedAt && <small>Discordで削除済み</small>}
+              </button>
+            ))}
+            {view.result.nextCursor && (
+              <button
+                type="button"
+                disabled={view.loading}
+                onClick={() => {
+                  const task = nav.loadMore();
+                  refresh();
+                  void task.then(refresh);
+                }}
+              >
+                続きを読み込む
+              </button>
+            )}
+          </>
+        )}
+        {view.result.kind !== "idle" && view.result.kind !== "ok" && (
+          <p role="alert">{view.result.message}</p>
+        )}
+      </section>
     </div>
   );
 }

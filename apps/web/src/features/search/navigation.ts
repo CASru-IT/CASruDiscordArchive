@@ -56,21 +56,36 @@ const filters = [
 ] as const;
 const lastFragment = (input: string) => input.match(/[^\s()]*$/)?.[0] ?? "";
 export function suggestCandidates(guilds: SearchGuild[], input: string): Candidate[] {
-  return guilds.flatMap((g) =>
-    g.nodes
+  return guilds.flatMap((g) => {
+    const guild: Candidate[] = g.name.includes(input)
+      ? [
+          {
+            kind: "place",
+            key: `${g.id}/`,
+            label: g.name,
+            affiliation: "サーバー全体",
+            selection: { guildId: g.id, nodeId: null },
+            nodeKind: "guild",
+          },
+        ]
+      : [];
+    const nodes: Candidate[] = g.nodes
       .filter((n) => n.name.includes(input))
       .map((n) => {
         const parent = g.nodes.find((p) => p.id === n.parentId);
+        const category =
+          parent?.kind === "channel" ? g.nodes.find((p) => p.id === parent.parentId) : undefined;
         return {
-          kind: "place" as const,
+          kind: "place",
           key: `${g.id}/${n.id}`,
           label: n.name,
-          affiliation: [g.name, parent?.name].filter(Boolean).join(" / "),
+          affiliation: [g.name, category?.name, parent?.name].filter(Boolean).join(" / "),
           selection: { guildId: g.id, nodeId: n.id },
           nodeKind: n.kind,
         };
-      }),
-  );
+      });
+    return [...guild, ...nodes];
+  });
 }
 export const createSearchNavigation: SearchNavigationModule["createSearchNavigation"] = ({
   guilds,

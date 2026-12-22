@@ -524,6 +524,9 @@ try {
 
   // 実APIが同じKuromoji候補・正本範囲を全ページZIPへ引き継ぐ。
   const activeName = await indexCatalog(db).active();
+  const activeIndex = await fetch(`${base}/${activeName}`, { method: "HEAD" });
+  if (activeIndex.status === 404) await createIndex(base, activeName);
+  else assert.ok(activeIndex.ok, "検索用の索引を確認すること");
   const apiWrite = writer(base, [activeName]);
   for (let n = 0; n < 105; n++) {
     const id = String(97000 + n);
@@ -603,7 +606,11 @@ try {
     [scope, { type: "not-a-condition" }],
     [{ selection: [{ guildId: a, nodeId: `${a}4` }], includeThreads: false }, condition],
   ] as const) {
-    const headers: Record<string, string> = { "content-type": "application/json", "x-casru": "1", cookie };
+    const headers: Record<string, string> = {
+      "content-type": "application/json",
+      "x-casru": "1",
+      cookie,
+    };
     const listResponse: Response = await fetch("http://127.0.0.1:3000/api/search", {
       method: "POST",
       headers,

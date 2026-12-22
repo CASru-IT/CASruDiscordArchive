@@ -714,3 +714,45 @@ it("検索候補を開始時の対象と照合してから一致分だけを順�
   });
   expect(closed).toBe(true);
 });
+
+it("検索PITを開く間に切断されたら未使用の候補列挙を閉じる", async () => {
+  const controller = new AbortController();
+  const close = vi.fn(async () => ({ done: true as const, value: undefined }));
+  const zipper = vi.fn(() => {
+    throw Error("unexpected ZIP");
+  });
+  await expect(
+    exportArchive()(
+      {
+        listGuilds: async () => [sampleGuild],
+        async *listPlaceMessageIds() {},
+        readMessage: async () => undefined,
+        exists: async () => true,
+        openFile: async () => undefined,
+        zipper: { open: zipper },
+      },
+      {
+        mode: "search",
+        selection: [{ guildId: "1", nodeId: "11" }],
+        search: async () => {
+          controller.abort();
+          return {
+            indexPending: false,
+            candidates: true,
+            ids: {
+              [Symbol.asyncIterator]() {
+                return {
+                  next: async () => ({ done: true as const, value: undefined }),
+                  return: close,
+                };
+              },
+            },
+          };
+        },
+      },
+      { signal: controller.signal },
+    ),
+  ).rejects.toMatchObject({ name: "ExportAbortedError", reason: "cancelled" });
+  expect(close).toHaveBeenCalledOnce();
+  expect(zipper).not.toHaveBeenCalled();
+});

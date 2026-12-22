@@ -5,6 +5,7 @@ import { type StorePort, store } from "../../application/store.js";
 import type { IncomingFile, Transfer } from "../../application/transfer.js";
 import type { Observation } from "../../domain/observation.js";
 import { allowed, lock, visible } from "./access.js";
+import { readForIndex } from "./history.js";
 import { blocked, indexes, messages, outbox, revisions } from "./schema.js";
 import { appendVersion } from "./versions.js";
 
@@ -92,9 +93,9 @@ export function timeline(db: Database, guildId: string, channelId: string) {
     .limit(100);
 }
 
-export async function findPosts(db: Database, ids: string[]) {
+export async function findPosts(db: Database, ids: string[], includeVersions = false) {
   if (!ids.length) return [];
-  return db
+  const rows = await db
     .select({
       id: messages.id,
       guildId: messages.guildId,
@@ -111,6 +112,9 @@ export async function findPosts(db: Database, ids: string[]) {
       and(eq(messages.id, revisions.id), eq(messages.current, revisions.revision)),
     )
     .where(and(inArray(messages.id, ids), allowed(db)));
+  return includeVersions
+    ? Promise.all(rows.map(async (row) => ({ ...row, source: await readForIndex(db, row.id) })))
+    : rows;
 }
 
 export async function indexPending(db: Database) {

@@ -20,7 +20,7 @@ import {
   readGuild,
 } from "@casru/scope/postgres";
 import { indexStep, startIndexing } from "@casru/search";
-import { ensureIndex, removeIndex, writer } from "@casru/search/opensearch";
+import { ensureIndex, indexGeneration, removeIndex, writer } from "@casru/search/opensearch";
 import { listenMock } from "@casru/simulator";
 import { PermissionFlagsBits } from "discord.js";
 import { receive } from "./gateway/dispatch.js";
@@ -78,9 +78,19 @@ const stopIndexing = searchUrl
         },
         write: async (doc, sequence) => {
           const { active, building } = await catalog.current();
-          const targets = [active.name];
-          if (building?.initialized) targets.push(building.name);
-          await writer(searchUrl, targets)(doc, sequence);
+          const generation = await indexGeneration(searchUrl, active.name);
+          if (generation === "missing" && !building?.initialized)
+            throw Error("参照先の索引がありません");
+          const writes: Promise<void>[] = [];
+          if (generation !== "missing") {
+            const legacy =
+              generation === "current" ? false : generation === "oldest" ? "oldest" : true;
+            writes.push(writer(searchUrl, [active.name], { legacy })(doc, sequence));
+          }
+          if (building?.initialized) writes.push(writer(searchUrl, [building.name])(doc, sequence));
+          const outcomes = await Promise.allSettled(writes);
+          if (outcomes.some((result) => result.status === "rejected"))
+            throw Error("索引への反映に失敗しました");
         },
       }),
     )

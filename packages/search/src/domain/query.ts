@@ -1,11 +1,19 @@
 import type { SearchDocument } from "./document.js";
+import {
+  Bad,
+  parse,
+  positions,
+  type RegexMatchOptions,
+  test as regexTest,
+  states,
+} from "./regex.js";
 
 export type SearchPlace = { guildId: string; channelId: string };
 export type SearchCondition =
   | { type: "and" | "or"; clauses: readonly SearchCondition[] }
   | { type: "not"; clause: SearchCondition }
   | {
-      type: "text" | "author" | "attachmentName" | "attachmentExtension" | "messageId";
+      type: "regex" | "text" | "author" | "attachmentName" | "attachmentExtension" | "messageId";
       value: string;
     }
   | { type: "createdAt"; from?: string; to?: string }
@@ -27,6 +35,11 @@ export const SEARCH_LIMITS = {
 } as const;
 
 const messages = {
+  invalid_regex: "正規表現の構文が不正です",
+  unsupported_regex: "対応していない正規表現です",
+  regex_too_long: "正規表現が長すぎます",
+  regex_too_complex: "正規表現が複雑すぎます",
+  too_many_regex: "正規表現は一つまでです",
   invalid_type: "条件の種類または値の型が不正です",
   empty_clauses: "組み合わせる条件がありません",
   empty_value: "値が空です",
@@ -72,6 +85,7 @@ export function parseCondition(
   const issues: SearchValidationIssue[] = [];
   let nodes = 0;
   let totalText = 0;
+  let regexCount = 0;
 
   function visit(node: unknown, path: string, depth: number): SearchCondition | undefined {
     const reject = (code: SearchValidationCode) => {
@@ -98,6 +112,28 @@ export function parseCondition(
       case "not": {
         const child = visit(clause, `${path}.clause`, depth + 1);
         return child && { type, clause: child };
+      }
+      case "regex": {
+        if (typeof value !== "string") return reject("invalid_type");
+        if (!value.length) return reject("empty_value");
+        if (++regexCount > 1) return reject("too_many_regex");
+        if ([...value].length > 128) return reject("regex_too_long");
+        try {
+          const branches = parse(value);
+          if (
+            branches.reduce((sum, branch) => sum + positions(branch.node), 0) > 256 ||
+            states(branches, 256) > 256
+          )
+            return reject("regex_too_complex");
+        } catch (error) {
+          if (
+            error instanceof Bad &&
+            (error.code === "invalid_regex" || error.code === "unsupported_regex")
+          )
+            return reject(error.code);
+          throw error;
+        }
+        return { type, value };
       }
       case "text":
       case "author":
@@ -148,16 +184,22 @@ export function parseCondition(
 
 type Version = Extract<SearchDocument, { erased: false }>["versions"][number];
 
-function satisfies(version: Version, condition: SearchCondition): boolean {
+function satisfies(
+  version: Version,
+  condition: SearchCondition,
+  options?: RegexMatchOptions,
+): boolean {
   const contains = (text: string, words: string) =>
     words.split(/\s+/).every((word) => text.includes(word));
   switch (condition.type) {
     case "and":
-      return condition.clauses.every((clause) => satisfies(version, clause));
+      return condition.clauses.every((clause) => satisfies(version, clause, options));
     case "or":
-      return condition.clauses.some((clause) => satisfies(version, clause));
+      return condition.clauses.some((clause) => satisfies(version, clause, options));
     case "not":
-      return !satisfies(version, condition.clause);
+      return !satisfies(version, condition.clause, options);
+    case "regex":
+      return regexTest(parse(condition.value), version.content, options);
     case "text":
       return contains(version.content, condition.value);
     case "author":
@@ -185,12 +227,13 @@ function satisfies(version: Version, condition: SearchCondition): boolean {
 export function selectPosts(
   docs: readonly SearchDocument[],
   { places, condition, includeHistory }: ResolvedSearchQuery,
+  options?: RegexMatchOptions,
 ): SearchHit[] {
   const inScope = new Set(places.map((p) => `${p.guildId}/${p.channelId}`));
   return docs.flatMap((doc) => {
     if (doc.erased || !inScope.has(`${doc.guildId}/${doc.channelId}`)) return [];
     const found = doc.versions.some(
-      (version) => (includeHistory || version.current) && satisfies(version, condition),
+      (version) => (includeHistory || version.current) && satisfies(version, condition, options),
     );
     return found ? [{ id: doc.id, guildId: doc.guildId, channelId: doc.channelId }] : [];
   });

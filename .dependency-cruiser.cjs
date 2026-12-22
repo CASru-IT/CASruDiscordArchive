@@ -23,7 +23,9 @@ module.exports = {
           name: `public-${pkg}`,
           severity: "error",
           from: { pathNot: prefix },
-          to: { path: `${prefix}(?!index\\.ts$|adapters/(?:postgres|volume)/index\\.ts$)` },
+          to: {
+            path: `${prefix}(?!index\\.ts$|adapters/(?:postgres|volume|opensearch)/index\\.ts$)`,
+          },
         },
         {
           name: `domain-${pkg}`,
@@ -44,7 +46,7 @@ module.exports = {
           name: `assembly-${pkg}`,
           severity: "error",
           from: { pathNot: `(^apps/[^/]+/src/main\\.ts$|${prefix}adapters/)` },
-          to: { path: `${prefix}adapters/(?:postgres|volume)/index\\.ts$` },
+          to: { path: `${prefix}adapters/(?:postgres|volume|opensearch)/index\\.ts$` },
         },
       ];
     }),

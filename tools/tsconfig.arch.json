@@ -6,6 +6,7 @@
       "@casru/archive/volume": ["../packages/archive/src/adapters/volume/index.ts"],
       "@casru/backfill/postgres": ["../packages/backfill/src/adapters/postgres/index.ts"],
       "@casru/archive/postgres": ["../packages/archive/src/adapters/postgres/index.ts"],
+      "@casru/search/opensearch": ["../packages/search/src/adapters/opensearch/index.ts"],
       "@casru/scope/postgres": ["../packages/scope/src/adapters/postgres/index.ts"]
     }
   }

@@ -3,7 +3,8 @@
   "type": "module",
   "private": true,
   "exports": {
-    ".": "./dist/index.js"
+    ".": "./dist/index.js",
+    "./opensearch": "./dist/adapters/opensearch/index.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

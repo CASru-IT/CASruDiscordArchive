@@ -17,6 +17,14 @@
 
 [移行0011](../infra/migrations/0011_search_delivery.sql)は失敗段階の列と確保対象を探す索引を追加する。既存の依頼は保持する。現時点ではBotからの自動反映は未接続のため、依頼はDBに残る。
 
+## OpenSearchへの書き込み
+
+[書き込み処理](../packages/search/src/adapters/opensearch/index.ts)は対象索引を明示し、投稿IDをキーに文書全体を置き換える。依頼番号を10進文字列で渡し、OpenSearchの外部バージョンとして比較する。正常な書き込み結果か、同じ番号以上の文書が存在する版競合だけを成功とする。全対象の処理が終わるまで待ち、応答が途切れた場合も同じ番号で再試行する。
+
+- [索引定義](../packages/search/src/adapters/opensearch/mapping.ts)で本文と添付名をKuromojiで解析し、各版と各添付をそれぞれ独立して照合する。完全一致用の `raw` には8191文字を超える値を登録しない。長い本文の照合は正本で補う必要がある。
+- 消去は本文を含まない `erased: true` の文書で上書きする。古い依頼の復活を防ぐため、この文書は物理削除しない。検索条件には `erased: false` を含める。
+- 開発用の[検索イメージ](../infra/opensearch/Dockerfile)では索引の暗黙作成を禁止する。`pnpm dev:verify` の[実機試験](../tools/opensearch.integration.ts)で、日本語検索、版をまたぐ誤一致、消去後の再送、複数索引への部分的な失敗、応答切断からの再試行を確認する。
+
 `pnpm dev:verify` では[隔離環境の試験](../tools/indexing.integration.ts)で同時取得、期限切れ、版の整合性、添付確定・消去と編集中の競合を検証する。
 
 ## 変更と検証

@@ -107,14 +107,16 @@ if (run.ui) {
   pnpm("bdd:gen");
   pnpm("exec", "playwright", "test", "--project=ui", ...run.shard);
 }
-if (run.verify) {
+if (run.integration || run.verify) {
   if (
     selection === "all" ||
     selection.some((dir) => dir.startsWith("packages/") || dir === "apps/api" || dir === "apps/bot")
   ) {
-    if (!run.check) pnpm("--filter", "@casru/api...", "build");
-    if (!run.ui) pnpm("bdd:gen");
-    pnpm("exec", "playwright", "test", "--project=integration");
-    pnpm("dev:verify");
-  } else console.log("保存先の分離試験は対象外です");
+    if (run.integration) {
+      if (!run.check) pnpm("--filter", "@casru/api...", "build");
+      if (!run.ui) pnpm("bdd:gen");
+      pnpm("exec", "playwright", "test", "--project=integration");
+    }
+    if (run.verify) pnpm("dev:verify");
+  } else console.log("保存先を使う試験は対象外です");
 }

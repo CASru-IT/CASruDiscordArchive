@@ -615,14 +615,14 @@ try {
   const historyScope = { selection: [channel(b)], includeThreads: false };
   const historyCondition = { type: "text", value: "花見" };
   for (const includeHistory of [false, true]) {
-    const searchResponse = await fetch("http://127.0.0.1:3000/api/search", {
+    const searchResponse: Response = await fetch("http://127.0.0.1:3000/api/search", {
       method: "POST",
       headers: { "content-type": "application/json", "x-casru": "1", cookie },
       body: JSON.stringify({ scope: historyScope, condition: historyCondition, includeHistory }),
     });
     assert.equal(searchResponse.status, 200);
     const result = (await searchResponse.json()) as { hits: { id: string }[] };
-    const exportResponse = await fetch("http://127.0.0.1:3000/api/exports", {
+    const exportResponse: Response = await fetch("http://127.0.0.1:3000/api/exports", {
       method: "POST",
       headers: { "content-type": "application/json", "x-casru": "1", cookie },
       body: JSON.stringify({

@@ -103,5 +103,7 @@ export async function ensureIndex(base: string, name: string) {
   } catch (error) {
     // A competing process may have created it even when our response was lost.
     if (!(await lookup(base, name))) throw error;
+    return;
   }
+  if (!(await lookup(base, name))) throw Error("作成した索引を確認できませんでした");
 }

@@ -1157,8 +1157,15 @@ When("範囲の退場中に検索し、応答前に退場完了と再追加を�
 });
 Then("応答後も再追加後の範囲順と位置が保たれる", async ({ page }) => {
   const scope = page.getByRole("region", { name: "検索範囲" });
-  const before = await scope.getByRole("button").allTextContents();
-  expect(before.map((s) => s.trim())).toEqual([
+  const measure = () =>
+    scope.getByRole("button").evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const rect = node.getBoundingClientRect();
+        return { text: node.textContent?.trim(), x: rect.x, width: rect.width };
+      }),
+    );
+  const before = await measure();
+  expect(before.map((item) => item.text)).toEqual([
     "CASる / お知らせ ×",
     "CASる / 議事録 ×",
     "CASる / 雑談 ×",
@@ -1167,8 +1174,11 @@ Then("応答後も再追加後の範囲順と位置が保たれる", async ({ pa
     (r) => r.url().endsWith("/api/search") && r.request().method() === "POST",
   );
   delayedScopeSearch.get(page)?.();
-  await response;
-  await expect(scope.getByRole("button")).toHaveText(before);
+  await (await response).finished();
+  await expect(
+    searchResults(page).getByText("該当する投稿はありません。", { exact: true }),
+  ).toBeVisible();
+  expect(await measure()).toEqual(before);
 });
 When("範囲の復帰を完了し、もう一度復帰途中で削除する", async ({ page }) => {
   const input = searchBar(page);

@@ -72,6 +72,15 @@ describe("検索の読み取り位置", () => {
     expect(calls[1]?.params.get("keep_alive")).toMatch(/^[1-9]\d*[smh]$/);
   });
 
+  it("更新や固定の応答に skipped がなくても成功したシャードを確認する", async () => {
+    const complete = { total: 1, successful: 1, failed: 0 };
+    const { index } = prepare(
+      { body: { _shards: complete } },
+      { body: { pit_id: "pit-1", _shards: complete } },
+    );
+    expect(await index.open()).toBe("pit-1");
+  });
+
   it("一部しか更新・固定できないときは検索を始めない", async () => {
     const partial = { ...shards, successful: 0, failed: 1 };
     const refresh = prepare({ body: { _shards: partial } });

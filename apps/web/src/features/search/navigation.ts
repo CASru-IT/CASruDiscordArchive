@@ -114,9 +114,11 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
     exportScope: null,
   };
   let authors: { name: string; guildIds: string[] }[] = [];
+  const removedIds = new Set<string>();
   let sequence = 0;
   let request: SearchRequest | null = null;
-  const reset = () => {
+  const reset = (endSession = false) => {
+    if (endSession) removedIds.clear();
     sequence++;
     request = null;
     state = {
@@ -146,7 +148,7 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
     if (id !== sequence) return false;
     state.loading = false;
     if (outcome.status === "unauthorized") {
-      reset();
+      reset(true);
       onUnauthorized?.();
       return false;
     }
@@ -154,7 +156,7 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
       const previous = append && state.result.kind === "ok" ? state.result.hits : [];
       const hits = [...previous];
       for (const hit of outcome.hits)
-        if (!hits.some((h) => h.id === hit.id))
+        if (!removedIds.has(hit.id) && !hits.some((h) => h.id === hit.id))
           hits.push({ ...hit, place: describePlace(guilds, hit.guildId, hit.channelId) });
       state.result = {
         kind: "ok",
@@ -162,7 +164,12 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
         total: outcome.total,
         nextCursor: outcome.nextCursor,
         indexLag: outcome.indexLag,
-        empty: hits.length === 0,
+        empty: hits.length === 0 && outcome.nextCursor === null && !outcome.indexLag,
+      };
+      state.exportScope = {
+        draft: next.draft,
+        places: next.places,
+        includeThreads: next.draft.includeThreads,
       };
     } else state.result = { kind: outcome.status, message: outcome.reason ?? "検索に失敗しました" };
     return true;
@@ -267,8 +274,13 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
               : null;
       state.validationError = error;
       if (error) return false;
+      draft.roots = structuredClone(roots);
+      state.draft.roots = structuredClone(roots);
       request = { draft, places: scope.places, cursor: null };
-      state.exportScope = { draft, places: scope.places, includeThreads: draft.includeThreads };
+      state.exportScope = null;
+      state.result = { kind: "idle" };
+      state.scrollTop = 0;
+      state.focusedHitId = null;
       state.mode = "results";
       state.canReturn = true;
       state.highlighted = null;
@@ -294,17 +306,23 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
     returnToResults: () => {
       if (!state.canReturn) return null;
       state.mode = "results";
+      if (request) state.draft = structuredClone(request.draft);
       return { scrollTop: state.scrollTop, focusedHitId: state.focusedHitId };
     },
     removeMessage: (id) => {
+      removedIds.add(id);
       if (state.highlighted?.messageId === id) state.highlighted = null;
       if (state.result.kind === "ok") {
         const hits = state.result.hits.filter((h) => h.id !== id);
-        state.result = { ...state.result, hits, empty: !hits.length };
+        state.result = {
+          ...state.result,
+          hits,
+          empty: !hits.length && state.result.nextCursor === null && !state.result.indexLag,
+        };
         if (state.focusedHitId === id) state.focusedHitId = hits[0]?.id ?? null;
       }
     },
-    closeSearch: reset,
-    invalidateSession: reset,
+    closeSearch: () => reset(),
+    invalidateSession: () => reset(true),
   };
 };

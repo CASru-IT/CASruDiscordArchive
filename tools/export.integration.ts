@@ -307,6 +307,50 @@ try {
     reference: null,
     attachments: [],
   });
+  // 対象IDをまだ列挙していなくても、出力開始時の正本を保持する。
+  const prepareGuard = (postgres as Record<string, unknown>).prepareExportGuard as
+    | ((
+        connection: typeof sql,
+        places: { guildId: string; channelId: string }[],
+      ) => Promise<{
+        check: () => Promise<boolean>;
+        close: () => Promise<void>;
+      }>)
+    | undefined;
+  assert.equal(typeof prepareGuard, "function", "対象範囲の消去確認を開始できること");
+  if (!prepareGuard) throw Error("対象範囲の消去確認が未実装です");
+  const scoped = await prepareGuard(sql, [{ guildId, channelId }]);
+  try {
+    assert.equal(await scoped.check(), false);
+    await save({
+      kind: "edit",
+      guildId,
+      channelId,
+      id: guardedId,
+      content: "通常編集",
+      editedAt: new Date(Date.now() + 5600).toISOString(),
+      attachments: [],
+    });
+    assert.equal(await scoped.check(), false, "通常編集は消去として扱わない");
+    await postgres.erase(db, storage, guildId, outChannelId, "9412", false);
+    assert.equal(await scoped.check(), false, "対象外の消去は中断しない");
+    await postgres.erase(db, storage, guildId, channelId, guardedId, false);
+    await save({
+      kind: "create",
+      guildId,
+      channelId,
+      id: guardedId,
+      author: "合成",
+      content: "再取得",
+      createdAt: new Date(Date.now() + 5500).toISOString(),
+      reference: null,
+      attachments: [],
+    });
+    assert.equal(await scoped.check(), true, "未列挙の投稿の消去と再取得を検知する");
+  } finally {
+    await scoped.close();
+  }
+  // 後続の従来ガード試験に新しい世代を使用する。
   const related = erasureGuard(db);
   const unrelated = erasureGuard(db);
   const recaptured = erasureGuard(db);

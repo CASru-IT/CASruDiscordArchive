@@ -4,6 +4,7 @@ import { ApiError, api, missingRecord } from "../client";
 import { useToast } from "../components/Toast";
 import { createRequestScope } from "../requestScope";
 import { useBackfill } from "./backfill/Backfill";
+import { refreshRange } from "./conversationRange";
 
 function removalNotice(result: Erasure | null) {
   if (!result) return missingRecord;
@@ -51,21 +52,11 @@ export function useConversation(
     try {
       const data = await api.messages(guildId, id, around);
       if (!current()) return false;
-      // The timeline returns the latest 100, or 49 before the anchor and 50 after it.
-      const index = around ? data.findIndex((row) => row.id === around) : -1;
-      const before = around ? index === 49 : data.length === 100;
-      const after = !!around && data.length - index - 1 === 50;
       setWindow((previous) => {
-        // Replace the refreshed range, retaining adjacent pages only at a known overlap.
-        const old = previous.rows ?? [];
-        const start = before ? old.findIndex((row) => row.id === data[0]?.id) : -1;
-        const end = after ? old.findIndex((row) => row.id === data.at(-1)?.id) : -1;
-        const prefix = start > 0 ? old.slice(0, start) : [];
-        const suffix = end >= 0 ? old.slice(end + 1) : [];
+        const range = refreshRange(previous.rows ?? [], data, around);
         return {
-          rows: withoutRemoved([...prefix, ...data, ...suffix], removed),
-          before: start >= 0 ? previous.before : before,
-          after: end >= 0 ? previous.after : after,
+          ...range,
+          rows: withoutRemoved(range.rows, removed),
           generation: previous.generation + 1,
         };
       });

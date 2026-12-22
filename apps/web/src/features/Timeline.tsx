@@ -50,7 +50,7 @@ export function Timeline({
     highlight,
     removeSearchHit,
   );
-  const list = useMessageList(highlight ? undefined : rows?.at(-1)?.id, rows?.length);
+  const list = useMessageList(rows, !highlight && !edges.after);
   const conversation = useRef<HTMLDivElement>(null);
   const pageEdge = (side: "before" | "after") => {
     const anchor = rows?.at(side === "before" ? 0 : -1)?.id;
@@ -269,7 +269,7 @@ function MessageItem({
 
 // Short conversations are anchored to the bottom. Ease the change in height
 // without retaining any previous message text or moving a scrolled history.
-function useMessageList(latest: string | undefined, count: number | undefined) {
+function useMessageList(rows: Message[] | undefined, latest: boolean) {
   const list = useRef<HTMLDivElement>(null);
   const previous = useRef(0);
   const previousCount = useRef(0);
@@ -278,13 +278,18 @@ function useMessageList(latest: string | undefined, count: number | undefined) {
     const content = list.current;
     const viewport = content?.parentElement;
     if (!content || !viewport) return;
+    const count = rows?.length;
     const before = previous.current;
     const height = content.offsetHeight;
     previous.current = height;
     const anchor = first.current;
     const row = content.querySelector<HTMLElement>("article");
     first.current = row ? { node: row, offset: row.offsetTop } : null;
-    if (anchor && content.contains(anchor.node) && anchor.node !== row) {
+    if (
+      anchor &&
+      content.contains(anchor.node) &&
+      (anchor.node !== row || anchor.offset !== anchor.node.offsetTop)
+    ) {
       // Compensate only for rows inserted above the reader, even if both ends load.
       viewport.scrollTop += anchor.node.offsetTop - anchor.offset;
     } else if (
@@ -308,6 +313,6 @@ function useMessageList(latest: string | undefined, count: number | undefined) {
       ],
       { duration: 160, easing: "cubic-bezier(0.2, 0.7, 0.25, 1)" },
     );
-  }, [latest, count]);
+  }, [latest, rows]);
   return list;
 }

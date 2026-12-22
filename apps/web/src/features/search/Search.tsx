@@ -214,6 +214,7 @@ export function Search({
   const run = async () => {
     pendingRestore.current = null;
     const task = nav.submit();
+    if (!nav.snapshot().validationError) clearHighlight();
     refresh();
     await task;
     refresh();
@@ -283,6 +284,7 @@ export function Search({
               : undefined
           }
           onChange={(e) => {
+            pendingRestore.current = null;
             nav.updateDraft({ query: e.target.value });
             nav.openCandidates(e.target.value);
             refresh();

@@ -13,7 +13,11 @@ type ExportApi = {
       anyErased?: (ids: ReadonlySet<string>) => Promise<boolean>;
       prepareErasureGuard?: (
         places: CapturePlace[],
-      ) => Promise<{ check: () => Promise<boolean>; close: () => Promise<void> }>;
+      ) => Promise<{
+        check: () => Promise<boolean>;
+        close: () => Promise<void>;
+        ids?: () => AsyncIterable<string>;
+      }>;
       openFile: (key: string) => Promise<AsyncIterable<Uint8Array> | undefined>;
       zipper: {
         open: (signal: AbortSignal) => {
@@ -588,4 +592,45 @@ it("照合状態の準備中に切断されたらZIPを起動せず解放する"
   ).rejects.toMatchObject({ name: "ExportAbortedError", reason: "cancelled" });
   expect(open).not.toHaveBeenCalled();
   expect(close).toHaveBeenCalledOnce();
+});
+
+it("階層出力は開始時に固定したIDだけを列挙する", async () => {
+  const at = new Date("2026-03-01T00:00:00Z");
+  const entries = new Map<string, Buffer>();
+  const flags = { aborted: false, finished: false, emitted: new Map<string, Buffer[]>() };
+  const { output } = await exportArchive()(
+    {
+      listGuilds: async () => [sampleGuild],
+      async *listPlaceMessageIds() {
+        yield "70";
+        yield "71";
+      },
+      readMessage: async (id) => ({
+        id,
+        guildId: "1",
+        channelId: "11",
+        author: "葵",
+        createdAt: at,
+        deletedAt: null,
+        current: 1,
+        reference: null,
+        versions: [{ revision: 1, at, current: true, content: `id:${id}`, attachments: [] }],
+      }),
+      exists: async () => true,
+      prepareErasureGuard: async () => ({
+        check: async () => false,
+        close: async () => {},
+        async *ids() {
+          yield "70";
+        },
+      }),
+      openFile: async () => undefined,
+      zipper: memoryZipper(entries, flags),
+    },
+    { mode: "hierarchy", selection: [{ guildId: "1", nodeId: "11" }] },
+  );
+  for await (const _ of output) {
+  }
+  const records = JSON.parse(entries.get("messages.json")?.toString() ?? "[]");
+  expect(records.map((record: { id: string }) => record.id)).toEqual(["70"]);
 });

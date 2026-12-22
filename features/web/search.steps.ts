@@ -177,15 +177,19 @@ When("保存済みの投稿を検索して結果一覧の途中から該当投�
       )
         el.setAttribute("data-shift", "result");
     };
-    const resize = new ResizeObserver(check);
-    resize.observe(el);
+    let frame = 0;
+    const measure = () => {
+      check();
+      frame = requestAnimationFrame(measure);
+    };
+    measure();
     const mutations = new MutationObserver(check);
     mutations.observe(results, { childList: true, subtree: true, attributes: true });
     el.addEventListener(
       "stop-measuring",
       () => {
         check();
-        resize.disconnect();
+        cancelAnimationFrame(frame);
         mutations.disconnect();
       },
       { once: true },
@@ -212,7 +216,6 @@ When("保存済みの投稿を検索して結果一覧の途中から該当投�
   await expect(searchResults(page).getByRole("heading", { name: /検索結果/ })).toContainText(
     "100件を表示",
   );
-  await conversation.dispatchEvent("stop-measuring");
   expect(await conversation.getAttribute("data-shift")).toBeNull();
   await button(page, "続きを読み込む").click();
   await expect(hit(page, term)).toHaveCount(count);
@@ -270,6 +273,12 @@ Then(
     await expect(searchBar(page)).toHaveValue(term);
     await expect.poll(() => searchResults(page).evaluate((el) => el.scrollTop)).toBe(scrollTop);
     await expect(hit(page, body)).toBeFocused();
+    const conversation = page.locator(".conversation");
+    await conversation.evaluate((el) =>
+      Promise.allSettled(el.getAnimations().map((animation) => animation.finished)),
+    );
+    await conversation.dispatchEvent("stop-measuring");
+    expect(await conversation.getAttribute("data-shift")).toBeNull();
   },
 );
 
@@ -540,9 +549,6 @@ When(
     });
     await target.click();
     await aroundReady;
-    const refreshed = page.waitForResponse(
-      (r) => r.url().endsWith("/guilds/1/channels/111/messages") && r.status() === 200,
-    );
     await page.route("**/api/search", async (route) => {
       const response = await route.fetch();
       searchArrived();
@@ -559,9 +565,12 @@ When(
     const missing = page.waitForResponse(
       (r) => r.url().includes("messages?around=") && r.status() === 404,
     );
+    const refreshed = page.waitForRequest((r) =>
+      r.url().endsWith("/guilds/1/channels/111/messages"),
+    );
     aroundRelease();
     await missing;
-    await refreshed;
+    expect((await (await refreshed).response())?.status()).toBe(200);
     await expect(page.locator(`[data-message-id="${messageId}"]`)).toHaveCount(0);
     heldSearch.set(page, { release: searchRelease, term });
   },

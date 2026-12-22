@@ -269,6 +269,7 @@ export function Search({
                   ).filter((item) => item.guildId !== root.guildId || item.nodeId !== root.nodeId),
                 });
                 refresh();
+                searchInput.current?.focus({ preventScroll: true });
               }}
               aria-label={`${g?.name ?? root.guildId} ${n?.name ?? "全体"}を範囲から外す`}
             >

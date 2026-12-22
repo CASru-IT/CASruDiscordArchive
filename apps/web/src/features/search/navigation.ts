@@ -333,6 +333,8 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
     returnToResults: () => {
       if (!state.canReturn) return null;
       state.mode = "results";
+      authors = [];
+      state.candidates = { open: false, items: [], activeIndex: 0 };
       if (submittedDraft) {
         state.draft = structuredClone(submittedDraft);
         updateDraft({ query: state.draft.query });

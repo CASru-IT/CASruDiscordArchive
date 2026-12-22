@@ -588,3 +588,41 @@ it("同一条件の多数版は100件未満ずつ集約し最後の版だけの�
   expect(result.results.every((item) => item.exists)).toBe(true);
   expect(result.results.flatMap((item, index) => (item.matches ? [index + 1] : []))).toEqual([130]);
 });
+
+it.each(["open", "read"] as const)("PITの%s通信へ呼び出し側の切断を伝える", async (operation) => {
+  const controller = new AbortController();
+  let started!: () => void;
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let actualSignal: AbortSignal | null | undefined;
+  const request: typeof fetch = async (_url, init) => {
+    if (operation === "open" && !actualSignal) {
+      actualSignal = init?.signal;
+      return Response.json({ _shards: shards });
+    }
+    actualSignal = init?.signal;
+    started();
+    await gate;
+    if (actualSignal?.aborted) throw new DOMException("aborted", "AbortError");
+    return Response.json(
+      operation === "open"
+        ? { pit_id: "pit-1", _shards: shards }
+        : { pit_id: "pit-2", timed_out: false, _shards: shards, hits: { hits: [] } },
+    );
+  };
+  const index = opensearch.searchIndex(base, async () => "posts-v2", { request });
+  const pending =
+    operation === "open"
+      ? index.open(controller.signal)
+      : index.read("pit-1", query, null, 2, controller.signal);
+  await waiting;
+  controller.abort();
+  release();
+  await expect(pending).rejects.toMatchObject({ code: "timeout" });
+  expect(actualSignal?.aborted).toBe(true);
+});

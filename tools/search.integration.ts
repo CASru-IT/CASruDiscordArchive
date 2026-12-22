@@ -544,7 +544,7 @@ try {
   let cursor: string | null = null;
   let pages = 0;
   do {
-    const response = await fetch("http://127.0.0.1:3000/api/search", {
+    const response: Response = await fetch("http://127.0.0.1:3000/api/search", {
       method: "POST",
       headers: { "content-type": "application/json", "x-casru": "1", cookie },
       body: JSON.stringify({ scope, condition, cursor }),

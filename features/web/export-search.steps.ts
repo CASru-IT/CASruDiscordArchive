@@ -268,7 +268,7 @@ Then(
     const screen = { server: "制作スタジオ", channel: "雑談", term: history };
     expect((await searchAll(demo, api)).ids).toEqual([]);
     await searchOnScreen(page, screen);
-    await expect(results(page)).toContainText(/0件|見つかりません/);
+    await expect(results(page)).toContainText(/該当する投稿はありません/);
     expect(await shownIds(page, 0)).toEqual([]);
 
     const picks = [{ typed: "history", has: /履歴/ }];

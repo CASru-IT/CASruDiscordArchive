@@ -5,6 +5,7 @@ import type { Feedback } from "../tools/confirmation.ts";
 import { environment, sessionId } from "../tools/environment.ts";
 export const test = base.extend<
   {
+    search: { id: string; versions: { body: string; file: string }[]; document?: unknown };
     historyPages: unknown[];
     backfill: { requests: unknown[]; status: number };
     gate: import("../tools/registration.ts").Gate;
@@ -33,6 +34,7 @@ export const test = base.extend<
     },
     { scope: "worker", timeout: 300000 },
   ],
+  search: async ({}, use) => use({ id: "", versions: [] }),
   historyPages: async ({}, use) => use([]),
   backfill: async ({}, use) => use({ requests: [], status: 0 }),
   gate: async ({}, use) =>

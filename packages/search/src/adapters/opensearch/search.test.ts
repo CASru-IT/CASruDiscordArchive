@@ -618,8 +618,8 @@ it.each(["open", "read"] as const)("PITの%s通信へ呼び出し側の切断を
   const index = opensearch.searchIndex(base, async () => "posts-v2", { request });
   const pending =
     operation === "open"
-      ? index.open(controller.signal)
-      : index.read("pit-1", query, null, 2, controller.signal);
+      ? index.open(false, controller.signal)
+      : index.read("pit-1", query, null, 2, undefined, controller.signal);
   await waiting;
   controller.abort();
   release();

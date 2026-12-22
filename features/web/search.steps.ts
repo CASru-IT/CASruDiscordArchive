@@ -155,8 +155,29 @@ When("保存済みの投稿を検索して結果一覧の途中から該当投�
 
   await waitForSearchIndex(demo);
   const term = await displayedTerm(page);
+  const conversation = page.locator(".conversation");
+  const bounds = await conversation.boundingBox();
+  const header = await page.locator(".timeline > header").boundingBox();
+  if (!bounds || !header) throw Error("会話の位置が不明です");
+  expect(bounds.y).toBeCloseTo(header.y + header.height, 0);
+  const before = await page.getByRole("article").last().boundingBox();
+  await searchBar(page).fill("議事録");
+  await expect(candidateList(page)).toBeVisible();
+  expect(await page.getByRole("article").last().boundingBox()).toEqual(before);
   await search(page, term);
   await expect(hit(page, term).first()).toBeVisible();
+  await expect.poll(() => conversation.boundingBox()).toEqual(bounds);
+  const first = hit(page, term).first();
+  await expect
+    .poll(() =>
+      first.evaluate(
+        (el) =>
+          el.getBoundingClientRect().top -
+          (el.closest(".search-results")?.querySelector(".results-title")?.getBoundingClientRect()
+            .bottom ?? 0),
+      ),
+    )
+    .toBe(0);
   await expect(searchResults(page).getByRole("heading", { name: /検索結果/ })).toContainText(
     "100件を表示",
   );
@@ -222,8 +243,8 @@ Then(
 Then("検索結果の件数と投稿日時と本文の一致箇所を見分けられる", async ({ page }) => {
   const { term, body } = opened(page);
   const target = hit(page, body);
-  await expect(searchResults(page).getByRole("heading", { name: /検索結果/ })).toContainText(
-    "120件",
+  await expect(searchResults(page).getByRole("heading", { name: /検索結果/ })).toHaveText(
+    /^検索結果\s*120件$/,
   );
   const minute = Number(body.match(/（(\d+)）$/)?.[1]) - 3000;
   const created = new Date(Date.UTC(2024, 9, 1, 0, minute));
@@ -508,6 +529,7 @@ When(
     aroundRelease();
     await missing;
     await refreshed;
+    await expect(page.locator(`[data-message-id="${messageId}"]`)).toHaveCount(0);
     heldSearch.set(page, { release: searchRelease, term });
   },
 );
@@ -641,6 +663,9 @@ When("0件で反映待ちの検索と、続きがある空ページを順に受�
   });
   await search(page, "検証");
   await expect(searchResults(page)).toContainText("検索への反映を待っている投稿があります");
+  await expect(searchResults(page).getByRole("heading", { name: /検索結果/ })).toHaveText(
+    /^検索結果\s*0件を表示$/,
+  );
   await expect(searchResults(page)).not.toContainText("該当する投稿はありません");
   await search(page, "検証");
 });
@@ -1339,7 +1364,7 @@ async function openExpandingConversation(page: Page, demo: Parameters<typeof sig
       conversation.evaluate((el) =>
         el
           .getAnimations()
-          .some((a) => a instanceof CSSTransition && a.transitionProperty === "flex-grow"),
+          .some((a) => a instanceof CSSTransition && a.transitionProperty === "opacity"),
       ),
     )
     .toBe(true);
@@ -1351,7 +1376,7 @@ When("多数の投稿を検索し会話の展開中に該当投稿を取得す�
     await conversation.evaluate((el, fraction) => {
       const animation = el
         .getAnimations()
-        .find((a) => a instanceof CSSTransition && a.transitionProperty === "flex-grow");
+        .find((a) => a instanceof CSSTransition && a.transitionProperty === "opacity");
       if (!animation) throw Error("会話の展開がありません");
       animation.pause();
       animation.currentTime = 100_000 * fraction;
@@ -1377,7 +1402,7 @@ When("多数の投稿を検索し会話の展開中に該当投稿を取得す�
   await conversation.evaluate((el) => {
     const animation = el
       .getAnimations()
-      .find((a) => a instanceof CSSTransition && a.transitionProperty === "flex-grow");
+      .find((a) => a instanceof CSSTransition && a.transitionProperty === "opacity");
     if (!animation) throw Error("会話の展開がありません");
     animation.finish();
   });
@@ -1433,7 +1458,7 @@ When("一覧の展開途中に新たな検索を実行する", async ({ page }) 
           .getAnimations()
           .some(
             (animation) =>
-              animation instanceof CSSTransition && animation.transitionProperty === "max-height",
+              animation instanceof CSSTransition && animation.transitionProperty === "opacity",
           ),
       ),
     )
@@ -1441,7 +1466,7 @@ When("一覧の展開途中に新たな検索を実行する", async ({ page }) 
   await list.evaluate((el) => {
     const animation = el
       .getAnimations()
-      .find((item) => item instanceof CSSTransition && item.transitionProperty === "max-height");
+      .find((item) => item instanceof CSSTransition && item.transitionProperty === "opacity");
     if (!animation) throw Error("一覧の展開がありません");
     animation.pause();
     animation.currentTime = 50_000;
@@ -1453,7 +1478,7 @@ When("一覧の展開途中に新たな検索を実行する", async ({ page }) 
   await list.evaluate((el) => {
     const animation = el
       .getAnimations()
-      .find((item) => item instanceof CSSTransition && item.transitionProperty === "max-height");
+      .find((item) => item instanceof CSSTransition && item.transitionProperty === "opacity");
     if (!animation) throw Error("一覧の展開がありません");
     animation.finish();
   });
@@ -1487,7 +1512,7 @@ async function interruptReturn(page: Page, action: () => Promise<void>) {
           .getAnimations()
           .some(
             (animation) =>
-              animation instanceof CSSTransition && animation.transitionProperty === "max-height",
+              animation instanceof CSSTransition && animation.transitionProperty === "opacity",
           ),
       ),
     )
@@ -1495,7 +1520,7 @@ async function interruptReturn(page: Page, action: () => Promise<void>) {
   await list.evaluate((el) => {
     const animation = el
       .getAnimations()
-      .find((item) => item instanceof CSSTransition && item.transitionProperty === "max-height");
+      .find((item) => item instanceof CSSTransition && item.transitionProperty === "opacity");
     if (!animation) throw Error("一覧の展開がありません");
     animation.pause();
     animation.currentTime = 50_000;
@@ -1505,14 +1530,14 @@ async function interruptReturn(page: Page, action: () => Promise<void>) {
   await list.evaluate(async (el) => {
     const animation = el
       .getAnimations()
-      .find((item) => item instanceof CSSTransition && item.transitionProperty === "max-height");
+      .find((item) => item instanceof CSSTransition && item.transitionProperty === "opacity");
     if (!animation) throw Error("一覧の展開がありません");
     const ended = new Promise<void>((resolve) => {
       el.addEventListener("transitionend", (event) => {
         if (
           event instanceof TransitionEvent &&
           event.target === el &&
-          event.propertyName === "max-height"
+          event.propertyName === "opacity"
         )
           resolve();
       });
@@ -1595,7 +1620,7 @@ When("会話の展開途中にホイールで以前の投稿へ移動する", as
   await conversation.evaluate((el) => {
     const animation = el
       .getAnimations()
-      .find((item) => item instanceof CSSTransition && item.transitionProperty === "flex-grow");
+      .find((item) => item instanceof CSSTransition && item.transitionProperty === "opacity");
     if (!animation) throw Error("会話の展開がありません");
     animation.pause();
     animation.currentTime = 50_000;
@@ -1614,14 +1639,14 @@ When("会話の展開途中にホイールで以前の投稿へ移動する", as
   await conversation.evaluate(async (el) => {
     const animation = el
       .getAnimations()
-      .find((item) => item instanceof CSSTransition && item.transitionProperty === "flex-grow");
+      .find((item) => item instanceof CSSTransition && item.transitionProperty === "opacity");
     if (!animation) throw Error("会話の展開がありません");
     const ended = new Promise<void>((resolve) =>
       el.addEventListener("transitionend", (event) => {
         if (
           event instanceof TransitionEvent &&
           event.target === el &&
-          event.propertyName === "flex-grow"
+          event.propertyName === "opacity"
         )
           resolve();
       }),
@@ -1674,7 +1699,7 @@ When("会話の展開途中にTabで別の投稿へ移動する", async ({ page,
   await conversation.evaluate((el) => {
     const animation = el
       .getAnimations()
-      .find((item) => item instanceof CSSTransition && item.transitionProperty === "flex-grow");
+      .find((item) => item instanceof CSSTransition && item.transitionProperty === "opacity");
     if (!animation) throw Error("会話の展開がありません");
     animation.pause();
     animation.currentTime = 50_000;
@@ -1696,14 +1721,14 @@ When("会話の展開途中にTabで別の投稿へ移動する", async ({ page,
   await conversation.evaluate(async (el) => {
     const animation = el
       .getAnimations()
-      .find((item) => item instanceof CSSTransition && item.transitionProperty === "flex-grow");
+      .find((item) => item instanceof CSSTransition && item.transitionProperty === "opacity");
     if (!animation) throw Error("会話の展開がありません");
     const ended = new Promise<void>((resolve) =>
       el.addEventListener("transitionend", (event) => {
         if (
           event instanceof TransitionEvent &&
           event.target === el &&
-          event.propertyName === "flex-grow"
+          event.propertyName === "opacity"
         )
           resolve();
       }),

@@ -157,6 +157,9 @@ When("保存済みの投稿を検索して結果一覧の途中から該当投�
   const term = await displayedTerm(page);
   await search(page, term);
   await expect(hit(page, term).first()).toBeVisible();
+  await expect(searchResults(page).getByRole("heading", { name: /検索結果/ })).toContainText(
+    "100件を表示",
+  );
   await button(page, "続きを読み込む").click();
   await expect(hit(page, term)).toHaveCount(count);
   const list = searchResults(page);
@@ -225,8 +228,15 @@ Then("検索結果の件数と投稿日時と本文の一致箇所を見分け�
   const minute = Number(body.match(/（(\d+)）$/)?.[1]) - 3000;
   const created = new Date(Date.UTC(2024, 9, 1, 0, minute));
   await expect(target.locator("time")).toHaveAttribute("datetime", created.toISOString());
+  const local = await page.evaluate((date) => {
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  }, created);
   await expect(target.locator("time")).toBeVisible();
-  await expect(target.locator("mark").first()).toHaveText(term);
+  await expect(target.locator("time")).toHaveText(local);
+  const match = target.locator("mark").first();
+  await expect(match).toHaveText(term);
+  await expect(match).toBeVisible();
 });
 
 Then("動きを減らす設定で検索結果と会話を往復しても演出が残らず操作できる", async ({ page }) => {

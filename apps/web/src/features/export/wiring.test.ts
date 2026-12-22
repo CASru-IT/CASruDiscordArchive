@@ -111,12 +111,34 @@ it("未保存の添付のサイズ超過を結果に表示する", async () => {
 });
 
 it("確定検索を全範囲のZIP要求に使い、解除後は再利用しない", async () => {
-  const fetcher = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => new Response(new Uint8Array([1]), { headers: { "content-type": "application/zip" } }));
-  const controller = createExportController({ guilds: () => [], onChange: () => {}, onUnauthorized: () => {}, fetcher, open: async () => ({ write: async () => {}, close: async () => {}, abort: async () => {} }) });
-  const confirmed = { selection: [{ guildId: "1", nodeId: "2" }], places: [{ guildId: "1", channelId: "2" }], condition: { type: "text", value: "demo" }, includeThreads: true, includeHistory: false, indexPending: false };
+  const fetcher = vi.fn(
+    async (_url: RequestInfo | URL, _init?: RequestInit) =>
+      new Response(new Uint8Array([1]), { headers: { "content-type": "application/zip" } }),
+  );
+  const controller = createExportController({
+    guilds: () => [],
+    onChange: () => {},
+    onUnauthorized: () => {},
+    fetcher,
+    open: async () => ({ write: async () => {}, close: async () => {}, abort: async () => {} }),
+  });
+  const confirmed = {
+    selection: [{ guildId: "1", nodeId: "2" }],
+    places: [{ guildId: "1", channelId: "2" }],
+    condition: { type: "text", value: "demo" },
+    includeThreads: true,
+    includeHistory: false,
+    indexPending: false,
+  };
   controller.chooseSearch(confirmed);
   await controller.start();
-  expect(JSON.parse(fetcher.mock.calls[0]![1]!.body as string)).toEqual({ mode: "search", selection: confirmed.selection, condition: confirmed.condition, includeThreads: true, includeHistory: false });
+  expect(JSON.parse(fetcher.mock.calls[0]![1]!.body as string)).toEqual({
+    mode: "search",
+    selection: confirmed.selection,
+    condition: confirmed.condition,
+    includeThreads: true,
+    includeHistory: false,
+  });
   controller.clearSearch();
   expect(controller.snapshot().source).toBe("places");
   controller.chooseSearch(confirmed);

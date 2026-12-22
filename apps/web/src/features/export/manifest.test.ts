@@ -172,3 +172,20 @@ it.skipIf(!process.env.CASRU_MEASURE_ZIP)("多数添付ZIP64の部分読み取�
   expect(result.status).toBe("saved");
   expect(read).toBeLessThan(file.size / 2);
 });
+it("検索結果ZIPの反映待ちを読み取る", async () => {
+  const zip = await archive(
+    JSON.stringify({
+      ...base,
+      source: "search",
+      version: 1,
+      complete: false,
+      indexPending: true,
+      missingAttachments: [],
+    }),
+  );
+  expect(await readManifest(zip, signal())).toEqual({
+    status: "saved",
+    missingFiles: [],
+    indexPending: true,
+  });
+});

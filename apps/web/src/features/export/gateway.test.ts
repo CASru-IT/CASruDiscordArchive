@@ -97,23 +97,59 @@ it("確定処理中に中断されても保存済みであることを伝える"
 });
 
 it("確定検索の選択と条件だけを検索ZIP APIに送る", async () => {
-  const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(new Uint8Array([1]), { headers: { "content-type": "application/zip" } }));
-  const gateway = createExportGateway({ fetcher, open: async () => ({ write: async () => {}, close: async () => {}, abort: async () => {} }) });
+  const fetcher = vi.fn(
+    async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      new Response(new Uint8Array([1]), { headers: { "content-type": "application/zip" } }),
+  );
+  const gateway = createExportGateway({
+    fetcher,
+    open: async () => ({ write: async () => {}, close: async () => {}, abort: async () => {} }),
+  });
   const selection = [{ guildId: "g", nodeId: "c" }];
   const condition = { query: "hello" };
-  const request = { kind: "search" as const, selection, condition, places: [{ guildId: "g", channelId: "c" }], includeThreads: true, includeHistory: false, cursor: "ignored", hits: ["ignored"] };
+  const request = {
+    kind: "search" as const,
+    selection,
+    condition,
+    places: [{ guildId: "g", channelId: "c" }],
+    includeThreads: true,
+    includeHistory: false,
+    cursor: "ignored",
+    hits: ["ignored"],
+  };
   await gateway(request, new AbortController().signal);
   expect(fetcher).toHaveBeenCalledOnce();
-  expect(JSON.parse(fetcher.mock.calls[0]![1]!.body as string)).toEqual({ mode: "search", selection, condition, includeThreads: true, includeHistory: false });
+  expect(JSON.parse(fetcher.mock.calls[0]![1]!.body as string)).toEqual({
+    mode: "search",
+    selection,
+    condition,
+    includeThreads: true,
+    includeHistory: false,
+  });
 });
 
 it("exporterは確定検索の元の選択を保持して渡す", async () => {
   const { createExporter } = await import("./exporter.js");
-  const gateway = vi.fn(async (_request: ExportRequest, _signal: AbortSignal) => ({ status: "unavailable" as const }));
+  const gateway = vi.fn(async (_request: ExportRequest, _signal: AbortSignal) => ({
+    status: "unavailable" as const,
+  }));
   const exporter = createExporter({ guilds: () => [], gateway, onUnauthorized: () => {} });
   const selection = [{ guildId: "g", nodeId: "c" }];
-  exporter.chooseSearch({ selection, condition: { query: "hello" }, places: [{ guildId: "g", channelId: "c" }], includeThreads: true, includeHistory: false, indexPending: false });
+  exporter.chooseSearch({
+    selection,
+    condition: { query: "hello" },
+    places: [{ guildId: "g", channelId: "c" }],
+    includeThreads: true,
+    includeHistory: false,
+    indexPending: false,
+  });
   selection[0]!.nodeId = "changed";
   await exporter.start();
-  expect(gateway.mock.calls[0]![0]).toMatchObject({ kind: "search", selection: [{ guildId: "g", nodeId: "c" }], condition: { query: "hello" }, includeThreads: true, includeHistory: false });
+  expect(gateway.mock.calls[0]![0]).toMatchObject({
+    kind: "search",
+    selection: [{ guildId: "g", nodeId: "c" }],
+    condition: { query: "hello" },
+    includeThreads: true,
+    includeHistory: false,
+  });
 });

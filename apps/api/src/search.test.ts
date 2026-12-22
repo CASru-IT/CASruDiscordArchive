@@ -73,8 +73,13 @@ it("1MiB未満の検索依頼とnullの続き位置を受け付ける", async ()
   } as unknown as Parameters<typeof buildApp>[0]);
   try {
     const payload = {
-      scope: { selection: [{ guildId: "1", nodeId: null }] },
-      condition: { type: "text", value: "a".repeat(140000) },
+      scope: {
+        selection: Array.from({ length: 8000 }, (_, i) => ({
+          guildId: String(BigInt(i) + 100000000000000000n),
+          nodeId: null,
+        })),
+      },
+      condition: { type: "text", value: "学祭" },
       cursor: null,
     };
     const reply = await app.inject({
@@ -86,6 +91,24 @@ it("1MiB未満の検索依頼とnullの続き位置を受け付ける", async ()
     });
     expect(reply.statusCode).toBe(200);
     expect(calls).toHaveLength(1);
+    const json = JSON.stringify(payload);
+    expect(Buffer.byteLength(json)).toBeGreaterThan(131072);
+    for (const [size, status] of [
+      [1048575, 200],
+      [1048576, 200],
+      [1048577, 413],
+    ] as const) {
+      const padded = json + " ".repeat(size - Buffer.byteLength(json));
+      const boundary = await app.inject({
+        method: "POST",
+        url: "/api/search",
+        headers: { host: "127.0.0.1:8123", "x-casru": "1", "content-type": "application/json" },
+        cookies: { casru_session_8123: "synthetic" },
+        payload: padded,
+      });
+      expect(boundary.statusCode, String(size)).toBe(status);
+    }
+    expect(calls).toHaveLength(3);
   } finally {
     await app.close();
   }

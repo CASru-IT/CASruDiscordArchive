@@ -231,3 +231,33 @@ Then("ログイン中の再試行は無効でログイン後も認証が維持�
   await page.reload();
   await expect(page.getByRole("navigation", { name: "サーバー" })).toBeVisible();
 });
+
+const logoutInputPosition = new WeakMap<Page, number>();
+When("ログアウト失敗の応答前後で入力欄の位置を測る", async ({ page }) => {
+  let release = () => {};
+  let ready = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const received = new Promise<void>((resolve) => {
+    ready = resolve;
+  });
+  await page.route("**/api/session", async (route) => {
+    if (route.request().method() !== "DELETE") return route.continue();
+    ready();
+    await gate;
+    return route.fulfill({ status: 500, body: "failed" });
+  });
+  await page.getByRole("button", { name: "ログアウト", exact: true }).click();
+  await received;
+  const field = await page.getByLabel("パスワード").boundingBox();
+  if (!field) throw Error("入力欄の位置を取得できません");
+  logoutInputPosition.set(page, field.y);
+  release();
+});
+Then("警告と再試行が現れても入力欄の位置が保たれる", async ({ page }) => {
+  await expect(page.getByRole("button", { name: "ログアウトを再試行" })).toBeVisible();
+  const field = await page.getByLabel("パスワード").boundingBox();
+  if (!field) throw Error("入力欄の位置を取得できません");
+  expect(Math.abs(field.y - (logoutInputPosition.get(page) ?? NaN))).toBeLessThanOrEqual(1);
+});

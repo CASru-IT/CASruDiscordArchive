@@ -17,3 +17,14 @@ it("選択、通信中、保存後の状態を画面に通知する", async () =
   controller.invalidateSession();
   expect(controller.snapshot().selection).toHaveLength(0);
 });
+
+it("保存先の選択中は対象を固定し、キャンセル後に変更できる", () => {
+  const controller = createExportController({ guilds: () => [{ id: "1", name: "合成", nodes: [{ id: "2", name: "議事録", kind: "channel", parentId: null }, { id: "3", name: "雑談", kind: "channel", parentId: null }] }] as never, onChange: () => {}, onUnauthorized: () => {}, open: async () => { throw Error("unused"); } });
+  controller.toggle("1", "2");
+  controller.beginPicking();
+  controller.toggle("1", "3");
+  expect(controller.snapshot().selection).toEqual([{ guildId: "1", nodeId: "2" }]);
+  controller.cancelPicking();
+  controller.toggle("1", "3");
+  expect(controller.snapshot().selection).toHaveLength(2);
+});

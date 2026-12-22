@@ -1213,7 +1213,9 @@ When("範囲の復帰を完了し、もう一度復帰途中で削除する", as
   await progress('[data-returning="true"]', "search-scope-return", 1, true);
   await expect(scope.locator('[data-returning="true"]')).toHaveCount(0);
   const active = scope.getByRole("button").filter({ hasText: "雑談" });
-  expect(Number(await active.evaluate((el) => getComputedStyle(el).opacity))).toBeGreaterThan(0.99);
+  expect
+    .soft(Number(await active.evaluate((el) => getComputedStyle(el).opacity)))
+    .toBeGreaterThan(0.99);
   await remove();
   await progress('[data-leaving="true"]', "search-scope-out", 0.5);
   await readd();
@@ -1238,7 +1240,7 @@ When("範囲の復帰を完了し、もう一度復帰途中で削除する", as
     };
   });
   for (const key of ["width", "opacity", "margin", "left"] as const)
-    expect(after[key]).toBeCloseTo(before[key], 1);
+    expect.soft(after[key], key).toBeCloseTo(before[key], 1);
 });
 Then("完了時の透明度と再削除時のサイズや透明度が飛ばない", async ({ page }) => {
   await expect(

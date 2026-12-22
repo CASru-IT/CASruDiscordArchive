@@ -614,3 +614,31 @@ Then("元の検索範囲と選んだ投稿を復元する", async ({ page }) => 
       .filter({ hasText: "春の展示会" }),
   ).toBeFocused();
 });
+
+When("0件で反映待ちの検索と、続きがある空ページを順に受け取る", async ({ page }) => {
+  let calls = 0;
+  await page.route("**/api/search", async (route) => {
+    calls++;
+    const body =
+      calls === 1
+        ? { ok: true, hits: [], nextCursor: null, indexPending: true }
+        : calls === 2
+          ? { ok: true, hits: [], nextCursor: "synthetic-next", indexPending: false }
+          : { ok: true, hits: [], nextCursor: null, indexPending: false };
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(body),
+    });
+  });
+  await search(page, "検証");
+  await expect(searchResults(page)).toContainText("検索への反映を待っている投稿があります");
+  await expect(searchResults(page)).not.toContainText("該当する投稿はありません");
+  await search(page, "検証");
+});
+Then("それぞれ反映待ちと続きを示し、最後まで取得したときだけ該当なしを示す", async ({ page }) => {
+  await expect(button(page, "続きを読み込む")).toBeVisible();
+  await expect(searchResults(page)).not.toContainText("該当する投稿はありません");
+  await button(page, "続きを読み込む").click();
+  await expect(searchResults(page)).toContainText("該当する投稿はありません");
+});

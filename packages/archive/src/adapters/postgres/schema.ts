@@ -43,12 +43,17 @@ export const revisions = pgTable(
   },
   (t) => [primaryKey({ columns: [t.id, t.revision] })],
 );
-export const outbox = pgTable("search_outbox", {
-  sequence: bigserial({ mode: "bigint" }).primaryKey(),
-  id: text("message_id").notNull(),
-  attempts: integer().notNull().default(0),
-  next: timestamp("next_attempt", { withTimezone: true }).notNull().defaultNow(),
-});
+export const outbox = pgTable(
+  "search_outbox",
+  {
+    sequence: bigserial({ mode: "bigint" }).primaryKey(),
+    id: text("message_id").notNull(),
+    attempts: integer().notNull().default(0),
+    next: timestamp("next_attempt", { withTimezone: true }).notNull().defaultNow(),
+    lastFailure: text("last_failure").$type<"read" | "project" | "write">(),
+  },
+  (t) => [index("search_outbox_ready").on(t.next, t.sequence)],
+);
 export const blocked = pgTable(
   "blocked_messages",
   {

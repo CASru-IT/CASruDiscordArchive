@@ -10,6 +10,7 @@ COPY packages/archive/package.json packages/archive/
 COPY packages/backfill/package.json packages/backfill/
 COPY packages/db/package.json packages/db/
 COPY packages/scope/package.json packages/scope/
+COPY packages/search/package.json packages/search/
 COPY packages/simulator/package.json packages/simulator/
 COPY packages/tsconfig/package.json packages/tsconfig/
 RUN npm install --global "$(node -p 'require("./package.json").packageManager')" \

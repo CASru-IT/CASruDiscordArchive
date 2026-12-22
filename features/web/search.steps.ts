@@ -1363,3 +1363,29 @@ Then("展開完了後も該当投稿は会話領域の中央に表示される",
     )
     .toBeLessThanOrEqual(2);
 });
+
+const emptySearchRequests = new WeakMap<Page, { count: number }>();
+When("空の検索欄で検索する", async ({ page }) => {
+  const requests = { count: 0 };
+  emptySearchRequests.set(page, requests);
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/search") && request.method() === "POST") requests.count++;
+  });
+  await searchBar(page).fill("");
+  await button(page, "検索").click();
+});
+Then("検索条件の入力を案内しAPIへ送信しない", async ({ page }) => {
+  await expect(page.getByText("検索する条件を入力してください。")).toBeVisible();
+  expect(emptySearchRequests.get(page)?.count).toBe(0);
+});
+When("小文字の投稿者入力に対し大文字を含む候補が返る", async ({ page }) => {
+  await page.route("**/api/search/authors", (route) =>
+    route.fulfill({ json: { authors: [{ name: "Alice", guildIds: ["1"] }] } }),
+  );
+  await searchBar(page).fill("from:ali");
+});
+Then("返された投稿者候補を選択できる", async ({ page }) => {
+  await expect(candidateList(page).getByRole("option").filter({ hasText: "Alice" })).toBeVisible({
+    timeout: 5000,
+  });
+});

@@ -111,7 +111,10 @@ if (run.verify) {
   if (
     selection === "all" ||
     selection.some((dir) => dir.startsWith("packages/") || dir === "apps/api" || dir === "apps/bot")
-  )
+  ) {
+    if (!run.check) pnpm("--filter", "@casru/api...", "build");
+    if (!run.ui) pnpm("bdd:gen");
+    pnpm("exec", "playwright", "test", "--project=integration");
     pnpm("dev:verify");
-  else console.log("保存先の分離試験は対象外です");
+  } else console.log("保存先の分離試験は対象外です");
 }

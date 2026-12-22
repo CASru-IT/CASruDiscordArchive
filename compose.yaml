@@ -19,9 +19,12 @@ services:
       timeout: 3s
       retries: 40
   search:
-    image: opensearchproject/opensearch:3.3.2
+    image: ${LOCAL_IMAGE:?Use tools/local.ts}-search
+    build: ./infra/opensearch
+    pull_policy: never
     networks: [private]
     environment:
+      action.auto_create_index: "false"
       discovery.type: single-node
       DISABLE_INSTALL_DEMO_CONFIG: "true"
       DISABLE_SECURITY_PLUGIN: "true"

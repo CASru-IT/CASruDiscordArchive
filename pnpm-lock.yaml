@@ -26,6 +26,9 @@ importers:
       '@casru/scope':
         specifier: workspace:*
         version: link:packages/scope
+      '@casru/search':
+        specifier: workspace:*
+        version: link:packages/search
       '@casru/tsconfig':
         specifier: workspace:*
         version: link:packages/tsconfig

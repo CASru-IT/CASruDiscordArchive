@@ -4,7 +4,8 @@
   "private": true,
   "exports": {
     ".": "./dist/index.js",
-    "./opensearch": "./dist/adapters/opensearch/index.js"
+    "./opensearch": "./dist/adapters/opensearch/index.js",
+    "./validation": "./dist/validation/index.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

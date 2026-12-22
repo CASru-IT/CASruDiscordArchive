@@ -24,6 +24,59 @@
 .search-panel button:hover {
   background: #222;
 }
+.search-scopes {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 38px;
+  flex: none;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.search-scope-chip {
+  flex: none;
+  animation: search-scope-in var(--motion) both;
+}
+.search-scope-chip[data-leaving="true"] {
+  pointer-events: none;
+  animation: search-scope-out var(--motion) both;
+}
+@keyframes search-scope-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes search-scope-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+.search-return {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--panel),
+    opacity var(--panel);
+}
+.search-return[data-visible="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.search-return > div {
+  min-height: 0;
+  overflow: hidden;
+}
 .search-candidates {
   position: absolute;
   z-index: 4;
@@ -55,6 +108,12 @@
     visibility 0s;
 }
 @media (prefers-reduced-motion: reduce) {
+  .search-scope-chip {
+    animation-duration: 0.001ms;
+  }
+  .search-return {
+    transition: none;
+  }
   .search-candidates {
     transition: none;
   }

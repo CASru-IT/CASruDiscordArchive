@@ -233,6 +233,9 @@ When("「{word}」の条件で通常検索と検索ZIPを要求する", async ({
   }
 });
 
-Then("両方が{int}と同じ失敗理由を返し、ZIP出力の失敗はJSONと定義される", ({ archiveExport }, status: number) => {
-  expect(archiveExport.apiStatus).toBe(status);
-});
+Then(
+  "両方が{int}と同じ失敗理由を返し、ZIP出力の失敗はJSONと定義される",
+  ({ archiveExport }, status: number) => {
+    expect(archiveExport.apiStatus).toBe(status);
+  },
+);

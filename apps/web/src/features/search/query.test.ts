@@ -66,3 +66,13 @@ it("引用された正規表現のバックスラッシュを保持する", () =
   const result = parseSearchInput('regex:"[0-9]\\d+"');
   expect(result).toMatchObject({ ok: true, condition: { type: "regex", value: "[0-9]\\d+" } });
 });
+it("履歴とスレッド指定を否定やORの対象にせず、矛盾を拒否する", () => {
+  for (const input of [
+    "学祭 NOT history:true",
+    "history:true OR 学祭",
+    "学祭 OR threads:false",
+    "学祭 history:true history:false",
+  ]) {
+    expect(parseSearchInput(input)).toMatchObject({ ok: false, message: expect.any(String) });
+  }
+});

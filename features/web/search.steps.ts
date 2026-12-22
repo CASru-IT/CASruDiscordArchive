@@ -1285,7 +1285,7 @@ Then("検索ボタンは入力枠に揃い候補は入力枠の下にある", as
   expect(Math.abs(input.y + input.height - (submit.y + submit.height))).toBeLessThanOrEqual(1);
   expect(candidates.y).toBeGreaterThanOrEqual(input.y + input.height);
 });
-async function openExpandingConversation(page: Page, demo: Parameters<typeof signIn>[0]) {
+async function prepareConversationSearch(page: Page, demo: Parameters<typeof signIn>[0]) {
   await signIn(demo);
   expect((await request(demo, "PUT", "guilds/1", { enabled: true })).status).toBe(200);
   await fetchHistory(demo, "101", 120);
@@ -1296,6 +1296,10 @@ async function openExpandingConversation(page: Page, demo: Parameters<typeof sig
   const term = await displayedTerm(page);
   await search(page, term);
   await expect(hit(page, term).first()).toBeVisible();
+  return term;
+}
+async function openExpandingConversation(page: Page, demo: Parameters<typeof signIn>[0]) {
+  const term = await prepareConversationSearch(page, demo);
   const conversation = page.locator(".conversation");
   await conversation.evaluate((el) => {
     el.getAnimations().forEach((animation) => {
@@ -1607,4 +1611,108 @@ Then("会話の展開完了後も操作した位置を保つ", async ({ page }) 
   await expect
     .poll(() => page.locator(".conversation").evaluate((el) => el.scrollTop))
     .toBe(interruptedConversationScroll.get(page));
+});
+
+When("遅延取得中の空の会話領域を操作する", async ({ page, demo }) => {
+  const term = await prepareConversationSearch(page, demo);
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/messages?around=*", async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await hit(page, term).nth(13).click();
+  await expect(page.getByRole("status").filter({ hasText: "投稿を読み込み中" })).toBeVisible();
+  const conversation = page.locator(".conversation");
+  await expect(conversation.locator("article")).toHaveCount(0);
+  await conversation.hover();
+  await page.mouse.wheel(0, -500);
+  await conversation.click({ position: { x: 10, y: 10 } });
+  release();
+});
+Then("取得後の対象投稿は会話の中央に表示される", async ({ page }) => {
+  await expect(highlighted(page)).toHaveCount(1);
+  await expect
+    .poll(() =>
+      highlighted(page).evaluate((el) => {
+        const target = el.getBoundingClientRect();
+        const parent = el.closest(".conversation")?.getBoundingClientRect();
+        if (!parent) throw Error("会話領域がありません");
+        return Math.abs((target.top + target.bottom - parent.top - parent.bottom) / 2);
+      }),
+    )
+    .toBeLessThanOrEqual(2);
+});
+const conversationFocus = new WeakMap<Page, string>();
+When("会話の展開途中にTabで別の投稿へ移動する", async ({ page, demo }) => {
+  const conversation = await openExpandingConversation(page, demo);
+  await conversation.evaluate((el) => {
+    const animation = el
+      .getAnimations()
+      .find((item) => item instanceof CSSTransition && item.transitionProperty === "flex-grow");
+    if (!animation) throw Error("会話の展開がありません");
+    animation.pause();
+    animation.currentTime = 50_000;
+  });
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+  await conversation.locator("article").nth(50).locator("button").last().focus();
+  await page.keyboard.press("Tab");
+  const id = await page.evaluate(() =>
+    document.activeElement?.closest("article")?.getAttribute("data-message-id"),
+  );
+  const old = await highlighted(page).getAttribute("data-message-id");
+  if (!id || id === old) throw Error("別の投稿へTab移動できません");
+  conversationFocus.set(page, id);
+  await conversation.evaluate(async (el) => {
+    const animation = el
+      .getAnimations()
+      .find((item) => item instanceof CSSTransition && item.transitionProperty === "flex-grow");
+    if (!animation) throw Error("会話の展開がありません");
+    const ended = new Promise<void>((resolve) =>
+      el.addEventListener("transitionend", (event) => {
+        if (
+          event instanceof TransitionEvent &&
+          event.target === el &&
+          event.propertyName === "flex-grow"
+        )
+          resolve();
+      }),
+    );
+    animation.finish();
+    await ended;
+  });
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+});
+Then("展開完了後もフォーカス先を会話内で見失わない", async ({ page }) => {
+  const id = conversationFocus.get(page);
+  expect(id).toBeTruthy();
+  await expect
+    .poll(() =>
+      page.evaluate((expected) => {
+        const active = document.activeElement;
+        const article = active?.closest("article");
+        const parent = active?.closest(".conversation")?.getBoundingClientRect();
+        const bounds = active?.getBoundingClientRect();
+        return (
+          !!parent &&
+          !!bounds &&
+          article?.getAttribute("data-message-id") === expected &&
+          bounds.top >= parent.top &&
+          bounds.bottom <= parent.bottom
+        );
+      }, id),
+    )
+    .toBe(true);
 });

@@ -46,11 +46,12 @@ export function query(demo: Demo, sql: string) {
     ...["-At", "-v", "ON_ERROR_STOP=1", "-c", sql],
   );
 }
-export const inBot = (demo: Demo, ...args: string[]) =>
+export const inBot = (demo: Pick<Demo, "env">, ...args: string[]) =>
   demo.env.compose("exec", "-T", "-e", "APP_ENV=verify", "bot", ...args);
-export function stopTransfer(demo: Demo) {
+export function stopTransfer(demo: Pick<Demo, "env">) {
   const kill = "process.kill(Number(require('node:fs').readFileSync('/tmp/transfer.started')),9)";
   inBot(demo, "node", "-e", kill);
+  demo.env.lost();
 }
 export async function requestHistory(demo: Demo, channels: string[], limit: number | null) {
   const selection = channels.map((nodeId) => ({ guildId: nodeId[0], nodeId }));

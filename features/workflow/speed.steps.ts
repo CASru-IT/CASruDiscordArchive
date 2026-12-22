@@ -75,4 +75,10 @@ Then("シナリオの通過結果は、合否を決めずに別の担当がま�
   expect(gate.needs).toEqual(["validate"]);
   const upload = steps.find((s) => s.uses?.startsWith("actions/upload-artifact@"));
   expect(upload?.["continue-on-error"]).toBe(true);
+  // Records written by the containers' user are unreadable to the runner until this.
+  const pack = steps.find((s) => s.run?.includes("tools/coverage.ts pack"))?.run ?? "";
+  expect(pack).toMatch(/chmod -R a\+rX coverage\/raw[\s\S]*tools\/coverage\.ts pack/);
+  // Only Playwright may turn the request into a recording, so Vitest stays out.
+  for (const file of [".github/workflows/pr.yml", "tools/ci.ts", "package.json"])
+    expect(readFileSync(file, "utf8")).not.toContain("NODE_V8_COVERAGE");
 });

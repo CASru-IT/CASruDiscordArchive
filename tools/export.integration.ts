@@ -394,6 +394,7 @@ try {
   assert.equal(typeof prepareGuard, "function", "対象範囲の消去確認を開始できること");
   if (!prepareGuard) throw Error("対象範囲の消去確認が未実装です");
   const scoped = await prepareGuard(sql, [{ guildId, channelId }]);
+  const unseen = await prepareGuard(sql, [{ guildId, channelId }]);
   try {
     assert.equal(await scoped.check(), false);
     await save({
@@ -436,8 +437,10 @@ try {
       reference: null,
       attachments: [],
     });
-    assert.equal(await scoped.check(), true, "未列挙の投稿の消去と再取得を検知する");
+    assert.equal(await unseen.check(), true, "列挙前の投稿の消去と再取得を検知する");
+    assert.equal(await scoped.check(), true, "列挙済み投稿の消去と再取得を検知する");
   } finally {
+    await unseen.close();
     await scoped.close();
   }
   // 後続の従来ガード試験に新しい世代を使用する。

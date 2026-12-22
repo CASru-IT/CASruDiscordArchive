@@ -362,3 +362,29 @@ Then("開いた投稿の強調は残り、検索終了後は強調が解除さ�
   await button(page, "検索を閉じる").click();
   await expect(highlighted(page)).toHaveCount(0);
 });
+
+When("不正なIDと日時を検索欄に入力してから有効なIDに直す", async ({ page }) => {
+  const input = searchBar(page);
+  let requests = 0;
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/search") && request.method() === "POST") requests++;
+  });
+  await input.fill("id:abc");
+  await expect(input).toHaveAttribute("aria-invalid", "true");
+  await input.press("Enter");
+  expect(requests).toBe(0);
+  await input.fill("after:abc");
+  await expect(input).toHaveAttribute("aria-invalid", "true");
+  await input.press("Enter");
+  expect(requests).toBe(0);
+  await input.fill("id:123");
+  await expect(input).toHaveAttribute("aria-invalid", "false");
+  const sent = page.waitForRequest(
+    (request) => request.url().endsWith("/api/search") && request.method() === "POST",
+  );
+  await input.press("Enter");
+  await sent;
+});
+Then("誤りは送信前に案内され、訂正後は候補がなくてもEnterで検索できる", async ({ page }) => {
+  await expect(searchResults(page)).toBeVisible();
+});

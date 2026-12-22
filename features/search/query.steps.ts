@@ -2,41 +2,15 @@ import { expect } from "@playwright/test";
 import * as search from "../../packages/search/src/index.js";
 import { Given, Then, When } from "../fixtures.ts";
 
-// #81 合流後に @casru/search の SearchDocument へ統合する最小テスト型
-type IndexedDoc =
-  | { id: string; erased: true }
-  | {
-      id: string;
-      guildId: string;
-      channelId: string;
-      author: string;
-      createdAt: string;
-      deletedAt: string | null;
-      current: number;
-      erased: false;
-      versions: {
-        revision: number;
-        at: string;
-        current: boolean;
-        id: string;
-        author: string;
-        createdAt: string;
-        edited: boolean;
-        deleted: boolean;
-        content: string;
-        files: { id: string; name: string; size: number; extensions: string[] }[];
-      }[];
-    };
-
 type State = {
-  docs: IndexedDoc[];
+  docs: search.SearchDocument[];
   places: search.SearchPlace[];
   results: Record<string, search.MatchResult>;
   validations: Record<string, search.SearchValidationResult>;
 };
 
 const states = new WeakMap<object, State>();
-const init = (key: object, docs: IndexedDoc[], places: search.SearchPlace[]) => {
+const init = (key: object, docs: search.SearchDocument[], places: search.SearchPlace[]) => {
   const s: State = { docs, places, results: {}, validations: {} };
   states.set(key, s);
   return s;
@@ -49,16 +23,6 @@ const hits = (...ids: [string, string, string][]) => ({
   hits: ids.map(([id, guildId, channelId]) => ({ id, guildId, channelId })),
 });
 
-function extensionsOf(name: string) {
-  const lower = name.toLowerCase().trimEnd();
-  const out: string[] = [];
-  for (let i = lower.indexOf("."); i !== -1; i = lower.indexOf(".", i + 1)) {
-    const ext = lower.slice(i + 1);
-    if (ext) out.push(ext);
-  }
-  return out;
-}
-
 function doc(
   id: string,
   versions: { content: string; files?: string[] }[],
@@ -66,40 +30,24 @@ function doc(
     edited?: boolean;
     deleted?: boolean;
   } = {},
-): IndexedDoc {
-  const guildId = opts.guildId ?? "1";
-  const channelId = opts.channelId ?? "11";
-  const author = opts.author ?? "alice";
-  const createdAt = opts.createdAt ?? "2026-05-01T09:00:00.000Z";
-  const edited = opts.edited ?? versions.length > 1;
-  const deleted = opts.deleted ?? false;
-  return {
+): search.SearchDocument {
+  const createdAt = new Date(opts.createdAt ?? "2026-05-01T09:00:00.000Z");
+  const at = opts.edited ? new Date("2026-05-03T00:00:00.000Z") : createdAt;
+  return search.project({
     id,
-    guildId,
-    channelId,
-    author,
+    guildId: opts.guildId ?? "1",
+    channelId: opts.channelId ?? "11",
+    author: opts.author ?? "alice",
     createdAt,
-    deletedAt: deleted ? "2026-05-02T00:00:00.000Z" : null,
+    deletedAt: opts.deleted ? new Date("2026-05-02T00:00:00.000Z") : null,
     current: versions.length,
-    erased: false,
-    versions: versions.map((v, i) => ({
+    versions: versions.map(({ content, files = [] }, i) => ({
       revision: i + 1,
-      at: createdAt,
-      current: i + 1 === versions.length,
-      id,
-      author,
-      createdAt,
-      edited,
-      deleted,
-      content: v.content,
-      files: (v.files ?? []).map((name, j) => ({
-        id: `${id}${i}${j}`,
-        name,
-        size: 100,
-        extensions: extensionsOf(name),
-      })),
+      at,
+      content,
+      files: files.map((name, j) => ({ id: `${id}${i}${j}`, name, size: 100 })),
     })),
-  };
+  });
 }
 
 const defaultPlaces = [

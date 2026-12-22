@@ -1,43 +1,22 @@
 import { describe, expect, it } from "vitest";
 import * as search from "../index.js";
 
-// #81 合流後に @casru/search の SearchDocument へ統合する最小テスト型
-type IndexedDoc =
-  | { id: string; erased: true }
-  | {
-      id: string;
-      guildId: string;
-      channelId: string;
-      author: string;
-      createdAt: string;
-      deletedAt: string | null;
-      current: number;
-      erased: false;
-      versions: {
-        revision: number;
-        at: string;
-        current: boolean;
-        id: string;
-        author: string;
-        createdAt: string;
-        edited: boolean;
-        deleted: boolean;
-        content: string;
-        files: { id: string; name: string; size: number; extensions: string[] }[];
-      }[];
-    };
-
 const places: search.SearchPlace[] = [{ guildId: "1", channelId: "11" }];
-const run = (docs: IndexedDoc[], condition: search.SearchCondition, includeHistory = false) =>
-  search.matchPosts(docs, { places, condition, includeHistory });
-const ids = (result: search.MatchResult) =>
-  result.ok ? result.hits.map((h) => h.id) : Promise.reject(result);
+const run = (
+  docs: search.SearchDocument[],
+  condition: search.SearchCondition,
+  includeHistory = false,
+) => search.matchPosts(docs, { places, condition, includeHistory });
+function ids(result: search.MatchResult) {
+  if (!result.ok) throw Error(JSON.stringify(result.issues));
+  return result.hits.map((h) => h.id);
+}
 
 function post(
   id: string,
   versions: { content: string; files?: { name: string; extensions: string[] }[] }[],
   createdAt = "2026-05-01T00:00:00.000Z",
-): IndexedDoc {
+): search.SearchDocument {
   const edited = versions.length > 1;
   return {
     id,
@@ -214,7 +193,7 @@ describe("同一版照合の境界", () => {
   });
 
   it("複数語AND・複数添付・添付なし・単独NOT・消去済み・投稿全体editedを判定する", () => {
-    const docs: IndexedDoc[] = [
+    const docs: search.SearchDocument[] = [
       post("10", [
         {
           content: "図書館で集合",

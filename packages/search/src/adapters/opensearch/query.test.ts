@@ -151,6 +151,11 @@ describe("OpenSearch 同一版クエリの組み立て", () => {
       versionsNested({ type: "createdAt", to: "2026-05-02T00:00:00.000Z" }, true).versionsQuery,
     ).toEqual({ range: { "versions.createdAt": { lte: "2026-05-02T00:00:00.000Z" } } });
 
+    // OpenSearch would read an upper bound without milliseconds as the end of that second.
+    expect(
+      versionsNested({ type: "createdAt", to: "2026-05-02T09:00:00+09:00" }, true).versionsQuery,
+    ).toEqual({ range: { "versions.createdAt": { lte: "2026-05-02T00:00:00.000Z" } } });
+
     expect(versionsNested({ type: "hasAttachment", value: false }, true).versionsQuery).toEqual({
       bool: {
         must_not: [

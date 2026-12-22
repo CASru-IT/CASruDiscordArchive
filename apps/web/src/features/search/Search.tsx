@@ -12,6 +12,7 @@ import { CrossfadeText } from "../../components/CrossfadeText";
 import { TextField } from "../../components/TextField";
 import { searchAuthors, searchGateway } from "./gateway";
 import { createSearchNavigation } from "./navigation";
+import { searchIncludesThreads } from "./query";
 import type { SearchDraft } from "./types";
 import "./Search.css";
 
@@ -160,8 +161,7 @@ export function Search({
   const scopeKey = JSON.stringify({
     revision: removedId?.sequence,
     selection: view.draft.roots ?? [{ guildId: guild.id, nodeId: node.id }],
-    includeThreads:
-      view.draft.includeThreads && !/(?:^|\s)threads:false(?:\s|$)/i.test(view.draft.query),
+    includeThreads: view.draft.includeThreads && searchIncludesThreads(view.draft.query),
   });
   useLayoutEffect(() => {
     const input = view.draft.query;
@@ -212,6 +212,7 @@ export function Search({
     }
   }, [nav, removedId]);
   const run = async () => {
+    pendingRestore.current = null;
     const task = nav.submit();
     refresh();
     await task;

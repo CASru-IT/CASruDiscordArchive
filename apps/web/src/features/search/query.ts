@@ -57,32 +57,45 @@ function tokensOf(input: string): string[] {
 }
 const combine = (type: "and" | "or", clauses: InputCondition[]): InputCondition =>
   clauses.length === 1 && clauses[0] ? clauses[0] : { type, clauses };
+function parseOptions(input: string) {
+  let history = false,
+    includeThreads = true;
+  const rawTokens = tokensOf(input);
+  const flags = new Map<string, string>();
+  let depth = 0;
+  const tokens = rawTokens.filter((token, index) => {
+    if (token === "(") depth++;
+    if (token === ")") depth--;
+    const match = /^(history|threads):(true|false)$/i.exec(token);
+    if (!match) return true;
+    const name = match[1]?.toLowerCase() ?? "";
+    const value = match[2]?.toLowerCase() ?? "";
+    if (
+      depth !== 0 ||
+      ["AND", "OR", "NOT"].includes(rawTokens[index - 1] ?? "") ||
+      ["AND", "OR"].includes(rawTokens[index + 1] ?? "") ||
+      (flags.has(name) && flags.get(name) !== value)
+    )
+      throw Error("履歴とスレッドの指定は論理式の外に置いてください。");
+    flags.set(name, value);
+    if (name === "history") history = value === "true";
+    else includeThreads = value === "true";
+    return false;
+  });
+  return { tokens, history, includeThreads };
+}
+
+export function searchIncludesThreads(input: string): boolean {
+  try {
+    return parseOptions(input).includeThreads;
+  } catch {
+    return true;
+  }
+}
+
 export function parseSearchInput(input: string): ParsedInput {
   try {
-    let history = false,
-      includeThreads = true;
-    const rawTokens = tokensOf(input);
-    const flags = new Map<string, string>();
-    let depth = 0;
-    const tokens = rawTokens.filter((token, index) => {
-      if (token === "(") depth++;
-      if (token === ")") depth--;
-      const match = /^(history|threads):(true|false)$/i.exec(token);
-      if (!match) return true;
-      const name = match[1]?.toLowerCase() ?? "";
-      const value = match[2]?.toLowerCase() ?? "";
-      if (
-        depth !== 0 ||
-        ["AND", "OR", "NOT"].includes(rawTokens[index - 1] ?? "") ||
-        ["AND", "OR"].includes(rawTokens[index + 1] ?? "") ||
-        (flags.has(name) && flags.get(name) !== value)
-      )
-        throw Error("履歴とスレッドの指定は論理式の外に置いてください。");
-      flags.set(name, value);
-      if (name === "history") history = value === "true";
-      else includeThreads = value === "true";
-      return false;
-    });
+    const { tokens, history, includeThreads } = parseOptions(input);
     let pos = 0;
     const leaf = (token: string): InputCondition => {
       if (token.startsWith("\0")) return { type: "text", value: token.slice(1) };

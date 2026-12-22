@@ -315,6 +315,7 @@ export function Search({
                 <small>{hit.place?.breadcrumb}</small>
                 <strong>{hit.author}</strong>
                 <span>{hit.snippet}</span>
+                {hit.edited && <small>編集済み</small>}
                 {hit.deletedAt && <small>Discordで削除済み</small>}
               </button>
             ))}

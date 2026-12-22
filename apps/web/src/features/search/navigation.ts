@@ -37,6 +37,24 @@ export function describePlace(
       .join(" / "),
   };
 }
+const filters = [
+  ["from:", "投稿者"],
+  ["after:", "開始日時"],
+  ["before:", "終了日時"],
+  ["has:attachment", "添付あり"],
+  ["ext:", "添付の拡張子"],
+  ["file:", "添付ファイル名"],
+  ["is:edited", "編集済み"],
+  ["is:deleted", "Discordで削除済み"],
+  ["id:", "投稿ID"],
+  ["history:true", "編集履歴を検索"],
+  ["threads:false", "スレッドを除外"],
+  ["regex:", "正規表現"],
+  ["AND", "すべてに一致"],
+  ["OR", "いずれかに一致"],
+  ["NOT", "条件を除外"],
+] as const;
+const lastFragment = (input: string) => input.match(/[^\s()]*$/)?.[0] ?? "";
 export function suggestCandidates(guilds: SearchGuild[], input: string): Candidate[] {
   return guilds.flatMap((g) =>
     g.nodes
@@ -80,6 +98,7 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
     canReturn: false,
     exportScope: null,
   };
+  let authors: string[] = [];
   let sequence = 0;
   let request: SearchRequest | null = null;
   const reset = () => {
@@ -142,8 +161,32 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
     updateDraft: (patch) => {
       state.draft = { ...state.draft, ...patch };
     },
+    setAuthors: (values) => {
+      authors = [...new Set(values)];
+    },
     openCandidates: (input) => {
-      state.candidates = { open: true, items: suggestCandidates(guilds, input), activeIndex: 0 };
+      const fragment = lastFragment(input);
+      const prefix = input.slice(0, input.length - fragment.length);
+      const filterItems = filters
+        .filter(([key]) => key.toLowerCase().startsWith(fragment.toLowerCase()))
+        .map(([key, description]) => ({
+          kind: "filter" as const,
+          key: `filter/${key}`,
+          label: key,
+          description,
+        }));
+      const authorItems = fragment.startsWith("from:")
+        ? authors
+            .filter((name) => name.includes(fragment.slice(5)))
+            .map((name) => ({ kind: "author" as const, key: `author/${name}`, label: name }))
+        : [];
+      const places = fragment.includes(":") ? [] : suggestCandidates(guilds, fragment);
+      state.draft.query = prefix + fragment;
+      state.candidates = {
+        open: true,
+        items: [...authorItems, ...places, ...filterItems],
+        activeIndex: 0,
+      };
     },
     moveCandidate: (delta) => {
       const c = state.candidates;
@@ -157,6 +200,13 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
           !roots.some((r) => r.guildId === c.selection.guildId && r.nodeId === c.selection.nodeId)
         )
           state.draft.roots = [...roots, c.selection];
+      }
+      if (c?.kind === "filter" || c?.kind === "author") {
+        const fragment = lastFragment(state.draft.query);
+        const prefix = state.draft.query.slice(0, state.draft.query.length - fragment.length);
+        const value =
+          c.kind === "author" ? `from:${/\s/.test(c.label) ? `"${c.label}"` : c.label} ` : c.label;
+        state.draft.query = prefix + value;
       }
       state.candidates.open = false;
     },

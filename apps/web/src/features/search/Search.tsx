@@ -7,6 +7,7 @@ import "./Search.css";
 
 type Props = {
   guilds: Guild[];
+  authors: string[];
   guild: Guild;
   node: Channel;
   select: (guild: Guild, node: Channel) => void;
@@ -17,6 +18,7 @@ type Props = {
 };
 export function Search({
   guilds,
+  authors,
   guild,
   node,
   select,
@@ -44,6 +46,9 @@ export function Search({
   useLayoutEffect(() => {
     onModeChange(view.mode === "results");
   }, [onModeChange, view.mode]);
+  useEffect(() => {
+    nav.setAuthors(authors);
+  }, [nav, authors]);
   useEffect(() => () => nav.invalidateSession(), [nav]);
   useLayoutEffect(() => {
     if (removedId) {
@@ -97,8 +102,9 @@ export function Search({
               refresh();
             } else if (e.key === "Enter" && view.candidates.open) {
               e.preventDefault();
+              const choice = view.candidates.items[view.candidates.activeIndex];
               nav.selectCandidate();
-              nav.updateDraft({ query: "" });
+              if (choice?.kind === "place") nav.updateDraft({ query: "" });
               refresh();
             } else if (e.key === "Escape") {
               nav.closeCandidates();
@@ -122,7 +128,7 @@ export function Search({
                 onClick={() => {
                   while (nav.snapshot().candidates.activeIndex !== i) nav.moveCandidate(1);
                   nav.selectCandidate();
-                  nav.updateDraft({ query: "" });
+                  if (item.kind === "place") nav.updateDraft({ query: "" });
                   refresh();
                 }}
               >

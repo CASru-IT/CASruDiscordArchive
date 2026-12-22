@@ -29,7 +29,8 @@ export type Candidate =
       selection: Selection;
       nodeKind: "guild" | "category" | "channel" | "thread";
     }
-  | { kind: "filter"; key: string; label: string; description: string };
+  | { kind: "filter"; key: string; label: string; description: string }
+  | { kind: "author"; key: string; label: string };
 
 // UI draft boundary: kept decoupled from #83 SearchCondition AST and #85 regex limits/syntax.
 export type SearchDraft = {
@@ -106,6 +107,7 @@ export type SearchNavigation = {
   snapshot: () => SearchViewState;
   setCurrentLocation: (guildId: string, nodeId: string) => void;
   updateDraft: (patch: Partial<SearchDraft>) => void;
+  setAuthors: (authors: string[]) => void;
   openCandidates: (input: string) => void;
   moveCandidate: (delta: 1 | -1) => void;
   selectCandidate: () => void;

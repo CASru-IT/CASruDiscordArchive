@@ -98,6 +98,7 @@ export function Timeline({
       </header>
       <Search
         onModeChange={setShowResults}
+        authors={rows?.map((row) => row.author) ?? []}
         guilds={guilds}
         guild={guild}
         node={node}

@@ -3,9 +3,24 @@ import { createExportController } from "./wiring";
 
 it("選択、通信中、保存後の状態を画面に通知する", async () => {
   let finish!: (response: Response) => void;
-  const response = new Promise<Response>((resolve) => { finish = resolve; });
+  const response = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
   const notify = vi.fn();
-  const controller = createExportController({ guilds: () => [{ id: "1", name: "合成", nodes: [{ id: "2", name: "議事録", kind: "channel", parentId: null }] }] as never, onChange: notify, onUnauthorized: vi.fn(), fetcher: () => response, open: async () => ({ write: async () => {}, close: async () => {}, abort: async () => {} }) });
+  const controller = createExportController({
+    guilds: () =>
+      [
+        {
+          id: "1",
+          name: "合成",
+          nodes: [{ id: "2", name: "議事録", kind: "channel", parentId: null }],
+        },
+      ] as never,
+    onChange: notify,
+    onUnauthorized: vi.fn(),
+    fetcher: () => response,
+    open: async () => ({ write: async () => {}, close: async () => {}, abort: async () => {} }),
+  });
   controller.toggle("1", "2");
   expect(controller.snapshot().selection).toHaveLength(1);
   const pending = controller.start();
@@ -19,7 +34,24 @@ it("選択、通信中、保存後の状態を画面に通知する", async () =
 });
 
 it("保存先の選択中は対象を固定し、キャンセル後に変更できる", () => {
-  const controller = createExportController({ guilds: () => [{ id: "1", name: "合成", nodes: [{ id: "2", name: "議事録", kind: "channel", parentId: null }, { id: "3", name: "雑談", kind: "channel", parentId: null }] }] as never, onChange: () => {}, onUnauthorized: () => {}, open: async () => { throw Error("unused"); } });
+  const controller = createExportController({
+    guilds: () =>
+      [
+        {
+          id: "1",
+          name: "合成",
+          nodes: [
+            { id: "2", name: "議事録", kind: "channel", parentId: null },
+            { id: "3", name: "雑談", kind: "channel", parentId: null },
+          ],
+        },
+      ] as never,
+    onChange: () => {},
+    onUnauthorized: () => {},
+    open: async () => {
+      throw Error("unused");
+    },
+  });
   controller.toggle("1", "2");
   controller.beginPicking();
   controller.toggle("1", "3");
@@ -30,8 +62,21 @@ it("保存先の選択中は対象を固定し、キャンセル後に変更で�
 });
 
 it("階層から消えた対象を解除して選び直せる", () => {
-  let guilds = [{ id: "1", name: "合成", nodes: [{ id: "2", name: "議事録", kind: "channel", parentId: null }] }];
-  const controller = createExportController({ guilds: () => guilds as never, onChange: () => {}, onUnauthorized: () => {}, open: async () => { throw Error("unused"); } });
+  let guilds = [
+    {
+      id: "1",
+      name: "合成",
+      nodes: [{ id: "2", name: "議事録", kind: "channel", parentId: null }],
+    },
+  ];
+  const controller = createExportController({
+    guilds: () => guilds as never,
+    onChange: () => {},
+    onUnauthorized: () => {},
+    open: async () => {
+      throw Error("unused");
+    },
+  });
   controller.toggle("1", "2");
   guilds = [{ id: "1", name: "合成", nodes: [] }];
   expect(controller.snapshot().problem).toBeTruthy();
@@ -40,7 +85,26 @@ it("階層から消えた対象を解除して選び直せる", () => {
 });
 
 it("未保存の添付のサイズ超過を結果に表示する", async () => {
-  const controller = createExportController({ guilds: () => [{ id: "1", name: "合成", nodes: [{ id: "2", name: "議事録", kind: "channel", parentId: null }] }] as never, onChange: () => {}, onUnauthorized: () => {}, fetcher: async () => new Response(new Uint8Array([1]), { headers: { "content-type": "application/zip" } }), open: async () => ({ write: async () => {}, close: async () => {}, abort: async () => {} }), readManifest: async () => ({ status: "saved", indexPending: false, missingFiles: [{ messageId: "1", attachmentId: "2", name: "a", status: "oversize" }] }) });
+  const controller = createExportController({
+    guilds: () =>
+      [
+        {
+          id: "1",
+          name: "合成",
+          nodes: [{ id: "2", name: "議事録", kind: "channel", parentId: null }],
+        },
+      ] as never,
+    onChange: () => {},
+    onUnauthorized: () => {},
+    fetcher: async () =>
+      new Response(new Uint8Array([1]), { headers: { "content-type": "application/zip" } }),
+    open: async () => ({ write: async () => {}, close: async () => {}, abort: async () => {} }),
+    readManifest: async () => ({
+      status: "saved",
+      indexPending: false,
+      missingFiles: [{ messageId: "1", attachmentId: "2", name: "a", status: "oversize" }],
+    }),
+  });
   controller.toggle("1", "2");
   await controller.start();
   expect(controller.snapshot().result?.message).toContain("サイズ超過");

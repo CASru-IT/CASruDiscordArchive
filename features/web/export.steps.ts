@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import type { Message, Revision } from "../../packages/api-client/src/index.js";
 import type { Demo } from "../deployment.ts";
 import { Given, Then, When } from "../fixtures.ts";
@@ -193,9 +193,12 @@ Then("選んだ6か所の投稿IDが、API、画面、ZIPで過不足なく一�
     { guildId: "4", nodeId: "412" },
   ];
   expect(selection).toEqual(expect.arrayContaining(required));
-  expect(selection.filter((item) => !(item.guildId === "1" && item.nodeId === "101")))
-    .toHaveLength(required.length);
-  expect(new Set(selection.map((item) => `${item.guildId}:${item.nodeId}`)).size).toBe(selection.length);
+  expect(selection.filter((item) => !(item.guildId === "1" && item.nodeId === "101"))).toHaveLength(
+    required.length,
+  );
+  expect(new Set(selection.map((item) => `${item.guildId}:${item.nodeId}`)).size).toBe(
+    selection.length,
+  );
   expect(archive.manifest).toMatchObject({ version: 1, source: "hierarchy", includeThreads: true });
 });
 Then("編集前の版と保存済みの添付をZIPから読め、秘密情報は含まれない", async ({ page, demo }) => {
@@ -311,7 +314,10 @@ Then("直ちに書き出す対象が消え、遅れて応答が届いても対�
   await expect(targets(page)).toHaveCount(0);
   await expect(outcome(page)).toHaveCount(0);
   expect(late.downloads).toEqual([]);
-  expect(await page.evaluate(() => (window as any).__archivePicker)).toMatchObject({ committed: false, bytes: [] });
+  expect(await page.evaluate(() => (window as any).__archivePicker)).toMatchObject({
+    committed: false,
+    bytes: [],
+  });
 });
 Then("ログインし直しても、前の対象と結果は残っていない", async ({ page, demo }) => {
   // Reloading would clear any leftover by itself.
@@ -339,7 +345,10 @@ When("「議事録」の書き出しで通信が失敗する", async ({ page }) 
 Then("書き出しの失敗が分かり、完全保存とは表示されない", async ({ page }) => {
   await expect(outcome(page)).toContainText(/失敗|中断|通信/);
   await expect(outcome(page)).not.toContainText(/完全に保存|保存が完了|保存しました/);
-  expect(await page.evaluate(() => (window as any).__archivePicker)).toMatchObject({ committed: false, bytes: [] });
+  expect(await page.evaluate(() => (window as any).__archivePicker)).toMatchObject({
+    committed: false,
+    bytes: [],
+  });
 });
 
 When("「議事録」の書き出しで欠損情報のないmanifestを含むZIPを受け取る", async ({ page }) => {
@@ -399,10 +408,12 @@ When("保存先の選択を保留する", async ({ page }) => {
   await page.evaluate(() => {
     const original = (window as any).showSaveFilePicker;
     (window as any).__pickerRequests = 0;
-    (window as any).showSaveFilePicker = () => new Promise((resolve, reject) => {
-      (window as any).__pickerRequests++;
-      (window as any).__pickerRelease = async (cancel: boolean) => cancel ? reject(new DOMException("cancel", "AbortError")) : resolve(await original());
-    });
+    (window as any).showSaveFilePicker = () =>
+      new Promise((resolve, reject) => {
+        (window as any).__pickerRequests++;
+        (window as any).__pickerRelease = async (cancel: boolean) =>
+          cancel ? reject(new DOMException("cancel", "AbortError")) : resolve(await original());
+      });
   });
   await save(page).click();
   await expect.poll(() => page.evaluate(() => (window as any).__pickerRequests)).toBe(1);
@@ -421,7 +432,9 @@ Then("別の対象を変更できる", async ({ page }) => {
 });
 When("保存先の選択中にログアウトして選択を返す", async ({ page }) => {
   const requests: string[] = [];
-  page.on("request", (request) => { if (request.url().endsWith("/api/exports")) requests.push(request.url()); });
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/exports")) requests.push(request.url());
+  });
   (pending as any).set(page, { requests });
   await button(page, "ログアウト").click();
   await expect(login(page)).toBeVisible();
@@ -429,7 +442,11 @@ When("保存先の選択中にログアウトして選択を返す", async ({ pa
 });
 Then("書き出しの通信も保存も行われない", async ({ page }) => {
   expect((pending as any).get(page).requests).toEqual([]);
-  expect(await page.evaluate(() => (window as any).__archivePicker)).toMatchObject({ committed: false, bytes: [], opened: false });
+  expect(await page.evaluate(() => (window as any).__archivePicker)).toMatchObject({
+    committed: false,
+    bytes: [],
+    opened: false,
+  });
 });
 
 When("書き出しで閉じたカテゴリを選び、右設定を閉じて再び開く", async ({ page }) => {
@@ -437,26 +454,33 @@ When("書き出しで閉じたカテゴリを選び、右設定を閉じて再�
   await button(page, "コミュニティを閉じる").click();
   await check(page, "コミュニティ", "書き出す").check();
   await button(page, "保存設定を閉じる").click();
-  await expect(page.locator('.target-check').filter({ has: page.locator('input[aria-label="コミュニティを書き出す"]') })).toHaveAttribute("inert", "");
+  await expect(
+    page
+      .locator(".target-check")
+      .filter({ has: page.locator('input[aria-label="コミュニティを書き出す"]') }),
+  ).toHaveAttribute("inert", "");
   await button(page, "コミュニティ").click();
 });
 Then("カテゴリの選択は保たれ、閉じた右設定ではチェックを操作できない", async ({ page }) => {
   await expect(check(page, "コミュニティ", "書き出す")).toBeChecked();
 });
-Then("3つのモードを連続して切り替えても選択とフォーカスを保ち、動きの軽減時にも操作できる", async ({ page }) => {
-  for (const name of ["保存設定", "手動取得", "書き出し"] as const) {
-    await button(page, name).focus();
-    await page.keyboard.press("Enter");
-    await expect(button(page, name)).toBeFocused();
-    await expect(button(page, name)).toHaveAttribute("aria-pressed", "true");
-  }
-  await expect(check(page, "コミュニティ", "書き出す")).toBeChecked();
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await button(page, "手動取得").click();
-  await button(page, "書き出し").click();
-  await expect(check(page, "コミュニティ", "書き出す")).toBeChecked();
-  await expectReducedMotion(settings(page));
-});
+Then(
+  "3つのモードを連続して切り替えても選択とフォーカスを保ち、動きの軽減時にも操作できる",
+  async ({ page }) => {
+    for (const name of ["保存設定", "手動取得", "書き出し"] as const) {
+      await button(page, name).focus();
+      await page.keyboard.press("Enter");
+      await expect(button(page, name)).toBeFocused();
+      await expect(button(page, name)).toHaveAttribute("aria-pressed", "true");
+    }
+    await expect(check(page, "コミュニティ", "書き出す")).toBeChecked();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await button(page, "手動取得").click();
+    await button(page, "書き出し").click();
+    await expect(check(page, "コミュニティ", "書き出す")).toBeChecked();
+    await expectReducedMotion(settings(page));
+  },
+);
 
 When("書き出し画面の切替を途中で停止して状態を測り、切替を割り込む", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -465,7 +489,9 @@ When("書き出し画面の切替を途中で停止して状態を測り、切�
   const samples = await panel.evaluate(async (element) => {
     const animations = element.getAnimations({ subtree: false });
     if (!animations.length) throw new Error("書き出しパネルのアニメーションがない");
-    animations.forEach((animation) => animation.pause());
+    animations.forEach((animation) => {
+      animation.pause();
+    });
     await Promise.all(animations.map((animation) => animation.ready));
     const sample = (fraction: number) => {
       for (const animation of animations) {
@@ -473,7 +499,12 @@ When("書き出し画面の切替を途中で停止して状態を測り、切�
         animation.currentTime = duration * fraction;
       }
       const rect = element.getBoundingClientRect();
-      return { x: rect.x, opacity: Number(getComputedStyle(element).opacity), inert: element.hasAttribute("inert"), hidden: element.getAttribute("aria-hidden") };
+      return {
+        x: rect.x,
+        opacity: Number(getComputedStyle(element).opacity),
+        inert: element.hasAttribute("inert"),
+        hidden: element.getAttribute("aria-hidden"),
+      };
     };
     return [sample(0), sample(0.5), sample(1)];
   });
@@ -481,10 +512,20 @@ When("書き出し画面の切替を途中で停止して状態を測り、切�
   expect(samples[1]!.x).not.toBe(samples[0]!.x);
   expect(samples[1]!.x).not.toBe(samples[2]!.x);
   expect(samples.every((sample) => !sample.inert && sample.hidden === "false")).toBe(true);
-  await test.info().attach("panel-samples", { body: JSON.stringify(samples), contentType: "application/json" });
-  await panel.evaluate((element) => element.getAnimations({ subtree: false }).forEach((animation) => { animation.currentTime = Number(animation.effect?.getComputedTiming().duration) / 2; }));
+  await test
+    .info()
+    .attach("panel-samples", { body: JSON.stringify(samples), contentType: "application/json" });
+  await panel.evaluate((element) =>
+    element.getAnimations({ subtree: false }).forEach((animation) => {
+      animation.currentTime = Number(animation.effect?.getComputedTiming().duration) / 2;
+    }),
+  );
   await page.screenshot({ path: test.info().outputPath("export-panel-transition.png") });
-  await panel.evaluate((element) => element.getAnimations({ subtree: false }).forEach((animation) => animation.finish()));
+  await panel.evaluate((element) =>
+    element.getAnimations({ subtree: false }).forEach((animation) => {
+      animation.finish();
+    }),
+  );
   await button(page, "手動取得").click();
   await button(page, "書き出し").click();
 });

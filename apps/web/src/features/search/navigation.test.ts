@@ -323,3 +323,27 @@ it("検索欄で条件名と現在の会話の投稿者を候補から入力で�
   nav.selectCandidate();
   expect(nav.snapshot().draft.query).toBe("学祭 from:佐藤 ");
 });
+
+it("サーバー全体を名前から候補として選べる", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const search = vi
+    .fn()
+    .mockResolvedValue({ status: "ok", hits: [], nextCursor: null, indexLag: false });
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: { search },
+  });
+  nav.openCandidates("サーバーB");
+  expect(nav.snapshot().candidates.items).toContainEqual(
+    expect.objectContaining({
+      kind: "place",
+      selection: { guildId: "2", nodeId: null },
+      nodeKind: "guild",
+    }),
+  );
+  nav.selectCandidate();
+  nav.updateDraft({ query: "学祭" });
+  await nav.submit();
+  expect(search.mock.calls[0]?.[0].places).toEqual([{ guildId: "2", channelId: "21" }]);
+});

@@ -309,11 +309,29 @@ try {
   });
   const related = erasureGuard(db);
   const unrelated = erasureGuard(db);
+  const recaptured = erasureGuard(db);
+  assert.equal(await recaptured(new Set(["9", guardedId])), false);
   assert.equal(await related(new Set(["9", guardedId])), false);
   assert.equal(await unrelated(new Set(["9"])), false);
   await postgres.erase(db, storage, guildId, channelId, guardedId, false);
   assert.equal(await related(new Set(["9", guardedId])), true);
   assert.equal(await unrelated(new Set(["9"])), false);
+  await save({
+    kind: "create",
+    guildId,
+    channelId,
+    id: guardedId,
+    author: "合成",
+    content: "再取得された別の記録",
+    createdAt: new Date(Date.now() + 5500).toISOString(),
+    reference: null,
+    attachments: [],
+  });
+  assert.equal(
+    await recaptured(new Set(["9", guardedId])),
+    true,
+    "同じIDを再取得しても元の消去を検知する",
+  );
 
   // 4. 実DBで出力中の消去が起きたら送出を中断し、消去済み本文を送出しないことを検証する
   const abortTarget = "9420";

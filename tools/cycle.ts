@@ -24,10 +24,23 @@ function implementation(path: string) {
 
 const kind = (subject: string) => subject.split(/[(:!]/, 1)[0];
 
+export const existingTest = (subject: string) => subject.startsWith("test(existing): ");
+
+function presentation(row: Revision) {
+  return (
+    row.subject.startsWith("style(web): ") &&
+    row.files.every(
+      (path) =>
+        path.endsWith(".md") ||
+        (!testPath(path) && /^apps\/web\/src\/.+\.(?:css|tsx|svg)$/.test(path)),
+    )
+  );
+}
+
 // Validate the actual per-parent paths. A final diff hides changes later reverted.
 export function verifyCycle(title: string, records: Revision[]) {
   const errors: string[] = [];
-  const codeCommits = records.filter((c) => c.files.some(implementation));
+  const codeCommits = records.filter((c) => !presentation(c) && c.files.some(implementation));
   const onlyRefactoring =
     kind(title) === "refactor" &&
     codeCommits.every((c) => kind(c.subject) === "refactor") &&
@@ -36,6 +49,20 @@ export function verifyCycle(title: string, records: Revision[]) {
   let red = false;
   let completed = false;
   for (const row of records) {
+    if (presentation(row)) continue;
+    if (existingTest(row.subject)) {
+      const allowed = (path: string) => testPath(path) && path !== "tools/verify.ts";
+      if (
+        !row.files.some(allowed) ||
+        row.files.some((path) => !allowed(path) && !path.endsWith(".md")) ||
+        row.removed.some(testPath)
+      ) {
+        errors.push(
+          `${row.sha.slice(0, 12)} 既存検証はテスト専用の変更と資料に限り、試験の削除はできません`,
+        );
+      }
+      continue;
+    }
     const test = row.files.some(testPath);
     const code = row.files.some(implementation);
     const id = row.sha.slice(0, 12);

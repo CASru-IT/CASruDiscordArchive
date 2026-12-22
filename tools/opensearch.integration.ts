@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
-import { project, type Snapshot, sync } from "@casru/search";
-import { createIndex, writer } from "@casru/search/opensearch";
+import { project, type SearchCondition, type Snapshot, sync } from "@casru/search";
+import { buildVersionQuery, createIndex, writer } from "@casru/search/opensearch";
 import { until } from "./until.integration.ts";
 
 if (process.env.APP_ENV !== "verify") throw Error("隔離環境専用です");
@@ -115,6 +115,90 @@ assert.equal(await count([byFile("versions.files.extensions", "tar")]), 0);
 console.log(
   "OK: Japanese text, per-version metadata, compound extensions, and exact external version",
 );
+
+const place = (guildId: string, channelId: string) => ({ guildId, channelId });
+async function search(
+  condition: SearchCondition,
+  includeHistory = false,
+  places = [place("1", "2")],
+) {
+  const built = buildVersionQuery({ places, condition, includeHistory });
+  assert(built.ok);
+  const { hits } = await request(name + "/_search", "POST", built.body);
+  return hits.hits.map((hit: { _id: string }) => hit._id).sort();
+}
+const text = (value: string): SearchCondition => ({ type: "text", value });
+const all = (...clauses: SearchCondition[]): SearchCondition => ({ type: "and", clauses });
+const not = (clause: SearchCondition): SearchCondition => ({ type: "not", clause });
+const extension = (value: string): SearchCondition => ({ type: "attachmentExtension", value });
+await write(
+  project({
+    ...snapshot,
+    id: "104",
+    author: "6",
+    current: 1,
+    createdAt: new Date("2026-01-01T00:00:00.001Z"),
+    versions: [{ revision: 1, at: editedAt, content: "公園で集合", files: [] }],
+  }),
+  high,
+);
+await write({ id: "105", erased: true }, high);
+await request(name + "/_refresh", "POST");
+// Every version of post 100 matches, yet it is returned once.
+assert.deepEqual(await search(text("集合"), true), ["100", "104"]);
+assert.deepEqual(await search(text("図書館")), []);
+assert.deepEqual(await search(text("図書館"), true), ["100"]);
+assert.deepEqual(await search(text("図書館 体育館"), true), []);
+assert.deepEqual(await search(all(text("図書館"), extension("PDF")), true), []);
+assert.deepEqual(await search(all(text("図書館"), extension("TAR.GZ")), true), ["100"]);
+assert.deepEqual(await search(not(text("体育館"))), ["104"]);
+assert.deepEqual(await search(not(text("体育館")), true), ["100", "104"]);
+assert.deepEqual(await search({ type: "attachmentName", value: "案内" }), ["100"]);
+assert.deepEqual(await search({ type: "hasAttachment", value: true }), ["100"]);
+assert.deepEqual(await search({ type: "hasAttachment", value: false }), ["104"]);
+assert.deepEqual(await search({ type: "createdAt", to: "2026-01-01T09:00:00+09:00" }), ["100"]);
+assert.deepEqual(
+  await search({
+    type: "or",
+    clauses: [
+      all({ type: "messageId", value: "100" }, { type: "edited", value: false }),
+      all({ type: "author", value: "6" }, { type: "deleted", value: false }),
+    ],
+  }),
+  ["104"],
+);
+assert.deepEqual(await search(text("集合"), true, [place("1", "9")]), []);
+// Guild 1 and channel 2 are both selected here, but never as the same place.
+const crossed = [place("1", "3"), place("2", "2")];
+assert.deepEqual(await search(text("集合"), true, crossed), []);
+const many = Array.from({ length: 600 }, (_, i) => place("1", String(1000 + i)));
+assert.deepEqual(await search(text("集合"), true, [...many, place("1", "2")]), ["100", "104"]);
+assert.deepEqual(await search(text("集合"), true, [...many, ...crossed]), []);
+// Kuromoji splits these kanji into one word per character, the costliest text for OpenSearch.
+const kanji = (start: number, length: number) =>
+  String.fromCodePoint(...Array.from({ length }, (_, i) => 0x4e00 + (start + i) * 7));
+const longest: SearchCondition = {
+  type: "or",
+  clauses: [
+    text("集合"),
+    ...[0, 200, 400].map((start) => text(kanji(start, 200))),
+    { type: "attachmentName", value: kanji(600, 198) },
+  ],
+};
+const guilds = Array.from({ length: 95 }, (_, i) => place(String(i + 1), "2"));
+assert.deepEqual(await search(longest, true, guilds), ["100", "104"]);
+const excessive = buildVersionQuery({
+  places: guilds,
+  includeHistory: true,
+  condition: {
+    type: "or",
+    clauses: Array.from({ length: 31 }, (_, i) => text(kanji(i * 200, 200))),
+  },
+});
+assert.deepEqual(excessive.ok ? "accepted" : excessive.issues.map((issue) => issue.code), [
+  "max_total_text_exceeded",
+]);
+console.log("OK: conditions match within one version and return each post once");
 // OpenSearch rejects older versions only until it forgets a deletion. See that happen to a later one.
 async function forgetDeletions(probe: string) {
   const put = (version: number) =>

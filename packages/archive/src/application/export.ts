@@ -253,7 +253,7 @@ export async function exportArchive(
     const writing = compose(port, zip, ids, request, { places, indexPending }, sent, confirm).catch(
       async (error: unknown) => {
         // Storage, DB and process errors can contain paths, keys or post contents.
-        failure =
+        failure ??=
           error instanceof ExportAbortedError
             ? error
             : new ExportAbortedError(signal?.aborted ? "cancelled" : "failed");

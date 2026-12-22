@@ -65,7 +65,7 @@ async function searchOnScreen(page: Page, { server, channel, picks = [], term }:
     await searchBar(page).fill(typed);
     const options = candidates(page).getByRole("option").filter({ hasText: has });
     const option = not ? options.filter({ hasNotText: not }) : options;
-    await option.click();
+    await option.getByRole("button").click();
     await searchBar(page).press("Escape");
     await expect(candidates(page)).toHaveCount(0);
   }

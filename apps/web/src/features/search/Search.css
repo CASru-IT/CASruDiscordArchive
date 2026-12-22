@@ -27,7 +27,6 @@
 .search-scopes {
   display: flex;
   align-items: center;
-  gap: 4px;
   height: 38px;
   flex: none;
   overflow-x: auto;
@@ -35,6 +34,10 @@
 }
 .search-scope-chip {
   flex: none;
+  box-sizing: border-box;
+  margin-right: 4px;
+  white-space: nowrap;
+  overflow: hidden;
   animation: search-scope-in var(--motion) both;
 }
 .search-scope-chip[data-leaving="true"] {
@@ -55,10 +58,15 @@
   from {
     opacity: 1;
     transform: translateY(0);
+    width: var(--scope-width);
   }
   to {
     opacity: 0;
     transform: translateY(-3px);
+    width: 0;
+    padding-left: 0;
+    padding-right: 0;
+    margin-right: 0;
   }
 }
 .search-return {

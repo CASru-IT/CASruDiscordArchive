@@ -68,7 +68,12 @@ type ExportModule = {
       readMessage: (id: string) => Promise<FakeRecord | undefined>;
       exists: (id: string) => Promise<boolean>;
       anyErased?: (ids: ReadonlySet<string>) => Promise<boolean>;
-      prepareErasureGuard?: (places: CapturePlace[]) => Promise<{
+      prepareErasureGuard?: (
+        places: CapturePlace[],
+        signal?: AbortSignal,
+        searchSnapshot?: boolean,
+      ) => Promise<{
+        snapshotRead: (id: string) => Promise<FakeRecord | undefined>;
         ids: () => AsyncIterable<string>;
         select: (ids: AsyncIterable<string>) => Promise<void>;
         check: () => Promise<boolean>;
@@ -264,6 +269,8 @@ async function runExport(
         includeThreads?: boolean;
         search: (
           places: CapturePlace[],
+          signal?: AbortSignal,
+          snapshotRead?: (id: string) => Promise<FakeRecord | undefined>,
         ) => Promise<{ indexPending: boolean; ids: AsyncIterable<string>; candidates?: boolean }>;
       },
   options?: {
@@ -274,6 +281,7 @@ async function runExport(
     onOpenFile?: (key: string) => Promise<void> | void;
     snapshot?: boolean;
     onGuardClose?: () => void;
+    onSnapshotRead?: (id: string, signal?: AbortSignal) => Promise<void> | void;
   },
 ) {
   const exportArchive = requireExportArchive();
@@ -310,13 +318,17 @@ async function runExport(
       anyErased: async (ids) => [...ids].some((id) => !state.records.has(id)),
       ...(options?.snapshot
         ? {
-            prepareErasureGuard: async (places: CapturePlace[]) => {
+            prepareErasureGuard: async (places: CapturePlace[], signal?: AbortSignal) => {
               const allow = new Set(places.map((p) => `${p.guildId}/${p.channelId}`));
               const records = new Map(
                 [...state.records].filter(([, r]) => allow.has(`${r.guildId}/${r.channelId}`)),
               );
               let selected: string[] | undefined;
               return {
+                async snapshotRead(id: string) {
+                  await options?.onSnapshotRead?.(id, signal);
+                  return records.get(id);
+                },
                 async select(candidates: AsyncIterable<string>) {
                   selected = [];
                   for await (const id of candidates)
@@ -1413,9 +1425,125 @@ When(
   },
 );
 
+async function snapshotSearchPosts(
+  read: (id: string) => Promise<FakeRecord | undefined>,
+  ids: string[],
+) {
+  const records = await Promise.all(ids.map(read));
+  return records.flatMap((row) => {
+    if (!row) return [];
+    return [
+      {
+        id: row.id,
+        guildId: row.guildId,
+        channelId: row.channelId,
+        author: row.author,
+        content: row.versions[0]!.content,
+        createdAt: row.createdAt,
+        deletedAt: row.deletedAt,
+        edited: false,
+        source: {
+          id: row.id,
+          guildId: row.guildId,
+          channelId: row.channelId,
+          author: row.author,
+          createdAt: row.createdAt,
+          deletedAt: row.deletedAt,
+          current: row.current,
+          versions: row.versions.map((version) => ({
+            revision: version.revision,
+            at: version.at,
+            content: version.content,
+            files: version.attachments,
+          })),
+        },
+      },
+    ];
+  });
+}
+
 When("検索の「{word}」で受信側が切断する", async ({ archiveExport }, stage: string) => {
   const state = archiveExport.state as ExportContext;
   const controller = new AbortController();
+  if (stage === "正規表現の正本照合中" || stage === "正規表現と形態素の版照合中") {
+    let reached = false;
+    const service = createSearch(
+      {
+        guilds: async () => state.guilds,
+        pending: async () => false,
+        posts: async () => {
+          throw Error("開始時の正本を使っていません");
+        },
+        index: {
+          open: async () => "pit",
+          read: async () => ({
+            snapshot: "latest-pit",
+            candidates: [{ id: "1040", position: [1, "1040"] as const }],
+          }),
+          verifyVersions: async (_snapshot, _query, _versions, _deadline, signal) => {
+            expect(stage).toBe("正規表現と形態素の版照合中");
+            expect(signal).toBe(controller.signal);
+            reached = true;
+            controller.abort();
+            throw Error("cancelled");
+          },
+          close: async (id) => {
+            expect(id).toBe("latest-pit");
+            state.pitClosed = true;
+          },
+        },
+      },
+      { pageSize: 10 },
+    );
+    try {
+      await runExport(
+        state,
+        {
+          mode: "search",
+          selection: [{ guildId: "1", nodeId: "11" }],
+          search: async (places, signal, snapshotRead) => {
+            if (!snapshotRead) throw Error("snapshotRead がありません");
+            const condition =
+              stage === "正規表現と形態素の版照合中"
+                ? {
+                    type: "and" as const,
+                    clauses: [
+                      { type: "regex" as const, value: "1件目" },
+                      { type: "text" as const, value: "1件目" },
+                    ],
+                  }
+                : { type: "regex" as const, value: "1件目" };
+            const result = await service.candidates(
+              { places, condition, includeHistory: false },
+              signal,
+              (ids) => snapshotSearchPosts(snapshotRead, ids),
+            );
+            if (!result.ok) throw Error(result.code);
+            return { ...result, candidates: true };
+          },
+        },
+        {
+          snapshot: true,
+          signal: controller.signal,
+          onSnapshotRead: async (_id, signal) => {
+            if (stage === "正規表現の正本照合中") {
+              expect(signal).toBe(controller.signal);
+              reached = true;
+              controller.abort();
+              throw Error("cancelled");
+            }
+          },
+          onGuardClose: () => {
+            state.guardClosed = true;
+          },
+        },
+      );
+    } catch (error) {
+      state.errors.push(error);
+    }
+    expect(reached).toBe(true);
+    return;
+  }
   try {
     await runExport(
       state,
@@ -1482,49 +1610,23 @@ When(
   "正規表現に「{word}」投稿が候補の確定中に消去される",
   async ({ archiveExport }, kind: string) => {
     const state = archiveExport.state as ExportContext;
-    const snapshot = new Map(state.records);
+    let snapshotReadReached = false;
     const service = createSearch(
       {
         guilds: async () => state.guilds,
         pending: async () => false,
-        posts: async (ids) =>
-          ids.flatMap((id) => {
-            const row = snapshot.get(id);
-            if (!row) return [];
-            return [
-              {
-                id: row.id,
-                guildId: row.guildId,
-                channelId: row.channelId,
-                author: row.author,
-                content: row.versions[0]!.content,
-                createdAt: row.createdAt,
-                deletedAt: row.deletedAt,
-                edited: false,
-                source: {
-                  id: row.id,
-                  guildId: row.guildId,
-                  channelId: row.channelId,
-                  author: row.author,
-                  createdAt: row.createdAt,
-                  deletedAt: row.deletedAt,
-                  current: row.current,
-                  versions: row.versions.map((version) => ({
-                    revision: version.revision,
-                    at: version.at,
-                    content: version.content,
-                    files: version.attachments,
-                  })),
-                },
-              },
-            ];
-          }),
+        posts: async () => {
+          throw Error("開始時の正本を使っていません");
+        },
         index: {
           open: async () => "pit",
-          read: async () => ({
-            snapshot: "pit",
-            candidates: ["1040", "1041"].map((id) => ({ id, position: [1, id] as const })),
-          }),
+          read: async () => {
+            state.records.delete(kind === "一致した" ? "1040" : "1041");
+            return {
+              snapshot: "pit",
+              candidates: ["1040", "1041"].map((id) => ({ id, position: [1, id] as const })),
+            };
+          },
           close: async () => {},
         },
       },
@@ -1536,23 +1638,18 @@ When(
         {
           mode: "search",
           selection: [{ guildId: "1", nodeId: "11" }],
-          search: async (places) => {
-            const result = await service.candidates({
-              places,
-              condition: { type: "regex", value: "1件目" },
-              includeHistory: false,
-            });
+          search: async (places, signal, snapshotRead) => {
+            if (!snapshotRead) throw Error("snapshotRead がありません");
+            const result = await service.candidates(
+              { places, condition: { type: "regex", value: "1件目" }, includeHistory: false },
+              signal,
+              async (ids) => {
+                snapshotReadReached = true;
+                return snapshotSearchPosts(snapshotRead, ids);
+              },
+            );
             if (!result.ok) throw Error(result.code);
-            return {
-              candidates: true,
-              indexPending: false,
-              ids: (async function* () {
-                for await (const id of result.ids) {
-                  yield id;
-                  state.records.delete(kind === "一致した" ? "1040" : "1041");
-                }
-              })(),
-            };
+            return { candidates: true, indexPending: false, ids: result.ids };
           },
         },
         { snapshot: true },
@@ -1560,6 +1657,7 @@ When(
     } catch (error) {
       state.errors.push(error);
     }
+    expect(snapshotReadReached).toBe(true);
   },
 );
 

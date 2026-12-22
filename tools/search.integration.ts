@@ -1220,9 +1220,12 @@ try {
           ]);
           waiting = !!rows[0]?.waiting;
         }
+        console.log("OK: snapshot SQL is waiting for the locked revision table");
       } else await Promise.race([entered, stalled]);
       disconnect.abort();
       await Promise.race([serverCancelled, stalled]);
+      if (stage === "snapshot")
+        console.log("OK: client disconnect reached the server during snapshot SQL");
       if (stage === "msearch")
         assert.equal(msearchSignal?.aborted, true, "切断がmsearchに伝わること");
       resume();

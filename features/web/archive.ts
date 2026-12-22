@@ -46,21 +46,41 @@ const archives = new WeakMap<Page, Archive>();
 export async function installSavePicker(page: Page) {
   await page.evaluate(() => {
     const state = { bytes: [] as number[], committed: false, aborted: false, opened: false };
-    Object.assign(window, { __archivePicker: state, showSaveFilePicker: async () => ({
-      createWritable: async () => { state.opened = true; return ({
-        write: async (chunk: Uint8Array) => { state.bytes.push(...chunk); },
-        close: async () => { state.committed = true; },
-        abort: async () => { state.bytes = []; state.aborted = true; },
-      }); },
-      getFile: async () => { if (!state.committed) throw new DOMException("Not found", "NotFoundError"); return new File([new Uint8Array(state.bytes)], "archive.zip", { type: "application/zip" }); },
-    }) });
+    Object.assign(window, {
+      __archivePicker: state,
+      showSaveFilePicker: async () => ({
+        createWritable: async () => {
+          state.opened = true;
+          return {
+            write: async (chunk: Uint8Array) => {
+              state.bytes.push(...chunk);
+            },
+            close: async () => {
+              state.committed = true;
+            },
+            abort: async () => {
+              state.bytes = [];
+              state.aborted = true;
+            },
+          };
+        },
+        getFile: async () => {
+          if (!state.committed) throw new DOMException("Not found", "NotFoundError");
+          return new File([new Uint8Array(state.bytes)], "archive.zip", {
+            type: "application/zip",
+          });
+        },
+      }),
+    });
   });
 }
 export async function saveArchive(page: Page) {
   await installSavePicker(page);
   await expect(save(page)).toBeEnabled();
   const [sent] = await Promise.all([page.waitForRequest(exportRoute), save(page).click()]);
-  await expect.poll(() => page.evaluate(() => (window as any).__archivePicker.committed)).toBe(true);
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__archivePicker.committed))
+    .toBe(true);
   const bytes = await page.evaluate(() => (window as any).__archivePicker.bytes as number[]);
   const file = join(mkdtempSync(join(tmpdir(), "casru-export-")), "archive.zip");
   writeFileSync(file, Buffer.from(bytes));

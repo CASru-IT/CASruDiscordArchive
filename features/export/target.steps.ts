@@ -360,7 +360,11 @@ When("書き出し中に「{word}」で閲覧できなくなる", async ({ scope
     state.exporter.invalidateSession();
     expect(state.requests[0]?.signal.aborted).toBe(true);
     expect(state.exporter.snapshot()).toMatchObject({
-      source: "places", selection: [], places: [], pending: false, result: null,
+      source: "places",
+      selection: [],
+      places: [],
+      pending: false,
+      result: null,
     });
     state.finish(complete);
   }

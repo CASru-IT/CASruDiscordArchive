@@ -143,7 +143,16 @@ function insert(demo: Demo, posts: Post[]) {
 }
 const reflected = async (demo: Demo) => {
   await expect.poll(() => query(demo, "select count(*) from search_outbox")).toBe("0");
-  demo.env.compose("exec", "-T", "search", "curl", "-fsS", "-X", "POST", "http://localhost:9200/_refresh");
+  demo.env.compose(
+    "exec",
+    "-T",
+    "search",
+    "curl",
+    "-fsS",
+    "-X",
+    "POST",
+    "http://localhost:9200/_refresh",
+  );
 };
 
 Given(
@@ -230,8 +239,15 @@ Then(
         "1スレッドだけ": ["151"],
         AとBの雑談: ["101", "151", "152", "201"],
       };
-      await compare(page, demo, screen, api, Number(count), Number(count),
-        (channels[name] ?? []).map((channel) => `1430000000000000${channel}`));
+      await compare(
+        page,
+        demo,
+        screen,
+        api,
+        Number(count),
+        Number(count),
+        (channels[name] ?? []).map((channel) => `1430000000000000${channel}`),
+      );
     }
   },
 );

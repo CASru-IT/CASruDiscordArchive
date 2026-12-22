@@ -1,12 +1,13 @@
-import type { ExportRequest, ExportOutcome } from "./contract.js";
-import { receiveArchive, type ArchiveSink } from "./download.js";
+import type { ExportOutcome, ExportRequest } from "./contract.js";
+import { type ArchiveSink, receiveArchive } from "./download.js";
 
 type Options = {
   fetcher?: typeof fetch;
   open: () => Promise<ArchiveSink>;
+  readManifest?: (signal: AbortSignal) => Promise<ExportOutcome>;
 };
 
-export function createExportGateway({ fetcher = fetch, open }: Options) {
+export function createExportGateway({ fetcher = fetch, open, readManifest }: Options) {
   return async (request: ExportRequest, signal: AbortSignal): Promise<ExportOutcome> => {
     if (request.kind !== "places") return { status: "unavailable" };
     try {
@@ -17,14 +18,23 @@ export function createExportGateway({ fetcher = fetch, open }: Options) {
         signal,
       });
       const status = await receiveArchive(response, open, signal);
-      return { status: status === "saved" ? "unverified" : status };
+      if (signal.aborted) return { status: "interrupted" };
+      if (status !== "saved") return { status };
+      return readManifest ? await readManifest(signal) : { status: "unverified" };
     } catch (error) {
-      return { status: signal.aborted || (error instanceof DOMException && error.name === "AbortError") ? "interrupted" : "unavailable" };
+      return {
+        status:
+          signal.aborted || (error instanceof DOMException && error.name === "AbortError")
+            ? "interrupted"
+            : "unavailable",
+      };
     }
   };
 }
 
 // Call the picker from a user gesture and pass its handle to this factory.
-export function fileArchiveSink(handle: { createWritable: () => Promise<ArchiveSink> }): () => Promise<ArchiveSink> {
+export function fileArchiveSink(handle: {
+  createWritable: () => Promise<ArchiveSink>;
+}): () => Promise<ArchiveSink> {
   return () => handle.createWritable();
 }

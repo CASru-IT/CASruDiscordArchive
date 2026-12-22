@@ -22,7 +22,9 @@ export async function receiveArchive(
   const reader = response.body.getReader();
   try {
     sink = await open();
-    const checkAbort = () => { if (signal?.aborted) throw new DOMException("Aborted", "AbortError"); };
+    const checkAbort = () => {
+      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+    };
     checkAbort();
     while (true) {
       checkAbort();
@@ -33,6 +35,7 @@ export async function receiveArchive(
     }
     checkAbort();
     await sink.close();
+    checkAbort();
     return "saved";
   } catch {
     try {

@@ -500,6 +500,7 @@ Then("遅れた検索応答が届いても消去した投稿は一覧に現れ�
   );
   held.release();
   await completed;
+  await expect(searchResults(page)).toContainText("該当する投稿はありません");
   await expect(searchResults(page)).not.toContainText(held.term);
 });
 

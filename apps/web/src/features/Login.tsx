@@ -71,7 +71,7 @@ export function Login({
           <CrossfadeText>{error}</CrossfadeText>
         </div>
         {logoutError && (
-          <button type="button" disabled={loggingOut} onClick={() => void retryLogout()}>
+          <button type="button" disabled={pending || loggingOut} onClick={() => void retryLogout()}>
             ログアウトを再試行
           </button>
         )}

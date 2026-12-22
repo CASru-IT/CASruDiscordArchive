@@ -36,7 +36,8 @@ export async function verify() {
     const firstUrl = await first.up();
     const migrations = query(first, "SELECT count(*) FROM drizzle.__drizzle_migrations");
     assert.ok(Number(migrations) > 0);
-    for (const suite of ["storage", "files", "erasure"])
+    first.compose("stop", "bot");
+    for (const suite of ["indexing", "storage", "files", "erasure"])
       first.compose(
         "exec",
         "-T",
@@ -46,6 +47,7 @@ export async function verify() {
         "node",
         `tools/${suite}.integration.ts`,
       );
+    first.compose("start", "bot");
     await verifyAuth(firstUrl, first.adminSecret, () =>
       query(first, "UPDATE admin_sessions SET expires_at = now() - interval '1 minute'"),
     );

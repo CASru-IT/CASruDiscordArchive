@@ -45,3 +45,12 @@ Then("依存の変更はキャッシュに反映し、復元後もロックフ�
     "matrix.suite == 'check'",
   );
 });
+Then("復元と保存に同じ固定版を使い、Node.js 20の警告が出た旧版に戻さない", () => {
+  const revision = (action: string) =>
+    steps.find((s) => s.uses?.startsWith(`actions/cache/${action}@`))?.uses?.split("@")[1];
+  const restore = revision("restore");
+  expect(restore).toMatch(/^[a-f0-9]{40}$/);
+  expect(revision("save")).toBe(restore);
+  // On upgrades check runs.using in both restore/action.yml and save/action.yml.
+  expect(restore).not.toBe("0057852bfaa89a56745cba8c7296529d2fc39830");
+});

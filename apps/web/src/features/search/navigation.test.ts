@@ -544,3 +544,41 @@ it("更新された階層を候補と範囲の解決に使う", async () => {
   await nav.submit();
   expect(search.mock.calls[0]?.[0].places).toContainEqual({ guildId: "1", channelId: "13" });
 });
+it("次ページ待ちの間に消した投稿が遅れた応答で復活しない", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const gate = deferred<SearchOutcome>();
+  const hit = (id: string) => ({
+    id,
+    guildId: "1",
+    channelId: "11",
+    author: "合成",
+    snippet: "学祭",
+    createdAt: "2026-01-01T00:00:00Z",
+    edited: false,
+    deletedAt: null,
+  });
+  const search = vi
+    .fn()
+    .mockResolvedValueOnce({
+      status: "ok",
+      hits: [hit("1"), hit("2")],
+      nextCursor: "next",
+      indexLag: false,
+    })
+    .mockImplementationOnce(() => gate.promise);
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: { search },
+  });
+  nav.updateDraft({ query: "学祭" });
+  await nav.submit();
+  const done = nav.loadMore();
+  nav.removeMessage("2");
+  gate.resolve({ status: "ok", hits: [hit("2"), hit("3")], nextCursor: null, indexLag: false });
+  await done;
+  expect(nav.snapshot().result).toMatchObject({
+    kind: "ok",
+    hits: [expect.objectContaining({ id: "1" }), expect.objectContaining({ id: "3" })],
+  });
+});

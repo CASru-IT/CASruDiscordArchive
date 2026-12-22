@@ -6,7 +6,7 @@ export const modal = (page: Page) => page.getByRole("dialog");
 
 // Replacing containers changes the host network, and Chromium then drops requests in flight.
 // A page that lost its styles looks loaded, so open it again only for that reason.
-export async function open(page: Page, url: string) {
+export async function open(page: Page, load: () => Promise<unknown>) {
   const reasons: string[] = [];
   const note = (request: Request) => {
     if (["document", "script", "stylesheet"].includes(request.resourceType()))
@@ -16,8 +16,12 @@ export async function open(page: Page, url: string) {
   try {
     do {
       reasons.length = 0;
-      await page.goto(url).catch((error) => {
+      const shown = page.waitForEvent("framenavigated");
+      shown.catch(() => {});
+      await load().catch(async (error) => {
         if (!reasons.length) throw error;
+        // Chromium moves to its error page first, which would interrupt the next attempt.
+        await shown;
       });
       const other = reasons.find((reason) => reason !== "net::ERR_NETWORK_CHANGED");
       if (other) throw Error(`画面を読み込めません: ${other}`);

@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import type { environment } from "../../tools/environment.ts";
 import { Then, When } from "../fixtures.ts";
-import { button, expectReducedMotion } from "./interaction.ts";
+import { button, expectReducedMotion, open } from "./interaction.ts";
 import { choose, settings } from "./settings.steps.ts";
 
 const toggle = (page: Page) => page.getByRole("switch", { name: "新着を保存" });
@@ -97,7 +97,7 @@ When("実行中のBotが止まり管理画面を開き直す", async ({ page, de
   );
   demo.env.compose("up", "--no-deps", "--wait", "bot");
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.reload();
+  await open(page, () => page.reload());
   await manual(page).click();
   await expect(settings(page)).toContainText("中断");
   await expectReducedMotion(settings(page));

@@ -12,7 +12,7 @@ export const choose = (page: Page, name: string) =>
 export const settings = (page: Page) => page.getByRole("complementary", { name: "保存設定" });
 Given("管理者が幅1024pxの画面からログインする", async ({ page, demo }) => {
   await recordNotices(page);
-  await open(page, demo.url);
+  await open(page, () => page.goto(demo.url));
   await expect(page.getByRole("heading", { name: "管理画面にログイン" })).toBeVisible();
   await page.getByLabel("パスワード").fill(readFileSync(demo.env.adminSecret, "utf8").trim());
   await page.getByRole("button", { name: "ログイン" }).click();

@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { Then, test, When } from "../fixtures.ts";
-import { expectNotice } from "./interaction.ts";
+import { expectNotice, open } from "./interaction.ts";
 import { choose } from "./settings.steps.ts";
 
 async function send(page: Page, name: string, saved: boolean) {
@@ -54,7 +54,7 @@ When("BotとAPIを再起動する", async ({ demo }) => {
 Then("履歴を取得せず同じ投稿が1件だけ表示される", async ({ demo, page }) => {
   // Restarting both services may change the API address cached by the Web proxy.
   await expect.poll(async () => (await page.request.get(`${demo.url}/api/health`)).ok()).toBe(true);
-  await page.reload();
+  await open(page, () => page.reload());
   const article = page.getByRole("article");
   await expect(article).toHaveCount(1);
   await expect(article).toHaveAttribute("data-message-id", demo.messageId ?? "");

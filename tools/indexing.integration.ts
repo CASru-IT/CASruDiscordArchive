@@ -1,8 +1,11 @@
 import { strict as assert } from "node:assert";
+import { setTimeout as wait } from "node:timers/promises";
 import type { IncomingObservation } from "@casru/archive";
 import * as archive from "@casru/archive/postgres";
+import { volume } from "@casru/archive/volume";
 import { connect } from "@casru/db";
 import { discover, enable, readGuild } from "@casru/scope/postgres";
+import { sql as statement } from "drizzle-orm";
 
 if (process.env.APP_ENV !== "verify") throw Error("隔離環境専用です");
 const { db, sql } = connect();
@@ -114,9 +117,95 @@ async function delivery() {
   await archive.completeIndex(db, newer.sequence);
   console.log("OK: competing consumers, lease expiry, retry, bigint, successor");
 }
+async function waitForBlock(pid: number, kind: string) {
+  for (let n = 0; n < 200; n++) {
+    const [row] =
+      await sql`select exists(select from pg_locks where not granted and locktype=${kind} and ${pid}::int=any(pg_blocking_pids(pid))) as blocked`;
+    if (row?.blocked) return;
+    await wait(25);
+  }
+  assert.fail("ロック待機を確認できません: " + kind);
+}
+
+async function races() {
+  const target = { ...post, id: "9510" };
+  const at = (s: number) => new Date(Date.UTC(2026, 2, 1, 0, 0, s)).toISOString();
+  const { transfers } = await save({
+    ...target,
+    kind: "create",
+    author: "合成",
+    reference: null,
+    content: "初版",
+    createdAt: at(0),
+    attachments: [
+      {
+        id: "21",
+        name: "試験.txt",
+        size: 1,
+        open: async () =>
+          (async function* () {
+            yield Buffer.from("1");
+          })(),
+      },
+    ],
+  });
+  let editing = 0n;
+  async function duringEdit<T>(n: number, start: () => Promise<T>) {
+    let pending: Promise<T> | undefined;
+    await db.transaction(async (tx) => {
+      if (n === 1)
+        await tx.execute(statement.raw("lock table message_revisions in access exclusive mode"));
+      const [connection] = await tx.execute<{ pid: number }>(
+        statement.raw("select pg_backend_pid() as pid"),
+      );
+      assert(connection);
+      await archive.persist(
+        tx,
+        { ...target, kind: "edit", content: String(n), editedAt: at(n) },
+        "manual",
+        (g) => readGuild(tx, g),
+      );
+      const [row] = await tx.execute<{ sequence: string }>(
+        statement`select max(sequence)::text as sequence from search_outbox where message_id=${target.id}`,
+      );
+      assert(row);
+      editing = BigInt(row.sequence);
+      pending = start();
+      await waitForBlock(connection.pid, n === 1 ? "relation" : "advisory");
+    });
+    assert(pending);
+    return pending;
+  }
+  const read = () => archive.readForIndex(db, target.id);
+  const before = await duringEdit(1, read),
+    after = await read();
+  assert(!("erased" in before) && !("erased" in after));
+  assert.deepEqual(
+    [before.current, before.versions.length, after.current, after.versions.length],
+    [1, 1, 2, 2],
+  );
+  const storage = volume("/attachments");
+  for (const n of [2, 3]) {
+    const editSequence = async () =>
+      (
+        await sql`select sequence::text from search_outbox where message_id=${target.id} order by search_outbox.sequence`
+      ).map((r) => BigInt(r.sequence));
+    const count = (await editSequence()).length;
+    await duringEdit(n, async () => {
+      if (n === 2) await archive.completeFiles(db, storage, transfers);
+      else await archive.erase(db, storage, guildId, channelId, target.id, false);
+    });
+    const [edit, following, ...extra] = (await editSequence()).slice(count);
+    assert.equal(edit, editing);
+    assert(edit && following && following > edit);
+    assert.deepEqual(extra, []);
+  }
+  console.log("OK: consistent snapshot, attachment and erase ordering");
+}
 try {
   await delivery();
   await snapshots();
+  await races();
 } finally {
   await sql.end();
 }

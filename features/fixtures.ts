@@ -12,7 +12,6 @@ export const test = base.extend<
     backfill: { requests: unknown[]; status: number };
     gate: import("../tools/registration.ts").Gate;
     mergeLog: string[];
-    delegation: Record<string, unknown>[];
     demo: Demo;
     counts: number[];
     archivedPosts: { id: string; content: string }[];
@@ -57,7 +56,6 @@ export const test = base.extend<
   gate: async ({}, use) =>
     use({ pr: 0, sha: "", branch: "", requested: false, checked: false, pending: true }),
   mergeLog: async ({}, use) => use([]),
-  delegation: async ({}, use) => use([]),
   demo: [
     async ({ demoImage }, use) => {
       const env = environment(sessionId("verify"));

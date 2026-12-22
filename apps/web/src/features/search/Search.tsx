@@ -283,6 +283,12 @@ export function Search({
               ? `search-candidate-${view.candidates.activeIndex}`
               : undefined
           }
+          onFocus={() => {
+            pendingRestore.current = null;
+          }}
+          onPointerDown={() => {
+            pendingRestore.current = null;
+          }}
           onChange={(e) => {
             pendingRestore.current = null;
             nav.updateDraft({ query: e.target.value });

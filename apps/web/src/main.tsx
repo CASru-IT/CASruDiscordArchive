@@ -119,6 +119,9 @@ function App() {
             logout={logout}
           />
           <Timeline
+            guilds={guilds ?? []}
+            select={select}
+            onUnauthorized={endSession}
             guild={guild}
             node={node}
             open={open}

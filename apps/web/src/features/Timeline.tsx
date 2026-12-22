@@ -7,9 +7,13 @@ import { ChannelIcon } from "./ChannelIcon";
 import { EraseMessage } from "./EraseMessage";
 import { MessageHistory } from "./MessageHistory";
 import { Simulation } from "./Simulation";
+import { Search } from "./search/Search";
 import { useConversation } from "./useConversation";
 
 type Props = {
+  guilds: Guild[];
+  select: (guild: Guild, node: Channel) => void;
+  onUnauthorized: () => void;
   guild: Guild;
   node: Channel;
   open: boolean;
@@ -23,7 +27,16 @@ const time = new Intl.DateTimeFormat("ja-JP", {
   hour: "2-digit",
   minute: "2-digit",
 });
-export function Timeline({ guild, node, open, toggle, fail }: Props) {
+export function Timeline({
+  guilds,
+  select,
+  onUnauthorized,
+  guild,
+  node,
+  open,
+  toggle,
+  fail,
+}: Props) {
   const { rows, pending, simulate, remove } = useConversation(guild.id, node, fail);
   const list = useMessageList(rows?.at(-1)?.id, rows?.length);
   const conversation = useRef<HTMLDivElement>(null);
@@ -61,6 +74,13 @@ export function Timeline({ guild, node, open, toggle, fail }: Props) {
           <PanelRight size={18} />
         </button>
       </header>
+      <Search
+        guilds={guilds}
+        guild={guild}
+        node={node}
+        select={select}
+        onUnauthorized={onUnauthorized}
+      />
       <section
         ref={conversation}
         className="scroll conversation"

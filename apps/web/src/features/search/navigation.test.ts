@@ -366,3 +366,22 @@ it("検索語の後で場所を追加しても、先に入力した条件を残�
   expect(nav.snapshot().draft.query).toBe("学祭 ");
   expect(nav.snapshot().draft.roots).toEqual([{ guildId: "1", nodeId: "11" }]);
 });
+it("保存済み投稿者の同名候補に所属とID不明を示す", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: {
+      search: async () => ({ status: "ok", hits: [], nextCursor: null, indexLag: false }),
+    },
+  });
+  nav.setAuthors([{ name: "佐藤", guildIds: ["1", "2"] }]);
+  nav.openCandidates("from:佐");
+  expect(nav.snapshot().candidates.items).toContainEqual(
+    expect.objectContaining({
+      kind: "author",
+      label: "佐藤",
+      affiliation: expect.stringMatching(/サーバーA.*サーバーB.*ID不明/),
+    }),
+  );
+});

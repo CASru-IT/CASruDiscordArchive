@@ -767,8 +767,19 @@ When("検索欄のエラーを出して消し、範囲を外して会話を開�
   const leaving = scope.locator('[data-leaving="true"]');
   await expect(leaving).toHaveCount(1);
   await expect(leaving).toHaveAttribute("inert", "");
+  await expect
+    .poll(() =>
+      leaving.evaluate((el) =>
+        el
+          .getAnimations()
+          .some((a) => a instanceof CSSAnimation && a.animationName === "search-scope-out"),
+      ),
+    )
+    .toBe(true);
   await leaving.evaluate((el) => {
-    const animation = el.getAnimations()[0];
+    const animation = el
+      .getAnimations()
+      .find((a) => a instanceof CSSAnimation && a.animationName === "search-scope-out");
     if (!animation) throw Error("範囲の退場アニメーションがありません");
     animation.currentTime = Number(animation.effect?.getTiming().duration) / 2;
     animation.finish();
@@ -886,7 +897,9 @@ When("二つの検索範囲を選び、先頭の退場を停止して中間状�
   const remaining = scope.getByRole("button");
   expect(await remaining.evaluate((el) => el.getBoundingClientRect().x)).toBe(x);
   const values = await leaving.evaluate((el) => {
-    const animation = el.getAnimations()[0];
+    const animation = el
+      .getAnimations()
+      .find((a) => a instanceof CSSAnimation && a.animationName === "search-scope-out");
     if (!animation) throw Error("範囲の退場アニメーションがありません");
     const other = el.parentElement?.querySelector<HTMLElement>('[data-leaving="false"]');
     if (!other) throw Error("残る範囲がありません");

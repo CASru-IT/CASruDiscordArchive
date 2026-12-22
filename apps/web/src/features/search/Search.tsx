@@ -14,8 +14,9 @@ import { ApiError } from "../../client";
 import { CrossfadeText } from "../../components/CrossfadeText";
 import { PageEdge } from "../../components/PageEdge";
 import { TextField } from "../../components/TextField";
+import { useExport } from "../export/ExportContext";
 import { Avatar, PostIdentity } from "../PostIdentity";
-import { searchAuthors, searchGateway } from "./gateway";
+import { buildSearchCriteria, searchAuthors, searchGateway } from "./gateway";
 import { createSearchNavigation, describePlace } from "./navigation";
 import { parseSearchInput, searchIncludesThreads } from "./query";
 import "./Search.css";
@@ -39,6 +40,7 @@ type Props = {
   select: (guild: Guild, node: Channel) => void;
   onUnauthorized: () => void;
   onModeChange: (results: boolean) => void;
+  openExport: () => void;
   clearHighlight: () => void;
   removedId?: { id: string; sequence: number } | undefined;
   openMessage: (guildId: string, channelId: string, id: string) => void;
@@ -50,10 +52,12 @@ export function Search({
   select,
   onUnauthorized,
   onModeChange,
+  openExport,
   clearHighlight,
   openMessage,
   removedId,
 }: Props) {
+  const { exporter, setExportMode } = useExport();
   const [nav] = useState(() =>
     createSearchNavigation({
       guilds,
@@ -151,6 +155,7 @@ export function Search({
   }, [nav, removedId]);
   const run = async () => {
     pendingRestore.current = null;
+    exporter.clearSearch();
     const task = nav.submit();
     refresh();
     await task;
@@ -416,6 +421,29 @@ export function Search({
         >
           <CrossfadeText>{searchStatus}</CrossfadeText>
         </p>
+        {view.result.kind === "ok" && !view.loading && view.exportScope && (
+          <button
+            type="button"
+            onClick={() => {
+              const scope = view.exportScope;
+              if (!scope || view.result.kind !== "ok") return;
+              const criteria = buildSearchCriteria({
+                draft: scope.draft,
+                places: scope.places,
+                cursor: null,
+              });
+              exporter.chooseSearch({
+                ...criteria,
+                places: scope.places,
+                indexPending: view.result.indexLag,
+              });
+              setExportMode(true);
+              openExport();
+            }}
+          >
+            検索結果を書き出す
+          </button>
+        )}
         {view.result.kind === "ok" && (
           <>
             {view.result.hits.map((hit) => (

@@ -1,5 +1,5 @@
 import type { Guild } from "@casru/scope";
-import type { ExportOutcome } from "./contract";
+import type { ConfirmedSearch, ExportOutcome } from "./contract";
 import type { ArchiveSink } from "./download";
 import { createExporter } from "./exporter";
 import { createExportGateway } from "./gateway";
@@ -40,6 +40,17 @@ export function createExportController({
     },
     cancelPicking() {
       picking = false;
+      onChange();
+    },
+    chooseSearch(search: ConfirmedSearch) {
+      if (picking) return;
+      exporter.chooseSearch(search);
+      onChange();
+    },
+    clearSearch() {
+      if (exporter.snapshot().source !== "search") return;
+      picking = false;
+      exporter.invalidateSession();
       onChange();
     },
     toggle(guildId: string, nodeId: string | null) {

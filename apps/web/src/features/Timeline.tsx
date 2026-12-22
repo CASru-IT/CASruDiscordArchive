@@ -131,6 +131,9 @@ export function Timeline({
         </button>
       </header>
       <Search
+        openExport={() => {
+          if (!open) toggle();
+        }}
         onModeChange={setShowResults}
         clearHighlight={() => setTarget(undefined)}
         guilds={guilds}

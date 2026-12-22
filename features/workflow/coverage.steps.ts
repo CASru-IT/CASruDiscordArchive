@@ -2,7 +2,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { expect } from "@playwright/test";
 import ts from "typescript";
 import { Given, Then, When } from "../fixtures.ts";
@@ -19,9 +19,9 @@ const source = [
   'if (mode) console.log("変えていない分岐");',
   "judge(Number(process.argv[2]));",
 ].join("\n");
-const diff = `diff --git a/${path} b/${path}
---- a/${path}
-+++ b/${path}
+const change = (place: string) => `diff --git a/${place} b/${place}
+--- a/${place}
++++ b/${place}
 @@ -1,0 +1,5 @@
 ${source
   .split("\n")
@@ -31,7 +31,7 @@ ${source
 `;
 
 Given("PRで、10バイトを超える添付を断る分岐を加えた", ({ coverage }) => {
-  coverage.diff = diff;
+  coverage.diff = change(path);
 });
 // The scenarios themselves may be measured, so never pass the outer setting on.
 const { NODE_V8_COVERAGE: _, GHERKIN_COVERAGE: __, ...plain } = process.env;
@@ -47,17 +47,18 @@ async function measure(
   suites: Record<string, Fill>,
   expected = Object.keys(suites),
   container?: string,
+  place = path,
 ) {
   const { changedLines, summarize } = await import("../../tools/coverage-report.ts");
   const { pack } = await import("../../tools/coverage-pack.ts");
   const root = realpathSync(mkdtempSync(join(tmpdir(), "casru-coverage-")));
   try {
-    for (const dir of ["src", "dist"])
-      mkdirSync(join(root, "packages/sample", dir), { recursive: true });
-    writeFileSync(join(root, path), source);
+    const home = join(root, dirname(place), "..");
+    for (const dir of ["src", "dist"]) mkdirSync(join(home, dir), { recursive: true });
+    writeFileSync(join(root, place), source);
     writeFileSync(join(root, "package.json"), '{"type":"module"}');
     const { outputText, sourceMapText } = ts.transpileModule(source, {
-      fileName: "judge.ts",
+      fileName: basename(place),
       compilerOptions: {
         target: ts.ScriptTarget.ES2023,
         module: ts.ModuleKind.ESNext,
@@ -65,7 +66,7 @@ async function measure(
         sourceRoot: "../src",
       },
     });
-    const program = join(root, "packages/sample/dist/judge.js");
+    const program = join(home, "dist/judge.js");
     writeFileSync(program, outputText);
     writeFileSync(`${program}.map`, sourceMapText ?? "");
     const packs = [];
@@ -289,3 +290,16 @@ Then(/^全体の割合が(100%未満|100%)と示される$/, ({ coverage }, expe
   if (expected === "100%") expect(share(coverage.summary)).toBe(100);
   else expect(share(coverage.summary)).toBeLessThan(100);
 });
+When(
+  /^(\S+)(?:の分岐を加え|だけを変え)、5バイトの添付だけを試すシナリオを計測する$/,
+  async ({ coverage }, place: string) => {
+    coverage.summary = await measure(change(place), { check: five }, undefined, undefined, place);
+  },
+);
+Then(
+  /^(\S+)の超過を断る行が、未通過の分岐として場所付きで示される$/,
+  ({ coverage }, place: string) => {
+    expect(coverage.summary).toContain(`${place}:3`);
+    expect(coverage.summary).toContain('return "超過";');
+  },
+);

@@ -3,21 +3,36 @@ import { test as base, createBdd } from "playwright-bdd";
 import { buildApp } from "../apps/api/src/app.js";
 import type { Feedback } from "../tools/confirmation.ts";
 import { environment, sessionId } from "../tools/environment.ts";
-export const test = base.extend<{
-  historyPages: unknown[];
-  backfill: { requests: unknown[]; status: number };
-  gate: import("../tools/registration.ts").Gate;
-  mergeLog: string[];
-  delegation: Record<string, unknown>[];
-  demo: { env: ReturnType<typeof environment>; messageId?: string | null; url: string };
-  history: Feedback[];
-  policy: { errors: string[]; warnings: string[] };
-  discord: { event?: unknown };
-  healthUrl: string;
-  exchange: { response?: APIResponse };
-  archive: { blocked: Set<string>; calls: number; results: string[] };
-  scope: { guild?: import("../packages/scope/src/index.js").Guild; selected?: string[] };
-}>({
+export const test = base.extend<
+  {
+    historyPages: unknown[];
+    backfill: { requests: unknown[]; status: number };
+    gate: import("../tools/registration.ts").Gate;
+    mergeLog: string[];
+    delegation: Record<string, unknown>[];
+    demo: { env: ReturnType<typeof environment>; messageId?: string | null; url: string };
+    history: Feedback[];
+    policy: { errors: string[]; warnings: string[] };
+    discord: { event?: unknown };
+    healthUrl: string;
+    exchange: { response?: APIResponse };
+    archive: { blocked: Set<string>; calls: number; results: string[] };
+    scope: { guild?: import("../packages/scope/src/index.js").Guild; selected?: string[] };
+  },
+  { demoImage: string }
+>({
+  demoImage: [
+    async ({}, use) => {
+      const shared = environment(sessionId("verify"));
+      try {
+        shared.build();
+        await use(shared.image);
+      } finally {
+        shared.dispose();
+      }
+    },
+    { scope: "worker", timeout: 300000 },
+  ],
   historyPages: async ({}, use) => use([]),
   backfill: async ({}, use) => use({ requests: [], status: 0 }),
   gate: async ({}, use) =>
@@ -25,11 +40,10 @@ export const test = base.extend<{
   mergeLog: async ({}, use) => use([]),
   delegation: async ({}, use) => use([]),
   demo: [
-    async ({}, use) => {
+    async ({ demoImage }, use) => {
       const env = environment(sessionId("verify"));
       try {
-        env.build();
-        await use({ env, url: await env.up(env.image, ["web"]) });
+        await use({ env, url: await env.up(demoImage, ["web"]) });
       } finally {
         env.dispose();
       }

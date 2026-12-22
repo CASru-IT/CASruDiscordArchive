@@ -1,4 +1,5 @@
 import { strict as assert } from "node:assert";
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { crc32, inflateRawSync } from "node:zlib";
 import type { IncomingFile, IncomingObservation } from "@casru/archive";
@@ -288,6 +289,78 @@ try {
   assert.equal(fullText.includes("/attachments/"), false);
   assert.equal(fullText.includes(lostRow.key), false);
   assert.equal(fullText.includes(password), false);
+
+  // APIの実際の圧縮出力で添付の開始を受信してから、送出済みの投稿を消去する。
+  // 大きな非圧縮性の合成添付により、残りの送出は受信側からの読み取りに連動する。
+  const largeSize = 16 * 1024 * 1024;
+  const large = await save({
+    kind: "create",
+    guildId,
+    channelId,
+    id: "9460",
+    author: "合成",
+    content: "ストリーム境界",
+    createdAt: new Date(Date.now() + 5100).toISOString(),
+    reference: null,
+    attachments: [
+      {
+        id: "9461",
+        name: "synthetic.bin",
+        size: largeSize,
+        open: async () =>
+          (async function* () {
+            for (let i = 0; i < largeSize; i += 65536) yield randomBytes(65536);
+          })(),
+      },
+    ],
+  });
+  await postgres.completeFiles(db, storage, large.transfers);
+  const live = await fetch("http://127.0.0.1:3000/api/exports", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-casru": "1", cookie },
+    body: JSON.stringify({
+      mode: "hierarchy",
+      selection: [{ guildId, nodeId: channelId }],
+      includeThreads: false,
+    }),
+  });
+  assert.equal(live.status, 200);
+  assert.ok(live.body);
+  const reader = live.body.getReader();
+  let prefix = Buffer.alloc(0);
+  while (!prefix.includes(Buffer.from("files/"))) {
+    const chunk = await reader.read();
+    assert.equal(chunk.done, false, "添付出力開始を受信すること");
+    prefix = Buffer.concat([prefix, Buffer.from(chunk.value)]);
+    assert.ok(prefix.length < 1024 * 1024, "添付出力開始が見つからない");
+  }
+  await postgres.erase(db, storage, guildId, channelId, "9", false);
+  let tail = Buffer.alloc(0);
+  let disconnected = false;
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      tail = Buffer.concat([tail, Buffer.from(chunk.value)]).subarray(-128);
+    }
+  } catch {
+    disconnected = true;
+  }
+  assert.ok(
+    disconnected || !tail.includes(Buffer.from([0x50, 0x4b, 0x05, 0x06])),
+    "途中消去後に完全なZIPを送出しない",
+  );
+  await save({
+    kind: "create",
+    guildId,
+    channelId,
+    id: "9",
+    author: "合成",
+    content: "再取得",
+    createdAt: sameTime,
+    reference: null,
+    attachments: [],
+  });
 
   // 送出済みの投稿をまとめて確かめるポートは、関係のない消去では中断させず、対象の消去だけを検知する
   const erasureGuard = (postgres as Record<string, unknown>).erasureGuard as

@@ -543,6 +543,7 @@ try {
   const expected: string[] = [];
   let cursor: string | null = null;
   let pages = 0;
+  let pending: boolean | undefined;
   do {
     const response: Response = await fetch("http://127.0.0.1:3000/api/search", {
       method: "POST",
@@ -550,7 +551,13 @@ try {
       body: JSON.stringify({ scope, condition, cursor }),
     });
     assert.equal(response.status, 200);
-    const result = (await response.json()) as { hits: { id: string }[]; nextCursor: string | null };
+    const result = (await response.json()) as {
+      hits: { id: string }[];
+      nextCursor: string | null;
+      indexPending: boolean;
+    };
+    if (pending === undefined) pending = result.indexPending;
+    else assert.equal(result.indexPending, pending);
     expected.push(...result.hits.map((hit) => hit.id));
     cursor = result.nextCursor;
     pages++;
@@ -572,6 +579,7 @@ try {
   const manifest = JSON.parse(zip.get("manifest.json")?.toString() ?? "{}");
   assert.equal(manifest.source, "search");
   assert.equal(manifest.messageCount, expected.length);
+  assert.equal(manifest.indexPending, pending);
   // Kuromojiの原形一致は単純な部分文字列評価と一致しない。
   await save("97999", `${a}1`, "林檎を食べました", 51);
   await apiWrite(project(await readForIndex(db, "97999")), ++sequence);

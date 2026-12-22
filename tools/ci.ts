@@ -130,7 +130,7 @@ if (run.integration || run.verify) {
     if (run.integration) {
       if (!run.check) pnpm("--filter", "@casru/api...", "build");
       if (!run.ui) pnpm("bdd:gen");
-      pnpm("exec", "playwright", "test", "--project=integration");
+      pnpm("exec", "playwright", "test", "--project=integration", ...run.shard);
     }
     if (run.verify) pnpm("dev:verify");
   } else console.log("保存先を使う試験は対象外です");

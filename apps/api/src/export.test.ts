@@ -210,3 +210,27 @@ it("検索条件とスレッド・履歴指定を全ページZIP出力へ渡す"
     await app.close();
   }
 });
+
+it.each([422, 503, 504] as const)(
+  "検索ZIPの事前検査失敗 %i をZIPではなく応答で知らせる",
+  async (status) => {
+    const app = await asAdmin({ exportArchive: async () => ({ kind: "error", status }) });
+    try {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/exports",
+        headers: { host: "127.0.0.1:8123", "x-casru": "1" },
+        cookies: { casru_session_8123: "synthetic" },
+        payload: {
+          mode: "search",
+          selection: [{ guildId: "1", nodeId: "11" }],
+          condition: { type: "text", value: "学祭" },
+        },
+      });
+      expect(response.statusCode).toBe(status);
+      expect(response.json()).toEqual({ ok: false });
+    } finally {
+      await app.close();
+    }
+  },
+);

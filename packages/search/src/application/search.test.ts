@@ -509,12 +509,17 @@ it("正規表現を含むZIP候補は通常検索と同じ正本版の条件に�
         createdAt: row.createdAt,
         deletedAt: null,
         current: 1,
-        versions: [{ revision: 1, at: row.createdAt, content: row.id === "5" ? "学祭" : "合成", files: [] }],
+        versions: [
+          { revision: 1, at: row.createdAt, content: row.id === "5" ? "学祭" : "合成", files: [] },
+        ],
       },
     }));
   };
   const service = search.createSearch(ports, { pageSize: 2 });
-  const result = await service.candidates({ ...query, condition: { type: "regex", value: "学祭" } });
+  const result = await service.candidates({
+    ...query,
+    condition: { type: "regex", value: "学祭" },
+  });
   if (!result.ok) throw Error(result.code);
   const ids = [];
   for await (const id of result.ids) ids.push(id);

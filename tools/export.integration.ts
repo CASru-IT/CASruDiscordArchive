@@ -438,14 +438,38 @@ try {
     await scoped.close();
   }
   // 開始時点の版で検索し、消去と再取得は選別後の世代照合で検知する。
-  await save({ kind: "create", guildId, channelId, id: "9478", author: "合成", content: "元の正規表現一致", createdAt: new Date(Date.now() + 5700).toISOString(), reference: null, attachments: [] });
+  await save({
+    kind: "create",
+    guildId,
+    channelId,
+    id: "9478",
+    author: "合成",
+    content: "元の正規表現一致",
+    createdAt: new Date(Date.now() + 5700).toISOString(),
+    reference: null,
+    attachments: [],
+  });
   const versionSnapshot = await prepareGuard(sql, [{ guildId, channelId }], undefined, true);
   try {
     await postgres.erase(db, storage, guildId, channelId, "9478", false);
-    await save({ kind: "create", guildId, channelId, id: "9478", author: "合成", content: "再取得後", createdAt: new Date(Date.now() + 5700).toISOString(), reference: null, attachments: [] });
+    await save({
+      kind: "create",
+      guildId,
+      channelId,
+      id: "9478",
+      author: "合成",
+      content: "再取得後",
+      createdAt: new Date(Date.now() + 5700).toISOString(),
+      reference: null,
+      attachments: [],
+    });
     const before = await versionSnapshot.snapshotRead("9478");
     assert.equal(before?.versions.at(-1)?.content, "元の正規表現一致");
-    await versionSnapshot.select((async function* () { yield "9478"; })());
+    await versionSnapshot.select(
+      (async function* () {
+        yield "9478";
+      })(),
+    );
     assert.equal(await versionSnapshot.check(), true);
   } finally {
     await versionSnapshot.close();

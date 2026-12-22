@@ -733,35 +733,65 @@ try {
   for (const [caseScope, caseCondition, includeHistory] of [
     [scope, { type: "regex", value: "合成投稿" }, false],
     [scope, { type: "regex", value: "完全終端" }, false],
-    [scope, { type: "and", clauses: [
-      { type: "regex", value: "林檎" },
-      { type: "text", value: "食べる" },
-      { type: "not", clause: { type: "text", value: "梨" } },
-    ] }, false],
+    [
+      scope,
+      {
+        type: "and",
+        clauses: [
+          { type: "regex", value: "林檎" },
+          { type: "text", value: "食べる" },
+          { type: "not", clause: { type: "text", value: "梨" } },
+        ],
+      },
+      false,
+    ],
     [historyScope, { type: "regex", value: "花見" }, true],
   ] as const) {
     const ids: string[] = [];
     let next: string | null = null;
     do {
       const pageResponse: Response = await fetch("http://127.0.0.1:3000/api/search", {
-        method: "POST", headers: { "content-type": "application/json", "x-casru": "1", cookie },
-        body: JSON.stringify({ scope: caseScope, condition: caseCondition, includeHistory, cursor: next }),
+        method: "POST",
+        headers: { "content-type": "application/json", "x-casru": "1", cookie },
+        body: JSON.stringify({
+          scope: caseScope,
+          condition: caseCondition,
+          includeHistory,
+          cursor: next,
+        }),
       });
       assert.equal(pageResponse.status, 200);
-      const page = await pageResponse.json() as { hits: { id: string }[]; nextCursor: string | null };
+      const page = (await pageResponse.json()) as {
+        hits: { id: string }[];
+        nextCursor: string | null;
+      };
       ids.push(...page.hits.map((hit) => hit.id));
       next = page.nextCursor;
     } while (next !== null);
-    const output = await fetch("http://127.0.0.1:3000/api/exports", {
-      method: "POST", headers: { "content-type": "application/json", "x-casru": "1", cookie },
-      body: JSON.stringify({ mode: "search", ...caseScope, condition: caseCondition, includeHistory }),
+    const output: Response = await fetch("http://127.0.0.1:3000/api/exports", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-casru": "1", cookie },
+      body: JSON.stringify({
+        mode: "search",
+        ...caseScope,
+        condition: caseCondition,
+        includeHistory,
+      }),
     });
     assert.equal(output.status, 200);
     const archive = parseZip64(Buffer.from(await output.arrayBuffer()));
-    const messages = JSON.parse(archive.get("messages.json")?.toString() ?? "[]") as { id: string }[];
-    assert.deepEqual(messages.map((message) => message.id), ids, "正規表現の一覧とZIPが一致すること");
-    if (caseCondition.type === "regex" && caseCondition.value === "合成投稿") assert.ok(ids.length > 100);
-    if (caseCondition.type === "regex" && caseCondition.value === "完全終端") assert.deepEqual(ids, ["97998"]);
+    const messages = JSON.parse(archive.get("messages.json")?.toString() ?? "[]") as {
+      id: string;
+    }[];
+    assert.deepEqual(
+      messages.map((message) => message.id),
+      ids,
+      "正規表現の一覧とZIPが一致すること",
+    );
+    if (caseCondition.type === "regex" && caseCondition.value === "合成投稿")
+      assert.ok(ids.length > 100);
+    if (caseCondition.type === "regex" && caseCondition.value === "完全終端")
+      assert.deepEqual(ids, ["97998"]);
   }
   console.log("OK: real Kuromoji search pages and ZIP contain the same records in order");
 
@@ -953,6 +983,78 @@ try {
     }
     assert.equal(erasedObserved, true, "DB固定とPIT取得の間の消去を検知すること");
     assert.equal(completedBeforePit, false, "再取得後の本文を古い検索結果で出力しないこと");
+
+    // 条件に一致しない候補だけがDB固定後に消去されても、対象ZIPは完了する。
+    await save("98203", boundaryChannel, "境界試験の一致投稿", 13);
+    await save("98204", boundaryChannel, "正規表現に一致しない投稿", 14);
+    await apiWrite(project(await readForIndex(db, "98203")), ++sequence);
+    await apiWrite(project(await readForIndex(db, "98204")), ++sequence);
+    let regexStarted!: () => void;
+    let continueRegex!: () => void;
+    const regexOpening = new Promise<void>((resolve) => {
+      regexStarted = resolve;
+    });
+    const regexGate = new Promise<void>((resolve) => {
+      continueRegex = resolve;
+    });
+    const regexSearch = createSearch(
+      {
+        guilds: () => listGuilds(db),
+        pending: () => indexPending(db),
+        posts: (ids, includeVersions) => findPosts(db, ids, includeVersions),
+        index: {
+          ...realIndex,
+          async open(regex?: boolean, signal?: AbortSignal) {
+            regexStarted();
+            await regexGate;
+            return realIndex.open(regex, signal);
+          },
+        },
+      },
+      { pageSize: 1 },
+    );
+    const regexApp = await buildApp({
+      db,
+      exportArchive: createExportService({ port, search: regexSearch }),
+    } as unknown as Parameters<typeof buildApp>[0]);
+    const regexEndpoint = await regexApp.listen({ host: "127.0.0.1", port: 0 });
+    try {
+      erasedObserved = false;
+      const nonmatching = fetch(`${regexEndpoint}/api/exports`, {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          "content-type": "application/json",
+          "x-casru": "1",
+          cookie: `casru_session_${new URL(regexEndpoint).port}=${token}`,
+        },
+        body: JSON.stringify({
+          mode: "search",
+          selection: [{ guildId: a, nodeId: boundaryChannel }],
+          includeThreads: false,
+          condition: { type: "regex", value: "境界試験" },
+        }),
+      });
+      void nonmatching.catch(() => {});
+      await Promise.race([regexOpening, stopped]);
+      await erase(db, storage, a, boundaryChannel, "98204", false);
+      continueRegex();
+      const result = await nonmatching;
+      assert.equal(result.status, 200);
+      const bytes = Buffer.from(await result.arrayBuffer());
+      const entries = parseZip64(bytes);
+      const records = JSON.parse(entries.get("messages.json")?.toString() ?? "[]") as {
+        id: string;
+      }[];
+      assert.deepEqual(
+        records.map((record) => record.id),
+        ["98203"],
+      );
+      assert.equal(erasedObserved, false, "正規表現非一致の消去で中断しない");
+    } finally {
+      continueRegex();
+      await regexApp.close();
+    }
   } finally {
     clearTimeout(timer);
     controller.abort();
@@ -989,7 +1091,7 @@ try {
           reached();
           await gate;
         }
-        latest = await actual.open(signal);
+        latest = await actual.open(regex, signal);
         return latest;
       },
       async read(...args: Parameters<typeof actual.read>) {

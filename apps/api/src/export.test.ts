@@ -27,6 +27,8 @@ it("ZIP出力は管理者のセッションと変更用ヘッダーを必要と�
       401: expect.anything(),
       403: expect.anything(),
       422: expect.anything(),
+      503: expect.anything(),
+      504: expect.anything(),
     });
     expect(post?.parameters).toEqual(
       expect.arrayContaining([

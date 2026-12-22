@@ -387,6 +387,7 @@ try {
         places: { guildId: string; channelId: string }[],
       ) => Promise<{
         check: () => Promise<boolean>;
+        ids: () => AsyncIterable<string>;
         close: () => Promise<void>;
       }>)
     | undefined;
@@ -395,6 +396,22 @@ try {
   const scoped = await prepareGuard(sql, [{ guildId, channelId }]);
   try {
     assert.equal(await scoped.check(), false);
+    await save({
+      kind: "create",
+      guildId,
+      channelId,
+      id: "9490",
+      author: "合成",
+      content: "開始後に取得",
+      createdAt: new Date(Date.now() + 5700).toISOString(),
+      reference: null,
+      attachments: [],
+    });
+    const snapshotIds: string[] = [];
+    for await (const id of scoped.ids()) snapshotIds.push(id);
+    assert.equal(snapshotIds.includes("9490"), false, "開始後の新規取得を対象に加えない");
+    await postgres.erase(db, storage, guildId, channelId, "9490", false);
+    assert.equal(await scoped.check(), false, "開始後に加わった対象外投稿の消去では中断しない");
     await save({
       kind: "edit",
       guildId,

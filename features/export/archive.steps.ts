@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 import * as archive from "../../packages/archive/src/index.js";
+import { createSearch } from "../../packages/search/src/index.js";
 import type { CapturePlace, Guild, Selection } from "../../packages/scope/src/index.js";
 import { Given, Then, When } from "../fixtures.ts";
 
@@ -1475,4 +1476,101 @@ Then("検索PITとDBの一時状態が解放されZIPは起動しない", ({ arc
   expect(state.pitClosed).toBe(true);
   expect(state.guardClosed).toBe(true);
   expect(state.zip.opened).toBe(0);
+});
+
+When(
+  "正規表現に「{word}」投稿が候補の確定中に消去される",
+  async ({ archiveExport }, kind: string) => {
+    const state = archiveExport.state as ExportContext;
+    const snapshot = new Map(state.records);
+    const service = createSearch(
+      {
+        guilds: async () => state.guilds,
+        pending: async () => false,
+        posts: async (ids) =>
+          ids.flatMap((id) => {
+            const row = snapshot.get(id);
+            if (!row) return [];
+            return [
+              {
+                id: row.id,
+                guildId: row.guildId,
+                channelId: row.channelId,
+                author: row.author,
+                content: row.versions[0]!.content,
+                createdAt: row.createdAt,
+                deletedAt: row.deletedAt,
+                edited: false,
+                source: {
+                  id: row.id,
+                  guildId: row.guildId,
+                  channelId: row.channelId,
+                  author: row.author,
+                  createdAt: row.createdAt,
+                  deletedAt: row.deletedAt,
+                  current: row.current,
+                  versions: row.versions.map((version) => ({
+                    revision: version.revision,
+                    at: version.at,
+                    content: version.content,
+                    files: version.attachments,
+                  })),
+                },
+              },
+            ];
+          }),
+        index: {
+          open: async () => "pit",
+          read: async () => ({
+            snapshot: "pit",
+            candidates: ["1040", "1041"].map((id) => ({ id, position: [1, id] as const })),
+          }),
+          close: async () => {},
+        },
+      },
+      { pageSize: 10 },
+    );
+    try {
+      await runExport(
+        state,
+        {
+          mode: "search",
+          selection: [{ guildId: "1", nodeId: "11" }],
+          search: async (places) => {
+            const result = await service.candidates({
+              places,
+              condition: { type: "regex", value: "1件目" },
+              includeHistory: false,
+            });
+            if (!result.ok) throw Error(result.code);
+            return {
+              candidates: true,
+              indexPending: false,
+              ids: (async function* () {
+                for await (const id of result.ids) {
+                  yield id;
+                  state.records.delete(kind === "一致した" ? "1040" : "1041");
+                }
+              })(),
+            };
+          },
+        },
+        { snapshot: true },
+      );
+    } catch (error) {
+      state.errors.push(error);
+    }
+  },
+);
+
+Then("正本の版の一致に応じて「{word}」", ({ archiveExport }, result: string) => {
+  const state = archiveExport.state as ExportContext;
+  if (result === "一致投稿を出力する") {
+    expect(state.result?.messages.map((record) => record.id)).toEqual(["1040"]);
+    expect(state.zip.finished).toBe(true);
+  } else {
+    expect(state.errors).toHaveLength(1);
+    expect(state.errors[0]).toMatchObject({ name: "ExportAbortedError", reason: "erased" });
+    expect(state.zip.entries.has("manifest.json")).toBe(false);
+  }
 });

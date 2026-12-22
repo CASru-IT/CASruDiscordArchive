@@ -4,6 +4,7 @@ import { buildApp } from "../apps/api/src/app.js";
 import type { Feedback } from "../tools/confirmation.ts";
 import { environment, sessionId } from "../tools/environment.ts";
 import type { Demo } from "./deployment.ts";
+import { reusable, type SharedDemo } from "./environments.ts";
 
 export const test = base.extend<
   {
@@ -36,7 +37,7 @@ export const test = base.extend<
     archive: { blocked: Set<string>; calls: number; results: string[] };
     scope: { guild?: import("../packages/scope/src/index.js").Guild; selected?: string[] };
   },
-  { demoImage: string }
+  { demoImage: string; sharedDemo: SharedDemo }
 >({
   demoImage: [
     async ({}, use) => {
@@ -56,14 +57,22 @@ export const test = base.extend<
   gate: async ({}, use) =>
     use({ pr: 0, sha: "", branch: "", requested: false, checked: false, pending: true }),
   mergeLog: async ({}, use) => use([]),
-  demo: [
+  sharedDemo: [
     async ({ demoImage }, use) => {
-      const env = environment(sessionId("verify"));
+      const shared = reusable(demoImage);
       try {
-        await use({ env, image: demoImage, url: await env.up(demoImage, ["web"]) });
+        await use(shared);
       } finally {
-        env.dispose();
+        shared.dispose();
       }
+    },
+    { scope: "worker", timeout: 300000 },
+  ],
+  demo: [
+    async ({ sharedDemo }, use, testInfo) => {
+      const { demo, disturbed } = await sharedDemo.lend();
+      await use(demo);
+      if (disturbed() || testInfo.status !== testInfo.expectedStatus) sharedDemo.dispose();
     },
     { timeout: 300000 },
   ],

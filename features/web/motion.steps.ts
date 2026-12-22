@@ -92,3 +92,34 @@ Then("応答後のログインは維持される", async ({ page }) => {
   await page.reload();
   await expect(page.getByRole("navigation", { name: "サーバー" })).toBeVisible();
 });
+
+When("ログアウトが失敗する", async ({ page }) => {
+  let failed = false;
+  await page.route("**/api/session", async (route) => {
+    if (route.request().method() === "DELETE" && !failed) {
+      failed = true;
+      await route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "failed" }),
+      });
+    } else await route.continue();
+  });
+  await page.getByRole("button", { name: "ログアウト", exact: true }).click();
+});
+Then("セッションが残る可能性を知らせ再試行後はログイン画面が維持される", async ({ page }) => {
+  await expect(page.getByRole("heading", { name: "管理画面にログイン" })).toBeVisible();
+  await expect(
+    page.getByText(
+      "ログアウトに失敗しました。セッションが有効な可能性があります。再試行してください。",
+    ),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "ログアウトを再試行" }).click();
+  await expect(
+    page.getByText(
+      "ログアウトに失敗しました。セッションが有効な可能性があります。再試行してください。",
+    ),
+  ).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "管理画面にログイン" })).toBeVisible();
+});

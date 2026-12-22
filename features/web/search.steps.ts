@@ -1316,6 +1316,33 @@ When("多数の投稿を検索し会話の展開中に該当投稿を取得す�
       ),
     )
     .toBe(true);
+  for (const fraction of [0.5, 0.75, 0.95]) {
+    await conversation.evaluate((el, fraction) => {
+      const animation = el
+        .getAnimations()
+        .find((a) => a instanceof CSSTransition && a.transitionProperty === "flex-grow");
+      if (!animation) throw Error("会話の展開がありません");
+      animation.pause();
+      animation.currentTime = 100_000 * fraction;
+    }, fraction);
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+    const position = await highlighted(page).evaluate((el) => {
+      const target = el.getBoundingClientRect();
+      const parent = el.closest(".conversation")?.getBoundingClientRect();
+      if (!parent) throw Error("会話領域がありません");
+      return {
+        offset: Math.abs((target.top + target.bottom - parent.top - parent.bottom) / 2),
+        visible: target.top >= parent.top && target.bottom <= parent.bottom,
+      };
+    });
+    expect(position.visible).toBe(true);
+    expect(position.offset).toBeLessThanOrEqual(2);
+  }
   await conversation.evaluate((el) => {
     const animation = el
       .getAnimations()

@@ -39,7 +39,7 @@ export function searchIndex(
     if (
       !data._shards ||
       data._shards.failed !== 0 ||
-      data._shards.successful + data._shards.skipped !== data._shards.total
+      data._shards.successful + (data._shards.skipped ?? 0) !== data._shards.total
     )
       throw new SearchError("unavailable");
   }

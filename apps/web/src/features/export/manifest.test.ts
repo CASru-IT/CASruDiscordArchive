@@ -97,3 +97,78 @@ it("1万件の欠損を含む大きな正常manifestを読む", async () => {
     indexPending: false,
   });
 });
+
+it.skipIf(!process.env.CASRU_MEASURE_ZIP)("多数添付ZIP64の部分読み取りを計測する", async () => {
+  const { Uint8ArrayReader } = await import("@zip.js/zip.js");
+  const writer = new ZipWriter(new BlobWriter(), { zip64: true, useWebWorkers: false });
+  const payload = new Uint8Array(65536).fill(42);
+  for (let i = 0; i < 1000; i++)
+    await writer.add(`files/${i}/1`, new Uint8ArrayReader(payload), { level: 0 });
+  await writer.add("messages.json", new TextReader("[]"));
+  const missing = Array.from({ length: 10000 }, (_, i) => ({
+    messageId: String(i),
+    attachmentId: String(i),
+    name: "合成添付ファイル名".repeat(3),
+    status: "oversize",
+  }));
+  const json = JSON.stringify({
+    ...base,
+    version: 1,
+    complete: false,
+    indexPending: false,
+    missingAttachments: missing,
+  });
+  await writer.add("manifest.json", new TextReader(json));
+  const source = await writer.close();
+  let read = 0;
+  let peak = process.memoryUsage().heapUsed;
+  const sample = () => {
+    peak = Math.max(peak, process.memoryUsage().heapUsed);
+  };
+  class MeasuredBlob extends Blob {
+    override slice(start?: number, end?: number, type?: string): Blob {
+      const part = super.slice(start, end, type);
+      const arrayBuffer = part.arrayBuffer.bind(part);
+      part.arrayBuffer = async () => {
+        const data = await arrayBuffer();
+        read += data.byteLength;
+        sample();
+        return data;
+      };
+      const stream = part.stream.bind(part);
+      part.stream = () =>
+        stream().pipeThrough(
+          new TransformStream({
+            transform(chunk, controller) {
+              read += chunk.byteLength;
+              sample();
+              controller.enqueue(chunk);
+            },
+          }),
+        );
+      return part;
+    }
+  }
+  const file = new MeasuredBlob([source]);
+  globalThis.gc?.();
+  const baseline = process.memoryUsage().heapUsed;
+  peak = baseline;
+  const timer = setInterval(sample, 1);
+  const result = await readManifest(file, signal());
+  sample();
+  clearInterval(timer);
+  console.log(
+    JSON.stringify({
+      archiveBytes: file.size,
+      manifestBytes: Buffer.byteLength(json),
+      sourceReadBytes: read,
+      heapBaseline: baseline,
+      sampledHeapPeak: peak,
+      sampledHeapIncrease: peak - baseline,
+      entries: 1002,
+      status: result.status,
+    }),
+  );
+  expect(result.status).toBe("saved");
+  expect(read).toBeLessThan(file.size / 2);
+});

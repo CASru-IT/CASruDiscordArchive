@@ -99,3 +99,38 @@ it("中断済みなら保存先を開かない", async () => {
   ).toBe("interrupted");
   expect(sink.events).toEqual([]);
 });
+
+it.each(["write", "before-close", "during-close"] as const)(
+  "%s の中断と実ファイル状態",
+  async (stage) => {
+    const controller = new AbortController();
+    let committed = false;
+    let aborted = false;
+    let writes = 0;
+    const response = zip((c) => {
+      if (stage === "before-close") controller.abort();
+      c.close();
+    });
+    const result = await (await load())(
+      response,
+      async () => ({
+        write: async () => {
+          if (++writes === 1 && stage === "write") controller.abort();
+        },
+        close: async () => {
+          if (stage === "during-close") controller.abort();
+          committed = true;
+        },
+        abort: async () => {
+          aborted = true;
+        },
+      }),
+      controller.signal,
+    );
+    expect({ result, committed, aborted }).toEqual(
+      stage === "during-close"
+        ? { result: "saved", committed: true, aborted: false }
+        : { result: "interrupted", committed: false, aborted: true },
+    );
+  },
+);

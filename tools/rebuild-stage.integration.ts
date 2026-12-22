@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import { indexCatalog, readForIndex } from "@casru/archive/postgres";
 import { connect } from "@casru/db";
 import { project } from "@casru/search";
+import { indexDocument, indexGeneration } from "@casru/search/opensearch";
 import { beginRebuild } from "./rebuild.ts";
 
 if (process.env.APP_ENV !== "verify") throw Error("検証環境専用です");
@@ -12,6 +13,8 @@ const catalog = indexCatalog(db);
 
 async function compare(indexName: string, erasedIds: string[]) {
   if (!/^[a-z0-9-]+$/.test(indexName)) throw Error("索引名が不正です");
+  const generation = await indexGeneration(base, indexName);
+  assert.notEqual(generation, "missing");
   const rows = await sql<{ id: string }[]>`select id from messages order by id`;
   assert(rows.length > 0, "比較対象の投稿がありません");
   for (const id of [...rows.map((row) => row.id), ...erasedIds]) {
@@ -20,7 +23,8 @@ async function compare(indexName: string, erasedIds: string[]) {
     const body = (await response.json()) as { _source: unknown };
     const expected = project(await readForIndex(db, id));
     if (erasedIds.includes(id)) assert.deepEqual(expected, { id, erased: true });
-    assert.deepEqual(body._source, expected);
+    if (generation === "missing") throw Error("索引がありません");
+    assert.deepEqual(body._source, indexDocument(expected, generation));
   }
   const refreshed = await fetch(`${base}/${indexName}/_refresh`, { method: "POST" });
   assert.equal(refreshed.ok, true);

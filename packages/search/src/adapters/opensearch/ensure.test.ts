@@ -104,3 +104,18 @@ it("再構築中に旧索引が消えたことを新旧定義の不一致と区�
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
   await expect(indexGeneration("http://search:9200", "posts")).resolves.toBe("missing");
 });
+it("索引世代の通信失敗は内容を漏らさず更新番号付きの失敗を記録する", async () => {
+  const { indexGeneration } = await import("./index.js");
+  const report = vi.fn();
+  await expect(
+    indexGeneration("http://search:9200", "posts", {
+      sequence: 7n,
+      report,
+      request: async () => {
+        throw Error("非公開本文と投稿者");
+      },
+    }),
+  ).rejects.toThrow();
+  expect(report).toHaveBeenCalledWith({ kind: "transport", status: null, sequence: "7" });
+  expect(JSON.stringify(report.mock.calls)).not.toContain("非公開本文と投稿者");
+});

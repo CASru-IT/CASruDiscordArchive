@@ -431,3 +431,18 @@
 .search-status[role="alert"] {
   color: #efa09c;
 }
+.results-title .export-results {
+  font-size: 12px;
+  color: #e1e1e4;
+  background: #1e1e21;
+  padding: 6px 10px;
+  border: 1px solid #303034;
+  transition:
+    opacity var(--motion),
+    background var(--motion);
+}
+@starting-style {
+  .results-title .export-results {
+    opacity: 0;
+  }
+}

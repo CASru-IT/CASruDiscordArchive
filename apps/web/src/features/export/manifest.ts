@@ -21,15 +21,28 @@ class BoundedWriter extends Uint8ArrayWriter {
   }
 }
 
+function validId(value: unknown) {
+  return typeof value === "string" && value.trim().length > 0;
+}
+function validLocation(value: unknown, key: "nodeId" | "channelId") {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Record<string, unknown>;
+  return (
+    validId(item.guildId) && (validId(item[key]) || (key === "nodeId" && item.nodeId === null))
+  );
+}
+
 export async function readManifest(file: Blob, signal: AbortSignal): Promise<ExportOutcome> {
   const zip = new ZipReader(new BoundedReader(file), { useWebWorkers: false });
   try {
     let found: Awaited<ReturnType<typeof zip.getEntries>>[number] | undefined;
     let count = 0;
     let messages = false;
+    let fileCount = 0;
     for await (const entry of zip.getEntriesGenerator({ signal })) {
       if (signal.aborted) return { status: "interrupted" };
       if (++count > 100000) throw new Error("項目数の上限を超えました");
+      if (!entry.directory && /^files\/[^/]+\/[^/]+$/.test(entry.filename)) fileCount++;
       if (entry.filename === "messages.json") {
         if (messages || entry.directory) throw new Error("messagesが不正です");
         messages = true;
@@ -61,14 +74,14 @@ export async function readManifest(file: Blob, signal: AbortSignal): Promise<Exp
       value.version !== 1 ||
       (value.source !== "hierarchy" && value.source !== "search") ||
       !Array.isArray(value.selection) ||
-      !value.selection.every(
-        (item: unknown) =>
-          !!item &&
-          typeof item === "object" &&
-          typeof (item as Record<string, unknown>).guildId === "string" &&
-          (typeof (item as Record<string, unknown>).nodeId === "string" ||
-            (item as Record<string, unknown>).nodeId === null),
-      ) ||
+      value.selection.length === 0 ||
+      !value.selection.every((item: unknown) => validLocation(item, "nodeId")) ||
+      !Array.isArray(value.places) ||
+      !value.places.every((item: unknown) => validLocation(item, "channelId")) ||
+      typeof value.includeThreads !== "boolean" ||
+      typeof value.exportedAt !== "string" ||
+      new Date(value.exportedAt).toISOString() !== value.exportedAt ||
+      value.fileCount !== fileCount ||
       !Number.isSafeInteger(value.messageCount) ||
       (value.messageCount as number) < 0 ||
       typeof value.complete !== "boolean" ||

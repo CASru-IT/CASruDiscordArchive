@@ -191,6 +191,7 @@ export function Search({
   const searchError = view.result.kind !== "ok" && view.result.kind !== "idle";
   const activeRoots = view.draft.roots ?? [{ guildId: guild.id, nodeId: node.id }];
   const clearSearch = () => {
+    exporter.clearSearch();
     nav.closeSearch();
     clearHighlight();
     setShowScopes(false);
@@ -404,6 +405,31 @@ export function Search({
           <h3>
             検索結果 <CrossfadeText>{count}</CrossfadeText>
           </h3>
+          {view.result.kind === "ok" && !view.loading && view.exportScope && (
+            <button
+              type="button"
+              className="export-results"
+              disabled={exporter.snapshot().pending}
+              onClick={() => {
+                const scope = view.exportScope;
+                if (!scope || view.result.kind !== "ok") return;
+                const criteria = buildSearchCriteria({
+                  draft: scope.draft,
+                  places: scope.places,
+                  cursor: null,
+                });
+                exporter.chooseSearch({
+                  ...criteria,
+                  places: scope.places,
+                  indexPending: view.result.indexLag,
+                });
+                setExportMode(true);
+                openExport();
+              }}
+            >
+              検索結果を書き出す
+            </button>
+          )}
           <button
             type="button"
             aria-label="検索を閉じる"
@@ -421,29 +447,6 @@ export function Search({
         >
           <CrossfadeText>{searchStatus}</CrossfadeText>
         </p>
-        {view.result.kind === "ok" && !view.loading && view.exportScope && (
-          <button
-            type="button"
-            onClick={() => {
-              const scope = view.exportScope;
-              if (!scope || view.result.kind !== "ok") return;
-              const criteria = buildSearchCriteria({
-                draft: scope.draft,
-                places: scope.places,
-                cursor: null,
-              });
-              exporter.chooseSearch({
-                ...criteria,
-                places: scope.places,
-                indexPending: view.result.indexLag,
-              });
-              setExportMode(true);
-              openExport();
-            }}
-          >
-            検索結果を書き出す
-          </button>
-        )}
         {view.result.kind === "ok" && (
           <>
             {view.result.hits.map((hit) => (

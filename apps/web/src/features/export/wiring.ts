@@ -29,17 +29,25 @@ export function createExportController({
       ...(fetcher ? { fetcher } : {}),
     }),
   });
-  let picking = false;
+  let picking: symbol | undefined;
   return {
-    snapshot: () => ({ ...exporter.snapshot(), pending: picking || exporter.snapshot().pending }),
-    beginPicking() {
-      if (picking || exporter.snapshot().pending || exporter.snapshot().problem) return false;
-      picking = true;
-      onChange();
-      return true;
+    snapshot() {
+      const view = exporter.snapshot();
+      return { ...view, pending: !!picking || view.pending };
     },
-    cancelPicking() {
-      picking = false;
+    beginPicking() {
+      const view = exporter.snapshot();
+      if (picking || view.pending || view.problem) return false;
+      picking = Symbol("保存先");
+      onChange();
+      return picking;
+    },
+    isPicking(ticket: symbol) {
+      return ticket === picking;
+    },
+    cancelPicking(ticket: symbol | undefined = picking) {
+      if (!picking || ticket !== picking) return;
+      picking = undefined;
       onChange();
     },
     chooseSearch(search: ConfirmedSearch) {
@@ -49,8 +57,8 @@ export function createExportController({
     },
     clearSearch() {
       if (exporter.snapshot().source !== "search") return;
-      picking = false;
-      exporter.invalidateSession();
+      picking = undefined;
+      exporter.clearSearch();
       onChange();
     },
     toggle(guildId: string, nodeId: string | null) {
@@ -63,8 +71,9 @@ export function createExportController({
       for (const item of exporter.snapshot().selection) exporter.toggle(item.guildId, item.nodeId);
       onChange();
     },
-    async start() {
-      picking = false;
+    async start(ticket?: symbol) {
+      if (ticket !== picking) return false;
+      picking = undefined;
       const task = exporter.start();
       onChange();
       try {
@@ -74,7 +83,7 @@ export function createExportController({
       }
     },
     invalidateSession() {
-      picking = false;
+      picking = undefined;
       exporter.invalidateSession();
       onChange();
     },

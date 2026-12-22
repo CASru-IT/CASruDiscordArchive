@@ -1,6 +1,7 @@
 import type { Guild } from "@casru/api-client";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { ApiError } from "../../client";
+import { useBackfill } from "../backfill/Backfill";
 import type { ArchiveSink } from "./download";
 import { readManifest } from "./manifest";
 import { createExportController } from "./wiring";
@@ -10,7 +11,12 @@ function useController(
   fail: (error: unknown) => void,
   register: (invalidate: (() => void) | null) => void,
 ) {
-  const [exportMode, setExportMode] = useState(false);
+  const { setManual } = useBackfill();
+  const [exportMode, changeExportMode] = useState(false);
+  function setExportMode(active: boolean) {
+    if (active) setManual(false);
+    changeExportMode(active);
+  }
   const [, update] = useState(0);
   const currentGuilds = useRef(guilds);
   currentGuilds.current = guilds;
@@ -19,8 +25,6 @@ function useController(
     createWritable: () => Promise<ArchiveSink>;
     getFile: () => Promise<File>;
   } | null>(null);
-  const generation = useRef(0);
-  const picking = useRef(false);
   const [exporter] = useState(() =>
     createExportController({
       guilds: () => currentGuilds.current,
@@ -42,10 +46,8 @@ function useController(
   );
   useEffect(() => {
     const invalidate = () => {
-      generation.current++;
       handleRef.current = null;
       sink.current = null;
-      picking.current = false;
       exporter.invalidateSession();
     };
     register(invalidate);
@@ -55,7 +57,6 @@ function useController(
     };
   }, [exporter, register]);
   async function startExport() {
-    if (picking.current || exporter.snapshot().pending) return;
     const picker = (
       window as unknown as {
         showSaveFilePicker?: (
@@ -67,26 +68,22 @@ function useController(
       fail(new Error("このブラウザーでは保存先を選べません"));
       return;
     }
-    if (!exporter.beginPicking()) return;
-    const current = generation.current;
-    picking.current = true;
+    const ticket = exporter.beginPicking();
+    if (!ticket) return;
     try {
       const handle = await picker.call(window, {
         suggestedName: "archive.zip",
         types: [{ description: "ZIP", accept: { "application/zip": [".zip"] } }],
       });
-      if (current !== generation.current) return;
+      if (!exporter.isPicking(ticket)) return;
       handleRef.current = handle;
       sink.current = () => handle.createWritable();
-      await exporter.start();
+      await exporter.start(ticket);
     } catch (error) {
-      if (current !== generation.current) return;
+      if (!exporter.isPicking(ticket)) return;
       if (!(error instanceof DOMException && error.name === "AbortError")) fail(error);
     } finally {
-      if (current === generation.current) {
-        picking.current = false;
-        exporter.cancelPicking();
-      }
+      exporter.cancelPicking(ticket);
     }
   }
   return { exportMode, setExportMode, exporter, startExport };

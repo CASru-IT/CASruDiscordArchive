@@ -1,0 +1,34 @@
+.export .export-origin {
+  font-size: 11px;
+  color: #b8b8bf;
+  background: #19191c;
+  padding: 4px 7px;
+  border-radius: 6px;
+}
+.export ul {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.65;
+}
+.export li {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  transition: opacity var(--motion);
+}
+@starting-style {
+  .export li {
+    opacity: 0;
+  }
+}
+.export .primary {
+  width: 100%;
+  margin-top: 12px;
+}
+.export [aria-label="書き出しの結果"] {
+  padding: 0;
+  border: none;
+  margin-top: 12px;
+}

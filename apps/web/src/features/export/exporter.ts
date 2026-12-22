@@ -66,14 +66,17 @@ export const createExporter: ExporterModule["createExporter"] = ({
   let source: ExportView["source"] = "places";
   let pending: AbortController | null = null;
   let result: ExportView["result"] = null;
-  function invalidateSession() {
+  function resetSource() {
     const previous = pending;
     pending = null;
-    selection = [];
     search = null;
     source = "places";
     result = null;
     previous?.abort();
+  }
+  function invalidateSession() {
+    selection = [];
+    resetSource();
   }
   function snapshot(): ExportView {
     const all = guilds();
@@ -100,11 +103,11 @@ export const createExporter: ExporterModule["createExporter"] = ({
     snapshot,
     toggle(guildId, nodeId) {
       if (pending) return;
+      resetSource();
       const exists = selection.some((item) => item.guildId === guildId && item.nodeId === nodeId);
       selection = exists
         ? selection.filter((item) => item.guildId !== guildId || item.nodeId !== nodeId)
         : [...selection, { guildId, nodeId }];
-      result = null;
     },
     chooseSearch(value) {
       if (!pending) {
@@ -114,10 +117,10 @@ export const createExporter: ExporterModule["createExporter"] = ({
       }
     },
     choosePlaces() {
-      if (!pending) {
-        source = "places";
-        result = null;
-      }
+      if (!pending) resetSource();
+    },
+    clearSearch() {
+      if (source === "search") resetSource();
     },
     async start() {
       if (pending || snapshot().problem) return false;

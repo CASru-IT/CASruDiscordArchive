@@ -1,6 +1,7 @@
 import { CrossfadeText } from "../../components/CrossfadeText";
 import type { ExportView } from "./contract";
 import { useExport } from "./ExportContext";
+import "./ExportPanel.css";
 
 type Props = {
   view: ExportView;
@@ -25,6 +26,9 @@ export function ExportPanel({ view, start, active = true }: Props) {
           <strong>
             <CrossfadeText>書き出す対象</CrossfadeText>
           </strong>
+          <span className="export-origin">
+            <CrossfadeText>{view.source === "search" ? "検索結果" : "選択した場所"}</CrossfadeText>
+          </span>
         </div>
         <ul aria-label="書き出す対象">
           {view.places.map((place) => (
@@ -34,7 +38,12 @@ export function ExportPanel({ view, start, active = true }: Props) {
         {view.problem && <p>{view.problem}</p>}
         {view.problem && view.selection.length > 0 && <ClearSelection pending={view.pending} />}
         {view.caution && <p>{view.caution}</p>}
-        <button type="button" disabled={view.pending || !!view.problem} onClick={start}>
+        <button
+          className="primary"
+          type="button"
+          disabled={view.pending || !!view.problem}
+          onClick={start}
+        >
           <CrossfadeText>{view.pending ? "書き出し中…" : "ZIPを保存"}</CrossfadeText>
         </button>
         <section aria-label="書き出しの結果">

@@ -45,6 +45,7 @@ export type Exporter = {
   toggle: (guildId: string, nodeId: string | null) => void;
   chooseSearch: (search: ConfirmedSearch) => void;
   choosePlaces: () => void;
+  clearSearch: () => void;
   // Resolves once the outcome is reflected. false: nothing was started, or the result was dropped.
   start: () => Promise<boolean>;
   invalidateSession: () => void;

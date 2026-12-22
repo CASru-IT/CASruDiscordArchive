@@ -55,17 +55,10 @@ export function Settings({ guild, node, open, busy, fail, close, enable, change 
           >
             手動取得
           </button>
+          <button type="button" aria-pressed={exportMode} onClick={() => setExportMode(true)}>
+            書き出し
+          </button>
         </div>
-        <button
-          type="button"
-          aria-pressed={exportMode}
-          onClick={() => {
-            setManual(false);
-            setExportMode(true);
-          }}
-        >
-          書き出し
-        </button>
         <button type="button" onClick={close} aria-label="保存設定を閉じる">
           <X size={17} />
         </button>

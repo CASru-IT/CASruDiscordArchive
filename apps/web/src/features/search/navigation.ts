@@ -282,6 +282,10 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
       state.candidates.open = false;
     },
     submit: async () => {
+      sequence++;
+      request = null;
+      state.loading = false;
+      state.exportScope = null;
       const draft = structuredClone(state.draft);
       const parsed = draft.query ? parseSearchInput(draft.query) : null;
       if (parsed && !parsed.ok) {
@@ -309,7 +313,6 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
       state.draft.roots = structuredClone(roots);
       submittedDraft = structuredClone(state.draft);
       request = { draft, places: scope.places, cursor: null };
-      state.exportScope = null;
       state.result = { kind: "idle" };
       state.scrollTop = 0;
       state.focusedHitId = null;

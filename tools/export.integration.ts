@@ -549,6 +549,41 @@ try {
   } finally {
     await filtered.close();
   }
+  await save({
+    kind: "create",
+    guildId,
+    channelId,
+    id: "9481",
+    author: "合成",
+    content: "未列挙の検索対象",
+    createdAt: new Date(Date.now() + 5900).toISOString(),
+    reference: null,
+    attachments: [],
+  });
+  const later = await prepareGuard(sql, [{ guildId, channelId }]);
+  try {
+    await later.select(
+      (async function* () {
+        yield "9";
+        await postgres.erase(db, storage, guildId, channelId, "9481", false);
+        await save({
+          kind: "create",
+          guildId,
+          channelId,
+          id: "9481",
+          author: "合成",
+          content: "再取得",
+          createdAt: new Date(Date.now() + 5900).toISOString(),
+          reference: null,
+          attachments: [],
+        });
+        yield "9481";
+      })(),
+    );
+    assert.equal(await later.check(), true, "検索候補をまだ読んでいない間の消去と再取得を検知する");
+  } finally {
+    await later.close();
+  }
   // 後続の従来ガード試験に新しい世代を使用する。
   const related = erasureGuard(db);
   const unrelated = erasureGuard(db);

@@ -92,11 +92,11 @@ export async function verifySearch(
   env.compose("pause", "search");
   let interrupted: Awaited<ReturnType<typeof post>>;
   try {
-    interrupted = await post("403");
+    interrupted = await post("411");
     await until(
       () =>
         query(
-          `select count(*) from search_outbox where message_id='${interrupted.id}' and attempts>0 and next_attempt>now()`,
+          `select count(*) from search_outbox where message_id='${interrupted.id}' and attempts=1 and last_failure is null and next_attempt>now()+interval '30 seconds'`,
         ) !== "0",
       "処理中の依頼なし",
       7000,

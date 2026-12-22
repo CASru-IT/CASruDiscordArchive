@@ -269,7 +269,11 @@ When("「議事録」を書き出し、応答が届く前にログアウトす�
   await save(page).click();
   await held.ready;
   await button(page, "ログアウト").click();
-  // A screen that gives up the transfer never receives the held response. Either end is enough.
+  expect(await login(page).isVisible()).toBe(true);
+  expect(await targets(page).count()).toBe(0);
+  expect(await outcome(page).count()).toBe(0);
+  expect(downloads).toEqual([]);
+  // A cancelled transfer cannot receive the response; still release the route in either case.
   pending.set(page, { downloads, settle: () => Promise.race([held.release(), cancelled]) });
 });
 async function expectNothingLeft(page: Page) {
@@ -280,12 +284,10 @@ async function expectNothingLeft(page: Page) {
 Then("直ちに書き出す対象が消え、遅れて応答が届いても対象もZIPも現れない", async ({ page }) => {
   const late = pending.get(page);
   if (!late) throw Error("応答を保留していません");
-  expect(await login(page).isVisible()).toBe(true);
-  expect(await targets(page).count()).toBe(0);
-  expect(await outcome(page).count()).toBe(0);
-  expect(late.downloads).toEqual([]);
   await late.settle();
   await expectNothingLeft(page);
+  await expect(targets(page)).toHaveCount(0);
+  await expect(outcome(page)).toHaveCount(0);
   expect(late.downloads).toEqual([]);
 });
 Then("ログインし直しても、前の対象と結果は残っていない", async ({ page, demo }) => {

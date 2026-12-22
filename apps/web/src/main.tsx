@@ -149,6 +149,7 @@ function App() {
             fail={fail}
           />
           <Settings
+            guilds={guilds ?? []}
             fail={fail}
             guild={guild}
             node={node}

@@ -34,6 +34,10 @@ export async function verify() {
   try {
     first.build();
     const firstUrl = await first.up();
+    assert.match(
+      search(first, "http://localhost:9200/_cat/plugins?h=component"),
+      /analysis-kuromoji/,
+    );
     const migrations = query(first, "SELECT count(*) FROM drizzle.__drizzle_migrations");
     assert.ok(Number(migrations) > 0);
     first.compose("stop", "bot");
@@ -63,6 +67,7 @@ export async function verify() {
     checkJobs();
     query(first, "CREATE TABLE test_probe(id int); INSERT INTO test_probe VALUES(1)");
     attachment(first, "require('node:fs').writeFileSync('/attachments/probe','synthetic')");
+    search(first, "-X", "PUT", "http://localhost:9200/probe");
     search(
       first,
       "-H",

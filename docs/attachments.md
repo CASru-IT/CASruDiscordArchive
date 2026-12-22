@@ -25,4 +25,4 @@
 
 [0004_attachments.sql](../infra/migrations/0004_attachments.sql) は3つのテーブルと版の継承情報を追加する。既存の版を保持し、旧アプリに切り戻す場合もテーブルとボリュームを残す。旧版は添付を保存しない。
 
-`pnpm check` で[制限と通知の受け入れ条件](../features/discord/attachments.feature)を確認する。`pnpm dev:verify` は[合成ファイルでの試験](../tools/files.integration.ts)を行う。未保存理由の変化を確認し、手動取得で同じ版に本体を補い、認証したAPIから同じバイト列を受け取る。途中の編集が遅れて届いた場合は、後の版が省略した項目だけを補正し、明示した空の本文や添付一覧を上書きしない。後から同じ版を手動取得した場合も、その時点で明示された項目は確定し、以前の版からの継承を止める。
+`pnpm check` で[制限と通知の受け入れ条件](../features/discord/attachments.feature)を確認する。[上限の変更・転送失敗・中断の後に補った結果](../features/backfill/capture.feature)は[使い捨ての環境](../features/AGENTS.md)で試す。`pnpm dev:verify` は[合成ファイルでの試験](../tools/files.integration.ts)を行う。未保存理由の変化を確認し、手動取得で同じ版に本体を補い、認証したAPIから同じバイト列を受け取る。途中の編集が遅れて届いた場合は、後の版が省略した項目だけを補正し、明示した空の本文や添付一覧を上書きしない。後から同じ版を手動取得した場合も、その時点で明示された項目は確定し、以前の版からの継承を止める。

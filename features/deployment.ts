@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import type { JobProgress } from "@casru/backfill";
 import { expect } from "@playwright/test";
 import { login } from "../tools/auth.integration.ts";
 import type { environment } from "../tools/environment.ts";
@@ -8,6 +9,7 @@ export type Demo = {
   env: ReturnType<typeof environment>;
   url: string;
   cookie?: string;
+  jobId?: string;
   messageId?: string | null;
 };
 
@@ -43,19 +45,32 @@ export function query(demo: Demo, sql: string) {
     ...["-At", "-v", "ON_ERROR_STOP=1", "-c", sql],
   );
 }
-type Job = { id: string; state: string };
-export async function fetchHistory(demo: Demo, channelId: string, limit: number | null) {
-  const selection = [{ guildId: channelId[0], nodeId: channelId }];
-  const response = await request(demo, "POST", "backup-jobs", {
-    requestId: randomUUID(),
-    selection,
-    limit,
-  });
-  expect(response.status).toBe(202);
-  const { id } = (await response.json()) as Job;
+export const inBot = (demo: Demo, ...args: string[]) =>
+  demo.env.compose("exec", "-T", "-e", "APP_ENV=verify", "bot", ...args);
+export function stopTransfer(demo: Demo) {
+  const kill = "process.kill(Number(require('node:fs').readFileSync('/tmp/transfer.started')),9)";
+  inBot(demo, "node", "-e", kill);
+}
+export async function requestHistory(demo: Demo, channels: string[], limit: number | null) {
+  const selection = channels.map((nodeId) => ({ guildId: nodeId[0], nodeId }));
+  const requestId = randomUUID();
+  const body = { requestId, selection, limit };
+  expect((await request(demo, "POST", "backup-jobs", body)).status).toBe(202);
+  return requestId;
+}
+export async function readJob(demo: Demo, id: string) {
+  const job = (await read<JobProgress[]>(demo, "backup-jobs")).find((j) => j.id === id);
+  if (!job) throw Error("依頼が見つかりません");
+  return job;
+}
+export async function finishedJob(demo: Demo, id: string) {
   await expect
-    .poll(async () => (await read<Job[]>(demo, "backup-jobs")).find((j) => j.id === id)?.state, {
-      timeout: 60000,
-    })
-    .toBe("completed");
+    .poll(async () => (await readJob(demo, id)).state, { timeout: 60000 })
+    .not.toMatch(/queued|running/);
+  return readJob(demo, id);
+}
+export async function fetchHistory(demo: Demo, channelId: string, limit: number | null) {
+  const job = await finishedJob(demo, await requestHistory(demo, [channelId], limit));
+  expect(job.state).toBe("completed");
+  return job;
 }

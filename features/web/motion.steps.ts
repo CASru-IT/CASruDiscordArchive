@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, type Page } from "@playwright/test";
 import { Then, When } from "../fixtures.ts";
 import { button, expectReducedMotion, holdResponse, watchText } from "./interaction.ts";
@@ -73,4 +74,21 @@ When("「運営」の設定変更後にサーバー一覧の応答を保留し�
 Then("以前のサーバー一覧が届いてもログイン画面が維持される", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "管理画面にログイン" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "サーバー" })).toHaveCount(0);
+});
+
+When("ログアウト応答を保留して再ログインを試みる", async ({ page, demo }) => {
+  const held = await holdResponse(page, "**/api/session");
+  await page.getByRole("button", { name: "ログアウト" }).click();
+  await held.ready;
+  await expect(page.getByRole("heading", { name: "管理画面にログイン" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "サーバー" })).toHaveCount(0);
+  await page.getByLabel("パスワード").fill(readFileSync(demo.env.adminSecret, "utf8").trim());
+  await expect(page.getByRole("button", { name: "ログイン" })).toBeDisabled({ timeout: 2000 });
+  await held.release();
+  await page.getByRole("button", { name: "ログイン" }).click();
+});
+Then("応答後のログインは維持される", async ({ page }) => {
+  await expect(page.getByRole("navigation", { name: "サーバー" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("navigation", { name: "サーバー" })).toBeVisible();
 });

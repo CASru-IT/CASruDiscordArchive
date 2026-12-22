@@ -759,14 +759,20 @@ When("検索欄のエラーを出して消し、範囲を外して会話を開�
   await expect(input).toHaveAttribute("aria-invalid", "false");
   const scope = page.getByRole("region", { name: "検索範囲" });
   const initialHeight = await scope.evaluate((el) => el.getBoundingClientRect().height);
+  await page.addStyleTag({
+    content: '.search-scope-chip[data-leaving="true"] { animation-play-state: paused !important; }',
+  });
   const remove = scope.getByRole("button").first();
   await remove.click();
   const leaving = scope.locator('[data-leaving="true"]');
   await expect(leaving).toHaveCount(1);
   await expect(leaving).toHaveAttribute("inert", "");
-  expect(
-    await leaving.evaluate((el) => el.getAnimations().some((a) => a.playState === "running")),
-  ).toBe(true);
+  await leaving.evaluate((el) => {
+    const animation = el.getAnimations()[0];
+    if (!animation) throw Error("範囲の退場アニメーションがありません");
+    animation.currentTime = Number(animation.effect?.getTiming().duration) / 2;
+    animation.finish();
+  });
   await expect
     .poll(() => scope.evaluate((el) => el.getBoundingClientRect().height))
     .toBe(initialHeight);
@@ -789,6 +795,7 @@ When(
     await waitForSearchIndex(demo);
     const term = await displayedTerm(page);
     await search(page, term);
+    await page.addStyleTag({ content: ".search-return { transition-duration: 100s !important; }" });
     await page.evaluate(() => {
       const element = document.querySelector<HTMLElement>(".search-return");
       if (!element) throw Error("戻る導線がありません");
@@ -796,15 +803,17 @@ When(
       new MutationObserver(() => {
         if (element.dataset.visible !== "true") return;
         requestAnimationFrame(() => {
-          const animation = element
-            .getAnimations()
-            .find((a) => a.effect?.getTiming().duration !== 0);
+          const animations = element.getAnimations();
+          const animation = animations.find(
+            (a) => a instanceof CSSTransition && a.transitionProperty === "grid-template-rows",
+          );
           if (!animation) return;
           animation.pause();
           const duration = Number(animation.effect?.getTiming().duration);
           animation.currentTime = duration / 2;
           const middle = element.getBoundingClientRect().height;
           animation.finish();
+          for (const other of animations) if (other !== animation) other.finish();
           const end = element.getBoundingClientRect().height;
           state.returnMotion = { middle, end };
         });

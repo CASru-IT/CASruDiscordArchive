@@ -62,3 +62,7 @@ it("途中の式と未知の条件を拒否して原因を示す", () => {
   for (const input of ["学祭 OR", "(学祭", "from:", "unknown:値", "history:maybe"])
     expect(parseSearchInput(input)).toMatchObject({ ok: false, message: expect.any(String) });
 });
+it("引用された正規表現のバックスラッシュを保持する", () => {
+  const result = parseSearchInput('regex:"[0-9]\\d+"');
+  expect(result).toMatchObject({ ok: true, condition: { type: "regex", value: "[0-9]\\d+" } });
+});

@@ -16,13 +16,11 @@ const request: SearchRequest = {
   cursor: "next",
 };
 it("範囲と複数の条件と続きの位置を検索APIへ渡す", async () => {
-  const fetcher = vi
-    .spyOn(globalThis, "fetch")
-    .mockResolvedValue(
-      new Response(JSON.stringify({ ok: true, hits: [], nextCursor: null, indexPending: false }), {
-        status: 200,
-      }),
-    );
+  const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    new Response(JSON.stringify({ ok: true, hits: [], nextCursor: null, indexPending: false }), {
+      status: 200,
+    }),
+  );
   try {
     await searchGateway(request);
     const body = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body));
@@ -49,6 +47,42 @@ it("APIの条件拒否を訂正可能なエラーにする", async () => {
     .mockResolvedValue(new Response("{}", { status: 422 }));
   try {
     expect((await searchGateway(request)).status).toBe("rejected");
+  } finally {
+    fetcher.mockRestore();
+  }
+});
+it("検索欄の論理式と正規表現をAPIの条件として渡す", async () => {
+  const fetcher = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, hits: [], nextCursor: null, indexPending: false }), {
+        status: 200,
+      }),
+    );
+  try {
+    await searchGateway({
+      ...request,
+      draft: {
+        ...request.draft,
+        author: undefined,
+        messageId: undefined,
+        query: '(学祭 OR regex:"展示.*準備") AND NOT is:deleted',
+      },
+    });
+    const body = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body));
+    expect(body.condition).toEqual({
+      type: "and",
+      clauses: [
+        {
+          type: "or",
+          clauses: [
+            { type: "text", value: "学祭" },
+            { type: "regex", value: "展示.*準備" },
+          ],
+        },
+        { type: "not", clause: { type: "deleted", value: true } },
+      ],
+    });
   } finally {
     fetcher.mockRestore();
   }

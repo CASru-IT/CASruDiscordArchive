@@ -35,10 +35,13 @@ Then("ドメインとAPIの試験では並列枠を共有できる", ({ $testInf
   }
 });
 
-Then("専用環境の試験を重ねず、失敗したシナリオは再試行せず報告する", ({ $testInfo }) => {
-  const project = $testInfo.config.projects.find((p) => p.name === "integration");
-  expect(project).toBeDefined();
-  expect(project?.workers).toBe(1);
-  expect(project?.retries).toBe(0);
-  expect(String(project?.grep)).toContain("@integration");
-});
+Then(
+  "同じ担当の中でも2件まで同時に動かし、失敗したシナリオは再試行せず報告する",
+  ({ $testInfo }) => {
+    const project = $testInfo.config.projects.find((p) => p.name === "integration");
+    expect(project).toBeDefined();
+    expect(project?.workers).toBe(2);
+    expect(project?.retries).toBe(0);
+    expect(String(project?.grep)).toContain("@integration");
+  },
+);

@@ -108,13 +108,11 @@ it("APIが返す条件の訂正理由を表示できる", async () => {
   }
 });
 it("投稿者候補を検索対象の階層とスレッド指定で取得する", async () => {
-  const fetcher = vi
-    .spyOn(globalThis, "fetch")
-    .mockResolvedValue(
-      new Response(JSON.stringify({ authors: [{ name: "佐藤", guildIds: ["1", "2"] }] }), {
-        status: 200,
-      }),
-    );
+  const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    new Response(JSON.stringify({ authors: [{ name: "佐藤", guildIds: ["1", "2"] }] }), {
+      status: 200,
+    }),
+  );
   try {
     const { searchAuthors } = await import("./gateway");
     expect(

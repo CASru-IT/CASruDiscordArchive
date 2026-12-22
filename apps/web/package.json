@@ -10,6 +10,7 @@
   "dependencies": {
     "@casru/api-client": "workspace:*",
     "@casru/backfill": "workspace:*",
+    "@casru/scope": "workspace:*",
     "@casru/search": "workspace:*",
     "@radix-ui/react-switch": "1.2.6",
     "lucide-react": "1.94.0",

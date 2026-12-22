@@ -175,6 +175,9 @@ importers:
       '@casru/backfill':
         specifier: workspace:*
         version: link:../../packages/backfill
+      '@casru/scope':
+        specifier: workspace:*
+        version: link:../../packages/scope
       '@casru/search':
         specifier: workspace:*
         version: link:../../packages/search

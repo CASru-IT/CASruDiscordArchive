@@ -17,7 +17,7 @@
 
 返信・転送の元投稿から記録するのは種別と取得できたメッセージIDだけ。参照先IDが不明なら未解決として扱う。IDは文字列のまま渡す。本文のない転送について、スナップショットから元の本文や添付を補わない。
 
-`pnpm --filter @casru/bot test` と `pnpm test:bdd` を実行する。実際の権限と取得可否はBotの接続試験で別途確認する。
+`pnpm --filter @casru/bot test` と `pnpm test:bdd` に加え、DBへの保存と取得元の状態変化は[通知から保存までのシナリオ](../features/discord/gateway.feature)を使い捨ての環境で確認する。実際の権限と取得可否はBotの接続試験で別途確認する。
 
 ## 削除通知と取得元の状態
 

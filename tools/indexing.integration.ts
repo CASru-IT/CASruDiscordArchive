@@ -151,30 +151,37 @@ async function races() {
   });
   let editing = 0n;
   async function duringEdit<T>(n: number, start: () => Promise<T>) {
-    let pending: Promise<T> | undefined;
-    await db.transaction(async (tx) => {
-      if (n === 1)
-        await tx.execute(statement.raw("lock table message_revisions in access exclusive mode"));
-      const [connection] = await tx.execute<{ pid: number }>(
-        statement.raw("select pg_backend_pid() as pid"),
-      );
-      assert(connection);
-      await archive.persist(
-        tx,
-        { ...target, kind: "edit", content: String(n), editedAt: at(n) },
-        "manual",
-        (g) => readGuild(tx, g),
-      );
-      const [row] = await tx.execute<{ sequence: string }>(
-        statement`select max(sequence)::text as sequence from search_outbox where message_id=${target.id}`,
-      );
-      assert(row);
-      editing = BigInt(row.sequence);
-      pending = start();
-      await waitForBlock(connection.pid, n === 1 ? "relation" : "advisory");
-    });
+    let pending: Promise<PromiseSettledResult<Awaited<T>>[]> | undefined;
+    try {
+      await db.transaction(async (tx) => {
+        if (n === 1)
+          await tx.execute(statement.raw("lock table message_revisions in access exclusive mode"));
+        const [connection] = await tx.execute<{ pid: number }>(
+          statement.raw("select pg_backend_pid() as pid"),
+        );
+        assert(connection);
+        await archive.persist(
+          tx,
+          { ...target, kind: "edit", content: String(n), editedAt: at(n) },
+          "manual",
+          (g) => readGuild(tx, g),
+        );
+        const [row] = await tx.execute<{ sequence: string }>(
+          statement`select max(sequence)::text as sequence from search_outbox where message_id=${target.id}`,
+        );
+        assert(row);
+        editing = BigInt(row.sequence);
+        pending = Promise.allSettled([start()]);
+        await waitForBlock(connection.pid, n === 1 ? "relation" : "advisory");
+      });
+    } finally {
+      await pending;
+    }
     assert(pending);
-    return pending;
+    const [result] = await pending;
+    assert(result);
+    if (result.status === "rejected") throw result.reason;
+    return result.value;
   }
   const read = () => archive.readForIndex(db, target.id);
   const before = await duringEdit(1, read),
@@ -200,6 +207,7 @@ async function races() {
     assert(edit && following && following > edit);
     assert.deepEqual(extra, []);
   }
+  assert.deepEqual(await read(), { id: target.id, erased: true });
   console.log("OK: consistent snapshot, attachment and erase ordering");
 }
 try {

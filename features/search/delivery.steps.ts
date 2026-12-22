@@ -16,9 +16,10 @@ const document = (demo: Demo) => JSON.parse(curl(demo, `${index}/_doc/${target(d
 const expectDelivered = (demo: Demo) => expect.poll(() => waiting(demo)).toBe(0);
 
 // The search image shares the worker's tag, so later scenarios reuse the cached build.
-async function connect(demo: Demo, services: string[]) {
-  demo.env.compose("build", "search");
-  demo.url = await demo.env.up(demo.image, ["web", ...services]);
+// Building again would replace a running search container.
+const build = (demo: Demo) => demo.env.compose("build", "search");
+async function connect(demo: Demo) {
+  demo.url = await demo.env.up(demo.image, ["web", "search"]);
 }
 type Version = { content: string };
 async function post(demo: Demo) {
@@ -29,8 +30,12 @@ async function post(demo: Demo) {
 const versions = (demo: Demo) => read<Version[]>(demo, `${place}/${target(demo)}`);
 
 Given("検索索引へ投稿を反映できる", async ({ demo }) => {
-  await connect(demo, ["search"]);
-  await expect.poll(() => curl(demo, "-o", "/dev/null", "-w", "%{http_code}", index)).toBe("200");
+  build(demo);
+  await connect(demo);
+  // The index exists before the bot has checked it. Stopping search in between blocks every write.
+  await expect
+    .poll(() => query(demo, "select initialized from search_indexes where state='active'"))
+    .toBe("t");
 });
 Given("検索が止まっている", ({ demo }) => {
   demo.env.compose("stop", "--timeout", "5", "search");
@@ -108,10 +113,10 @@ Then("Botのログから失敗したことは分かるが、本文と投稿者�
 
 Given("定義の違う検索索引が作られている", async ({ demo }) => {
   demo.env.compose("stop", "--timeout", "3", "bot");
-  demo.env.compose("build", "search");
+  build(demo);
   demo.env.compose("up", "--no-deps", "--no-build", "--wait", "--wait-timeout", "210", "search");
   expect(curl(demo, "-f", "-X", "PUT", index)).toContain('"acknowledged":true');
-  await connect(demo, ["search"]);
+  await connect(demo);
 });
 Then("反映を一度も試さずに待ち、検索索引には何も書き込まない", async ({ demo }) => {
   // Each rejected definition is logged. Two more prove that the worker looked again after the post.

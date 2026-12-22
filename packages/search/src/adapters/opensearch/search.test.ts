@@ -1,0 +1,132 @@
+import { describe, expect, it } from "vitest";
+import type { ResolvedSearchQuery } from "../../index.js";
+import * as opensearch from "./index.js";
+
+const base = "http://search.invalid:9200";
+const query: ResolvedSearchQuery = {
+  places: [{ guildId: "1", channelId: "11" }],
+  condition: { type: "text", value: "学祭" },
+  includeHistory: false,
+};
+type Call = { method: string; path: string; params: URLSearchParams; body: unknown };
+type Reply = { status?: number; body: unknown } | Error;
+const shards = { total: 1, successful: 1, skipped: 0, failed: 0 };
+const found = (hits: unknown[], extra = {}) => ({
+  body: { pit_id: "pit-2", timed_out: false, _shards: shards, hits: { hits }, ...extra },
+});
+const failure = (status: number, type: string): Reply => ({
+  status,
+  body: { error: { type, reason: "学祭を含む機密の条件" }, status },
+});
+
+function prepare(...replies: Reply[]) {
+  const calls: Call[] = [];
+  const request: typeof fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    calls.push({
+      method: init?.method ?? "GET",
+      path: url.pathname,
+      params: url.searchParams,
+      body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+    });
+    const reply = replies.shift();
+    if (!reply) throw Error("想定外の通信です");
+    if (reply instanceof Error) throw reply;
+    return Response.json(reply.body, { status: reply.status ?? 200 });
+  };
+  return { calls, index: opensearch.searchIndex(base, async () => "posts-v2", { request }) };
+}
+
+describe("検索の読み取り位置", () => {
+  it("反映済みの投稿を見えるようにしてから、参照中の索引を固定する", async () => {
+    const { calls, index } = prepare(
+      { body: { _shards: shards } },
+      { body: { pit_id: "pit-1", _shards: shards } },
+    );
+    expect(await index.open()).toBe("pit-1");
+    expect(calls.map((call) => [call.method, call.path])).toEqual([
+      ["POST", "/posts-v2/_refresh"],
+      ["POST", "/posts-v2/_search/point_in_time"],
+    ]);
+    expect(calls[1]?.params.get("keep_alive")).toMatch(/^[1-9]\d*[smh]$/);
+  });
+
+  it("一部しか更新・固定できないときは検索を始めない", async () => {
+    const partial = { ...shards, successful: 0, failed: 1 };
+    const refresh = prepare({ body: { _shards: partial } });
+    await expect(refresh.index.open()).rejects.toMatchObject({ code: "unavailable" });
+    const pit = prepare(
+      { body: { _shards: shards } },
+      { body: { pit_id: "pit-1", _shards: partial } },
+    );
+    await expect(pit.index.open()).rejects.toMatchObject({ code: "unavailable" });
+  });
+
+  it("使用中の索引がないときは、期限切れではなく障害とする", async () => {
+    const { index } = prepare(failure(404, "index_not_found_exception"));
+    await expect(index.open()).rejects.toMatchObject({ code: "unavailable" });
+  });
+
+  it("使い終えた読み取り位置を解放する", async () => {
+    const { calls, index } = prepare({ body: { pits: [{ successful: true, pit_id: "pit-2" }] } });
+    await index.close("pit-2");
+    expect(calls).toMatchObject([
+      { method: "DELETE", path: "/_search/point_in_time", body: { pit_id: ["pit-2"] } },
+    ]);
+  });
+});
+
+describe("検索候補の読み出し", () => {
+  it("新しい順に続きから読み、次に使う読み取り位置と各候補の位置を返す", async () => {
+    const hit = (id: string, at: number) => ({ _id: id, _score: null, sort: [at, id] });
+    const { calls, index } = prepare(found([hit("9", 2000), hit("10", 2000)]));
+    expect(await index.read("pit-1", query, [3000, "8"], 2)).toEqual({
+      snapshot: "pit-2",
+      candidates: [
+        { id: "9", position: [2000, "9"] },
+        { id: "10", position: [2000, "10"] },
+      ],
+    });
+    // Naming an index here would make OpenSearch reject the fixed snapshot.
+    expect(calls).toMatchObject([
+      {
+        method: "POST",
+        path: "/_search",
+        body: {
+          pit: { id: "pit-1", keep_alive: expect.stringMatching(/^[1-9]\d*[smh]$/) },
+          size: 2,
+          sort: [{ createdAt: "desc" }, { id: "desc" }],
+          search_after: [3000, "8"],
+          timeout: expect.stringMatching(/^[1-9]\d*(?:ms|s)$/),
+          _source: false,
+        },
+      },
+    ]);
+    const built = opensearch.buildVersionQuery(query);
+    if (!built.ok) throw Error("条件を組み立てられません");
+    expect(calls[0]?.body).toHaveProperty("query", built.body.query);
+  });
+
+  it("最初のページでは続きの位置を指定しない", async () => {
+    const { calls, index } = prepare(found([]));
+    expect((await index.read("pit-1", query, null, 2)).candidates).toEqual([]);
+    expect(calls[0]?.body).not.toHaveProperty("search_after");
+  });
+
+  it.each<[string, Reply, string]>([
+    ["検索側の時間切れ", found([], { timed_out: true }), "timeout"],
+    ["通信の時間切れ", new DOMException("timed out", "TimeoutError"), "timeout"],
+    ["一部の失敗", found([], { _shards: { ...shards, failed: 1 } }), "unavailable"],
+    ["停止", new TypeError("fetch failed"), "unavailable"],
+    ["混雑", failure(429, "rejected_execution_exception"), "unavailable"],
+    ["内部障害", failure(500, "search_phase_execution_exception"), "unavailable"],
+    ["応答の欠落", { body: {} }, "unavailable"],
+    ["位置の期限切れ", failure(404, "search_phase_execution_exception"), "expired"],
+    ["切り替え後の索引の片付け", failure(404, "index_not_found_exception"), "expired"],
+  ])("%sを該当なしにせず、条件の内容も漏らさない", async (_, reply, code) => {
+    const { index } = prepare(reply);
+    const error: unknown = await index.read("pit-1", query, null, 2).catch((reason) => reason);
+    expect(error).toMatchObject({ code });
+    expect(String((error as Error).stack)).not.toContain("学祭");
+  });
+});

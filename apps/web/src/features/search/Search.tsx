@@ -1,5 +1,5 @@
 import type { Channel, Guild } from "@casru/api-client";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiError } from "../../client";
 import { CrossfadeText } from "../../components/CrossfadeText";
 import { TextField } from "../../components/TextField";
@@ -38,7 +38,9 @@ export function Search({
     }),
   );
   const [view, setView] = useState(nav.snapshot);
-  const [leavingScopes, setLeavingScopes] = useState<NonNullable<typeof view.draft.roots>>([]);
+  const [leavingScopes, setLeavingScopes] = useState<
+    { root: NonNullable<typeof view.draft.roots>[number]; position: number; width: number }[]
+  >([]);
   const [candidateError, setCandidateError] = useState("");
   const list = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -150,14 +152,12 @@ export function Search({
         : view.result.message;
   const searchError = view.result.kind !== "ok" && view.result.kind !== "idle";
   const activeRoots = view.draft.roots ?? [{ guildId: guild.id, nodeId: node.id }];
-  const scopes = [
-    ...activeRoots.map((root) => ({ root, leaving: false })),
-    ...leavingScopes
-      .filter(
-        (root) => !activeRoots.some((r) => r.guildId === root.guildId && r.nodeId === root.nodeId),
-      )
-      .map((root) => ({ root, leaving: true })),
-  ];
+  const scopes: { root: (typeof activeRoots)[number]; leaving: boolean; width?: number }[] =
+    activeRoots.map((root) => ({ root, leaving: false }));
+  for (const item of [...leavingScopes].sort((a, b) => a.position - b.position)) {
+    if (!activeRoots.some((r) => r.guildId === item.root.guildId && r.nodeId === item.root.nodeId))
+      scopes.splice(item.position, 0, { root: item.root, leaving: true, width: item.width });
+  }
   const canReturn = view.canReturn && view.mode === "conversation";
   return (
     <div className="search-panel">
@@ -244,7 +244,7 @@ export function Search({
         </p>
       </div>
       <section className="search-scopes" aria-label="検索範囲">
-        {scopes.map(({ root, leaving }) => {
+        {scopes.map(({ root, leaving, width }, position) => {
           const g = guilds.find((item) => item.id === root.guildId);
           const n = g?.nodes.find((item) => item.id === root.nodeId);
           return (
@@ -253,16 +253,25 @@ export function Search({
               key={`${root.guildId}/${root.nodeId}`}
               className="search-scope-chip"
               data-leaving={leaving}
+              style={leaving ? ({ "--scope-width": `${width}px` } as CSSProperties) : undefined}
               inert={leaving}
               aria-hidden={leaving}
               onAnimationEnd={(event) => {
                 if (leaving && event.target === event.currentTarget)
                   setLeavingScopes((items) =>
-                    items.filter((r) => r.guildId !== root.guildId || r.nodeId !== root.nodeId),
+                    items.filter(
+                      (r) => r.root.guildId !== root.guildId || r.root.nodeId !== root.nodeId,
+                    ),
                   );
               }}
-              onClick={() => {
-                setLeavingScopes((items) => [...items, root]);
+              onClick={(event) => {
+                const width = event.currentTarget.getBoundingClientRect().width;
+                setLeavingScopes((items) => [
+                  ...items.filter(
+                    (r) => r.root.guildId !== root.guildId || r.root.nodeId !== root.nodeId,
+                  ),
+                  { root, position, width },
+                ]);
                 nav.updateDraft({
                   roots: (
                     nav.snapshot().draft.roots ?? [{ guildId: guild.id, nodeId: node.id }]

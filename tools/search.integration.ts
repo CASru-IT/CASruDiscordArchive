@@ -747,8 +747,24 @@ try {
   });
   const realIndex = searchIndex(base, async () => activeName);
   let blocked = false;
+  let holdOpen = false;
+  let openReached!: () => void;
+  let resumeOpen!: () => void;
+  const opening = new Promise<void>((resolve) => {
+    openReached = resolve;
+  });
+  const openGate = new Promise<void>((resolve) => {
+    resumeOpen = resolve;
+  });
   const controlledIndex = {
     ...realIndex,
+    async open(signal?: AbortSignal) {
+      if (holdOpen) {
+        openReached();
+        await openGate;
+      }
+      return realIndex.open(signal);
+    },
     async read(...args: Parameters<typeof realIndex.read>) {
       if (args[2] && !blocked) {
         blocked = true;
@@ -856,10 +872,49 @@ try {
     }
     assert.equal(erasedObserved, true, "未取得ページの消去を実DBガードが検知すること");
     assert.equal(complete, false, "未取得ページの消去後に完全なZIPを送らないこと");
+
+    // DB固定後・PIT作成前に同じIDを再取得しても、古い一致で新本文を送らない。
+    holdOpen = true;
+    erasedObserved = false;
+    const beforePit = fetch(`${endpoint}/api/exports`, {
+      method: "POST",
+      signal: controller.signal,
+      headers: {
+        "content-type": "application/json",
+        "x-casru": "1",
+        cookie: `casru_session_${controlledPort}=${token}`,
+      },
+      body: JSON.stringify({
+        mode: "search",
+        selection: [{ guildId: a, nodeId: boundaryChannel }],
+        includeThreads: false,
+        condition: { type: "text", value: "境界試験" },
+      }),
+    });
+    await Promise.race([opening, stopped]);
+    await erase(db, storage, a, boundaryChannel, "98200", false);
+    await save("98200", boundaryChannel, "PIT前に再取得された合成投稿", 10);
+    resumeOpen();
+    let completedBeforePit = false;
+    try {
+      const result = await beforePit;
+      if (result.status === 200) {
+        const bytes = Buffer.from(await result.arrayBuffer());
+        try {
+          parseZip64(bytes);
+          completedBeforePit = true;
+        } catch {}
+      }
+    } catch (error) {
+      if (controller.signal.aborted) throw error;
+    }
+    assert.equal(erasedObserved, true, "DB固定とPIT取得の間の消去を検知すること");
+    assert.equal(completedBeforePit, false, "再取得後の本文を古い検索結果で出力しないこと");
   } finally {
     clearTimeout(timer);
     controller.abort();
     resumePage();
+    resumeOpen();
     await controlledApp.close();
   }
 

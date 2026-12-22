@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { ApiError, api } from "./client";
 import { ToastRegion } from "./components/Toast";
 import { BackfillProvider } from "./features/backfill/Backfill";
+import { ExportProvider } from "./features/export/ExportContext";
 import { Login } from "./features/Login";
 import { Channels, Servers } from "./features/Navigation";
 import { Settings } from "./features/Settings";
@@ -130,9 +131,11 @@ function App() {
   return (
     <ToastRegion location={selected}>
       <BackfillProvider guilds={guilds ?? []} open={open} fail={fail} refresh={refresh}>
+        <ExportProvider guilds={guilds ?? []} fail={fail}>
         <div className="workspace enter" data-panel={open}>
           {servers}
           <Channels
+            open={open}
             guild={guild}
             selected={node}
             select={(n) => select(guild, n)}
@@ -149,7 +152,6 @@ function App() {
             fail={fail}
           />
           <Settings
-            guilds={guilds ?? []}
             fail={fail}
             guild={guild}
             node={node}
@@ -168,6 +170,7 @@ function App() {
             </div>
           )}
         </div>
+        </ExportProvider>
       </BackfillProvider>
     </ToastRegion>
   );

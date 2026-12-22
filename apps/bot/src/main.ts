@@ -3,6 +3,7 @@ import {
   claimIndex,
   completeFiles,
   completeIndex,
+  indexCatalog,
   persist,
   readForIndex,
   recoverFiles,
@@ -19,7 +20,7 @@ import {
   readGuild,
 } from "@casru/scope/postgres";
 import { indexStep, startIndexing } from "@casru/search";
-import { ensureIndex, writer } from "@casru/search/opensearch";
+import { ensureIndex, removeIndex, writer } from "@casru/search/opensearch";
 import { listenMock } from "@casru/simulator";
 import { PermissionFlagsBits } from "discord.js";
 import { receive } from "./gateway/dispatch.js";
@@ -49,18 +50,38 @@ const history: Services = {
 };
 let stopping = false;
 const searchUrl = process.env.OPENSEARCH_URL;
-const indexName = "posts-v1";
+const catalog = indexCatalog(db);
+async function prepareSearch(url: string) {
+  const { active, building } = await catalog.current();
+  const target = building?.initialized ? building : active;
+  await ensureIndex(url, target.name, !target.initialized);
+  if (!target.initialized) await catalog.prepared(target.name);
+}
+async function removeOld(url: string) {
+  try {
+    await catalog.cleanup((name) => removeIndex(url, name));
+  } catch {
+    console.error("不要な索引の削除を再試行します");
+  }
+  if (!stopping) setTimeout(() => removeOld(url), 60000).unref();
+}
+if (searchUrl) void removeOld(searchUrl);
 const stopIndexing = searchUrl
   ? startIndexing(
       indexStep({
-        prepare: () => ensureIndex(searchUrl, indexName),
+        prepare: () => prepareSearch(searchUrl),
         claim: () => claimIndex(db),
         read: (id) => readForIndex(db, id),
         retry: (job, stage) => retryIndex(db, job, stage),
         complete: async (sequence) => {
           if (!stopping) await completeIndex(db, sequence);
         },
-        write: writer(searchUrl, [indexName]),
+        write: async (doc, sequence) => {
+          const { active, building } = await catalog.current();
+          const targets = [active.name];
+          if (building?.initialized) targets.push(building.name);
+          await writer(searchUrl, targets)(doc, sequence);
+        },
       }),
     )
   : undefined;

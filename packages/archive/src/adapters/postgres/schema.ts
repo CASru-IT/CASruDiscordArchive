@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   bigint,
   bigserial,
@@ -10,6 +11,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import type { AttachmentState } from "../../domain/attachments.js";
@@ -42,6 +44,20 @@ export const revisions = pgTable(
     at: timestamp("version_at", { withTimezone: true }).notNull(),
   },
   (t) => [primaryKey({ columns: [t.id, t.revision] })],
+);
+export const indexes = pgTable(
+  "search_indexes",
+  {
+    name: text().primaryKey(),
+    state: text().$type<"active" | "building" | "failed" | "retired">().notNull(),
+    cursor: text(),
+    scanned: boolean().notNull().default(false),
+    initialized: boolean().notNull().default(false),
+    removeAfter: timestamp("remove_after", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("search_one_per_role").on(t.state).where(sql`${t.state} in ('active','building')`),
+  ],
 );
 export const outbox = pgTable(
   "search_outbox",

@@ -82,6 +82,15 @@ export async function verify() {
     const secondUrl = await second.up(first.image);
     assert.notEqual(firstUrl, secondUrl);
     await verifySearch(second, secondUrl, (sql) => query(second, sql));
+    second.compose(
+      "exec",
+      "-T",
+      "-e",
+      "APP_ENV=verify",
+      "bot",
+      "node",
+      "tools/rebuild.integration.ts",
+    );
     await verifyHistory(secondUrl, readFileSync(second.adminSecret, "utf8").trim(), (sql) =>
       query(second, sql),
     );

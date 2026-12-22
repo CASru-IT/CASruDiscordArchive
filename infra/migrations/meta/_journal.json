@@ -85,6 +85,13 @@
       "when": 1797906731874,
       "tag": "0011_search_delivery",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797910005508,
+      "tag": "0012_search_indexes",
+      "breakpoints": true
     }
   ]
 }

@@ -29,6 +29,9 @@ importers:
       '@casru/search':
         specifier: workspace:*
         version: link:packages/search
+      '@casru/simulator':
+        specifier: workspace:*
+        version: link:packages/simulator
       '@casru/tsconfig':
         specifier: workspace:*
         version: link:packages/tsconfig

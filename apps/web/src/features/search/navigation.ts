@@ -1,4 +1,5 @@
 import { searchScope } from "../../../../../packages/scope/src/index.js";
+import { parseSearchInput } from "./query.js";
 import type {
   Candidate,
   PlaceInfo,
@@ -164,6 +165,15 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
     },
     submit: async () => {
       const draft = structuredClone(state.draft);
+      const parsed = draft.query ? parseSearchInput(draft.query) : null;
+      if (parsed && !parsed.ok) {
+        state.validationError = parsed.message;
+        return false;
+      }
+      if (parsed?.ok) {
+        draft.history ||= parsed.history;
+        draft.includeThreads &&= parsed.includeThreads;
+      }
       const roots = draft.roots ?? [{ guildId: current.guildId, nodeId: current.nodeId }];
       const scope = searchScope(guilds, roots, { includeThreads: draft.includeThreads });
       const error = scope.unknown.length

@@ -24,7 +24,7 @@ function tokensOf(input: string): string[] {
   };
   for (const ch of input) {
     if (escaped) {
-      word += ch;
+      word += ch === '"' || ch === "\\" ? ch : `\\${ch}`;
       escaped = false;
       continue;
     }

@@ -1,10 +1,13 @@
 import type { paths } from "@casru/api-client";
+import { parseSearchInput } from "./query";
 import type { SearchOutcome, SearchRequest } from "./types";
 
 export async function searchGateway(request: SearchRequest): Promise<SearchOutcome> {
   const { draft, cursor } = request;
   const clauses: object[] = [];
-  if (draft.query) clauses.push({ type: "text", value: draft.query });
+  const parsed = draft.query ? parseSearchInput(draft.query) : null;
+  if (parsed && !parsed.ok) return { status: "rejected", reason: parsed.message };
+  if (parsed?.ok) clauses.push(parsed.condition);
   if (draft.author) clauses.push({ type: "author", value: draft.author });
   if (draft.messageId) clauses.push({ type: "messageId", value: draft.messageId });
   if (draft.from || draft.to)
@@ -23,7 +26,7 @@ export async function searchGateway(request: SearchRequest): Promise<SearchOutco
     clauses.push({ type: "edited", value: draft.state.edited });
   if (draft.state?.deleted !== undefined)
     clauses.push({ type: "deleted", value: draft.state.deleted });
-  if (draft.mode === "regex") return { status: "rejected", reason: "正規表現検索は準備中です。" };
+
   try {
     const response = await fetch("/api/search", {
       method: "POST",
@@ -32,10 +35,10 @@ export async function searchGateway(request: SearchRequest): Promise<SearchOutco
         scope: {
           selection:
             draft.roots ?? request.places.map((p) => ({ guildId: p.guildId, nodeId: p.channelId })),
-          includeThreads: draft.includeThreads,
+          includeThreads: draft.includeThreads && (parsed?.ok ? parsed.includeThreads : true),
         },
         condition: clauses.length === 1 ? clauses[0] : { type: "and", clauses },
-        includeHistory: draft.history,
+        includeHistory: draft.history || (parsed?.ok ? parsed.history : false),
         ...(cursor ? { cursor } : {}),
       }),
     });

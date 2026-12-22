@@ -129,20 +129,14 @@ async function compose(
   ids: AsyncIterable<string>,
   request: ExportRequest,
   scope: { places: CapturePlace[]; indexPending: boolean },
+  sent: Set<string>,
+  confirm: () => Promise<void>,
 ) {
   // Only IDs and the attachments still to be copied stay in memory, never bodies or file contents.
-  const sent = new Set<string>();
   const files: SavedFile[] = [];
   const missing: MissingFile[] = [];
   let fileCount = 0;
 
-  async function confirm() {
-    if (port.anyErased) {
-      if (await port.anyErased(sent)) throw new ExportAbortedError("erased");
-      return;
-    }
-    for (const id of sent) if (!(await port.exists(id))) throw new ExportAbortedError("erased");
-  }
   async function* messages() {
     yield Buffer.from("[");
     let separator = "";
@@ -248,7 +242,15 @@ export async function exportArchive(
       signal ? AbortSignal.any([signal, abandoned.signal]) : abandoned.signal,
     );
     let failure: ExportAbortedError | undefined;
-    const writing = compose(port, zip, ids, request, { places, indexPending }).catch(
+    const sent = new Set<string>();
+    async function confirm() {
+      if (port.anyErased) {
+        if (await port.anyErased(sent)) throw new ExportAbortedError("erased");
+      } else {
+        for (const id of sent) if (!(await port.exists(id))) throw new ExportAbortedError("erased");
+      }
+    }
+    const writing = compose(port, zip, ids, request, { places, indexPending }, sent, confirm).catch(
       async (error: unknown) => {
         // Storage, DB and process errors can contain paths, keys or post contents.
         failure =
@@ -259,9 +261,13 @@ export async function exportArchive(
       },
     );
     try {
-      yield* zip.output;
+      for await (const chunk of zip.output) {
+        await confirm();
+        yield chunk;
+      }
       await writing;
     } catch (error) {
+      if (error instanceof ExportAbortedError) failure = error;
       await zip.abort(error);
       await writing;
       failure ??= new ExportAbortedError(signal?.aborted ? "cancelled" : "failed");

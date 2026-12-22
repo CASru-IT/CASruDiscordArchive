@@ -1,18 +1,63 @@
 import { expect, type Page } from "@playwright/test";
+import { fetchHistory, request, signIn } from "../deployment.ts";
 import { Then, When } from "../fixtures.ts";
-import { button, expectReducedMotion, modal } from "./interaction.ts";
+import { button, expectReducedMotion, modal, open } from "./interaction.ts";
 import { choose, settings } from "./settings.steps.ts";
 
 // UI acceptance boundary for #67.
 // Real search execution depends on #84 (search API) and around-message timeline loading;
 // do not hardcode undecided HTTP routes or wire schemas in this step file.
-const savedScroll = new WeakMap<Page, number>();
+// Starting the search service and waiting for its index also belong to that connection.
+type Opened = { term: string; body: string; scrollTop: number };
+const openedHits = new WeakMap<Page, Opened>();
+const opened = (page: Page) => {
+  const value = openedHits.get(page);
+  if (!value) throw Error("検索結果から投稿を開いていません");
+  return value;
+};
 const searchBar = (page: Page) => page.getByRole("combobox", { name: "投稿を検索" });
 const candidateList = (page: Page) => page.getByRole("listbox", { name: "検索候補" });
 const searchResults = (page: Page) => page.getByRole("region", { name: "検索結果" });
+const searchScope = (page: Page) => page.getByLabel("検索範囲", { exact: true });
+// One locator for a result before opening, after returning and after erasure.
+const hit = (page: Page, text: string) =>
+  searchResults(page).getByRole("button").filter({ hasText: text });
+const highlighted = (page: Page) => page.locator("article[data-highlighted='true']");
 const backToResults = (page: Page) => button(page, "検索結果へ戻る");
 const manualCheck = (page: Page, name: string) =>
   page.getByRole("checkbox", { name: `${name}を取得`, exact: true });
+
+// Enter picks the active candidate while the list is open, and searches once it is closed.
+async function search(page: Page, term: string) {
+  const input = searchBar(page);
+  await expect(input).toBeVisible();
+  await input.fill(term);
+  await input.press("Escape");
+  await expect(candidateList(page)).toHaveCount(0);
+  await expect(input).toHaveValue(term);
+  await input.press("Enter");
+  await expect(searchResults(page)).toBeVisible();
+}
+
+// The simulated post is edited right after it arrives, so take the word from the version on screen.
+// Stop at the first symbol: the query syntax is not decided yet.
+async function displayedTerm(page: Page) {
+  const body = await page.getByRole("article").last().locator("p").innerText();
+  const term = body.match(/^[\p{L}\p{N}]+/u)?.[0];
+  if (!term) throw Error("表示中の本文から検索語を取れません");
+  return term;
+}
+
+async function sendPost(page: Page, name: string) {
+  await choose(page, name);
+  const toggle = page.getByRole("switch", { name: "新着を保存" });
+  if (!(await toggle.isChecked())) {
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+  }
+  await button(page, "模擬投稿を送る").click();
+  await expect(page.getByRole("article")).toHaveCount(1);
+}
 
 When(
   "手動取得で対象を選び、検索バーで候補をキーボード操作して閉じられることを確かめる",
@@ -26,9 +71,30 @@ When(
     await input.click();
     await input.fill("議事録");
     await expect(candidateList(page)).toBeVisible();
+    const options = candidateList(page).getByRole("option");
+    const texts = await options.allInnerTexts();
+    // Another server's channel of the same name cannot come from the default scope.
+    const target = texts.findIndex(
+      (text) =>
+        text.includes("学祭準備室") && text.includes("議事録") && !text.includes("春の展示会"),
+    );
+    expect(target, "別のサーバーの「議事録」が候補にない").toBeGreaterThanOrEqual(0);
+    const chosen = searchScope(page)
+      .filter({ hasText: "学祭準備室" })
+      .filter({ hasText: "議事録" });
+    await expect(chosen).toHaveCount(0);
+    await expect(options.nth(0)).toHaveAttribute("aria-selected", "true");
     await input.press("ArrowDown");
+    await expect(options.nth(1)).toHaveAttribute("aria-selected", "true");
     await input.press("ArrowUp");
+    await expect(options.nth(0)).toHaveAttribute("aria-selected", "true");
+    for (let i = 0; i < target; i++) await input.press("ArrowDown");
+    await expect(options.nth(target)).toHaveAttribute("aria-selected", "true");
     await input.press("Enter");
+    await expect(candidateList(page)).toHaveCount(0);
+    await expect(chosen).toBeVisible();
+    await expect(searchResults(page)).toHaveCount(0);
+
     await input.fill("議事録");
     await expect(candidateList(page)).toBeVisible();
     await input.press("Escape");
@@ -38,10 +104,7 @@ When(
 );
 
 When("検索を実行して中央を結果一覧に切り替える", async ({ page }) => {
-  const input = searchBar(page);
-  await input.fill("議事録");
-  await input.press("Enter");
-  await expect(searchResults(page)).toBeVisible();
+  await search(page, "議事録");
 });
 
 Then("幅1024pxで横スクロールせず、左の取得対象と右のパネル状態が保たれる", async ({ page }) => {
@@ -56,48 +119,64 @@ Then("幅1024pxで横スクロールせず、左の取得対象と右のパネ�
   await expect(button(page, "手動取得")).toHaveAttribute("aria-pressed", "true");
 });
 
-When("保存済みの投稿を検索して結果一覧の途中から該当投稿を開く", async ({ page }) => {
-  await choose(page, "議事録");
-  const toggle = page.getByRole("switch", { name: "新着を保存" });
-  if (!(await toggle.isChecked())) {
-    await toggle.click();
-    await expect(toggle).toBeChecked();
-  }
-  await button(page, "模擬投稿を送る").click();
-  await expect(page.getByRole("article")).toHaveCount(1);
+When("保存済みの投稿を検索して結果一覧の途中から該当投稿を開く", async ({ page, demo }) => {
+  const count = 40;
+  await signIn(demo);
+  expect((await request(demo, "PUT", "guilds/1", { enabled: true })).status).toBe(200);
+  await fetchHistory(demo, "101", count);
+  await open(page, () => page.reload());
+  await choose(page, "雑談");
+  await expect(page.getByRole("article")).toHaveCount(count);
 
-  const input = searchBar(page);
-  await input.fill("メモ");
-  await input.press("Enter");
-  await expect(searchResults(page)).toBeVisible();
-  const scrollTop = await searchResults(page).evaluate((el) => {
-    el.scrollTop = Math.min(120, Math.max(0, el.scrollHeight - el.clientHeight));
+  const term = await displayedTerm(page);
+  await search(page, term);
+  await expect(hit(page, term).first()).toBeVisible();
+  const list = searchResults(page);
+  const scrollTop = await list.evaluate((el) => {
+    el.scrollTop = Math.floor((el.scrollHeight - el.clientHeight) / 2);
     return el.scrollTop;
   });
-  savedScroll.set(page, scrollTop);
-  await searchResults(page).getByRole("button").first().click();
+  expect(scrollTop, "結果一覧がスクロールできる件数になっていない").toBeGreaterThan(0);
+  // Clicking a result that is already in view keeps the position being tested.
+  const area = await list.boundingBox();
+  if (!area) throw Error("検索結果が表示されていません");
+  const index = await hit(page, term).evaluateAll(
+    (rows, { top, bottom }) =>
+      rows.findIndex((row) => {
+        const box = row.getBoundingClientRect();
+        return box.top >= top && box.bottom <= bottom;
+      }),
+    { top: area.y, bottom: area.y + area.height },
+  );
+  expect(index, "先頭以外の投稿が見えていない").toBeGreaterThan(0);
+  const target = hit(page, term).nth(index);
+  // Every synthetic body ends with its own number.
+  const body = (await target.innerText()).match(/展示会の準備メモ（\d+）/)?.[0];
+  if (!body) throw Error("開く投稿の本文を特定できません");
+  await expect(hit(page, body)).toHaveCount(1);
+  openedHits.set(page, { term, body, scrollTop });
+  await target.click();
 });
 
 Then(
   "該当チャンネルの投稿が強調され、検索結果へ戻ると条件と一覧位置とフォーカスが復元される",
   async ({ page }) => {
-    await expect(page.locator("article[data-highlighted='true']")).toHaveCount(1);
-    await expect(backToResults(page)).toBeVisible();
+    const { term, body, scrollTop } = opened(page);
+    await expect(highlighted(page)).toHaveCount(1);
+    await expect(highlighted(page)).toContainText(body);
+    await expect(highlighted(page)).toBeInViewport();
     await backToResults(page).click();
     await expect(searchResults(page)).toBeVisible();
-    await expect(searchBar(page)).toHaveValue("メモ");
-    const expectedScroll = savedScroll.get(page) ?? 0;
-    await expect
-      .poll(() => searchResults(page).evaluate((el) => el.scrollTop))
-      .toBe(expectedScroll);
-    await expect(searchResults(page).getByRole("button").first()).toBeFocused();
+    await expect(searchBar(page)).toHaveValue(term);
+    await expect.poll(() => searchResults(page).evaluate((el) => el.scrollTop)).toBe(scrollTop);
+    await expect(hit(page, body)).toBeFocused();
   },
 );
 
 Then("動きを減らす設定で検索結果と会話を往復しても演出が残らず操作できる", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await searchResults(page).getByRole("button").first().click();
-  await expect(page.locator("article[data-highlighted='true']")).toHaveCount(1);
+  await hit(page, opened(page).body).click();
+  await expect(highlighted(page)).toHaveCount(1);
   await expectReducedMotion(page.getByRole("main"));
   await backToResults(page).click();
   await expect(searchResults(page)).toBeVisible();
@@ -105,20 +184,13 @@ Then("動きを減らす設定で検索結果と会話を往復しても演出�
 });
 
 When("検索結果から開いた投稿を削除確定して結果一覧へ戻る", async ({ page }) => {
-  await choose(page, "議事録");
-  const toggle = page.getByRole("switch", { name: "新着を保存" });
-  if (!(await toggle.isChecked())) {
-    await toggle.click();
-    await expect(toggle).toBeChecked();
-  }
-  await button(page, "模擬投稿を送る").click();
-  await expect(page.getByRole("article")).toHaveCount(1);
-
-  const input = searchBar(page);
-  await input.fill("メモ");
-  await input.press("Enter");
-  await expect(searchResults(page)).toBeVisible();
-  await searchResults(page).getByRole("button").first().click();
+  await sendPost(page, "議事録");
+  const term = await displayedTerm(page);
+  await search(page, term);
+  await expect(hit(page, term)).toHaveCount(1);
+  openedHits.set(page, { term, body: term, scrollTop: 0 });
+  await hit(page, term).click();
+  await expect(highlighted(page)).toContainText(term);
   await button(page, "投稿を削除").click();
   await modal(page).getByRole("button", { name: "削除する", exact: true }).click();
   await expect(modal(page)).toHaveCount(0);
@@ -127,11 +199,19 @@ When("検索結果から開いた投稿を削除確定して結果一覧へ戻�
 
 Then("消去した投稿は結果一覧に残らず、残りの操作へフォーカスが戻る", async ({ page }) => {
   await expect(searchResults(page)).toBeVisible();
-  await expect(searchResults(page).getByRole("article")).toHaveCount(0);
+  const { body } = opened(page);
+  await expect(hit(page, body)).toHaveCount(0);
+  await expect(searchResults(page)).not.toContainText(body);
   await expect(searchBar(page)).toBeFocused();
 });
 
 When("検索結果を表示したままログアウトする", async ({ page }) => {
+  // The erased post was the only result, so show another one before leaving.
+  await sendPost(page, "お知らせ");
+  const term = await displayedTerm(page);
+  await search(page, term);
+  await expect(hit(page, term)).toHaveCount(1);
+  openedHits.set(page, { term, body: term, scrollTop: 0 });
   await button(page, "ログアウト").click();
 });
 
@@ -139,4 +219,5 @@ Then("検索条件と結果が即時に取り除かれログイン画面へ戻�
   await expect(page.getByRole("heading", { name: "管理画面にログイン" })).toBeVisible();
   await expect(searchResults(page)).toHaveCount(0);
   await expect(searchBar(page)).toHaveCount(0);
+  await expect(page.getByText(opened(page).body)).toHaveCount(0);
 });

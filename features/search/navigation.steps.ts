@@ -20,7 +20,7 @@ async function loadNavigation(): Promise<SearchNavigationModule> {
   expect(
     loaded?.createSearchNavigation,
     "検索結果と会話の往復状態管理 (apps/web/src/features/search/navigation.ts) が未実装です",
-  ).toBeTypeOf("function");
+  ).toBeInstanceOf(Function);
   return loaded as SearchNavigationModule;
 }
 

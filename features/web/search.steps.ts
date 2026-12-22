@@ -705,3 +705,43 @@ When("括弧や引用符を含む投稿者候補を検索欄から選ぶ", async
 Then("投稿者名そのものが検索条件になり、訂正後のエラーが消える", async ({ page }) => {
   await expect(searchBar(page)).toHaveAttribute("aria-invalid", "false");
 });
+
+When("編集済み投稿と時間切れ、接続障害を順に検索結果で受け取る", async ({ page }) => {
+  let count = 0;
+  await page.route("**/api/search", async (route) => {
+    count++;
+    if (count === 1) {
+      await route.fulfill({
+        json: {
+          ok: true,
+          hits: [
+            {
+              id: "123",
+              guildId: "1",
+              channelId: "111",
+              author: "合成",
+              content: "編集した投稿",
+              createdAt: "2026-01-01T00:00:00Z",
+              edited: true,
+              deletedAt: null,
+            },
+          ],
+          nextCursor: null,
+          indexPending: false,
+        },
+      });
+    } else if (count === 2) {
+      await route.fulfill({ status: 504, json: { ok: false, code: "timeout" } });
+    } else {
+      await route.fulfill({ status: 503, json: { ok: false, code: "unavailable" } });
+    }
+  });
+  await search(page, "編集した投稿");
+  await expect(hit(page, "編集した投稿")).toContainText("編集済み");
+  await search(page, "時間切れ");
+  await expect(searchResults(page)).toContainText("検索が時間切れになりました");
+  await search(page, "接続障害");
+});
+Then("編集済みの表示とそれぞれ異なる障害理由が分かる", async ({ page }) => {
+  await expect(searchResults(page)).toContainText("検索サービスに接続できません");
+});

@@ -1,4 +1,6 @@
+import { createSearch, type SearchPorts } from "@casru/search";
 import { expect } from "@playwright/test";
+import { createExportService } from "../../apps/api/src/export-service.js";
 import { Then, When } from "../fixtures.ts";
 import { adminRequest, asAdministrator } from "./administrator.ts";
 
@@ -143,4 +145,88 @@ When(
 
 Then("検索ZIPの要求条件がそのまま出力処理に渡される", ({ archiveExport }) => {
   expect(archiveExport.apiStatus).toBe(200);
+});
+
+When("「{word}」の条件で通常検索と検索ZIPを要求する", async ({ archiveExport }, kind: string) => {
+  const guilds = async () => {
+    if (kind === "DB障害") throw Error("synthetic database failure");
+    return [
+      {
+        id: "1",
+        name: "合成",
+        enabledSince: null,
+        nodes: [
+          {
+            id: "10",
+            name: "空",
+            kind: "category" as const,
+            parentId: null,
+            rule: "inherit" as const,
+            accessible: true,
+          },
+          {
+            id: "11",
+            name: "一般",
+            kind: "channel" as const,
+            parentId: null,
+            rule: "inherit" as const,
+            accessible: true,
+          },
+        ],
+      },
+    ];
+  };
+  const ports: SearchPorts = {
+    guilds,
+    pending: async () => false,
+    posts: async () => [],
+    index: {
+      open: async () => "pit",
+      read: async (snapshot) => ({ snapshot, candidates: [] }),
+      close: async () => {},
+    },
+  };
+  const search = createSearch(ports);
+  const port = {
+    listGuilds: guilds,
+    async *listPlaceMessageIds() {},
+    readMessage: async () => undefined,
+    exists: async () => true,
+    openFile: async () => undefined,
+    zipper: {
+      open() {
+        throw Error("ZIP must not start");
+      },
+    },
+  };
+  const scope = { selection: [{ guildId: "1", nodeId: kind === "空範囲" ? "10" : "11" }] };
+  const condition =
+    kind === "不正条件" ? { type: "not-a-condition" } : { type: "text", value: "学祭" };
+  const app = await asAdministrator({
+    searchPosts: search.page,
+    exportArchive: createExportService({ port, search }),
+  });
+  try {
+    const list = await app.inject({
+      ...adminRequest,
+      method: "POST",
+      url: "/api/search",
+      payload: { scope, condition },
+    });
+    const zip = await app.inject({
+      ...adminRequest,
+      method: "POST",
+      url: "/api/exports",
+      payload: { mode: "search", ...scope, condition },
+    });
+    archiveExport.apiStatus = zip.statusCode;
+    expect(zip.statusCode).toBe(list.statusCode);
+    expect(zip.json()).toEqual(list.json());
+  } finally {
+    await app.close();
+  }
+});
+
+Then("両方が{int}と同じ失敗理由を返す", ({ archiveExport }, status: number) => {
+  expect(archiveExport.apiStatus).toBe(status);
 });

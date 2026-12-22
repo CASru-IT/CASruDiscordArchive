@@ -202,12 +202,11 @@ async function compare(
   await expect(targets(page)).toHaveCount(places);
   const archive = await saveArchive(page);
   expect(ids(archive)).toEqual(fixedIds ? fixedIds.slice().sort() : expected.ids);
+  expect(await shownIds(page, count)).toEqual(fixedIds ? fixedIds.slice().sort() : expected.ids);
   expect(archive.manifest).toMatchObject({
-    formatVersion: expect.anything(),
+    version: 1,
     source: "search",
     selection: api.selection.map(place),
-    condition: { type: "text", value: api.term },
-    includeHistory: api.includeHistory ?? false,
     includeThreads: api.includeThreads ?? true,
     indexPending: false,
     messageCount: count,

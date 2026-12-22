@@ -180,7 +180,20 @@ Then("選んだ6か所の投稿IDが、API、画面、ZIPで過不足なく一�
   }
   expect(seen.sort()).toEqual(expected);
   // Compared as lists, so a post written twice fails too.
-  expect(ids(archiveOf(page))).toEqual(expected);
+  const archive = archiveOf(page);
+  expect(ids(archive)).toEqual(expected);
+  const selection = archive.manifest.selection as { guildId: string; nodeId: string | null }[];
+  const required = [
+    { guildId: "1", nodeId: null },
+    { guildId: "2", nodeId: "200" },
+    { guildId: "3", nodeId: "301" },
+    { guildId: "4", nodeId: "412" },
+  ];
+  expect(selection).toEqual(expect.arrayContaining(required));
+  expect(selection.filter((item) => !(item.guildId === "1" && item.nodeId === "101")))
+    .toHaveLength(required.length);
+  expect(new Set(selection.map((item) => `${item.guildId}:${item.nodeId}`)).size).toBe(selection.length);
+  expect(archive.manifest).toMatchObject({ version: 1, source: "hierarchy", includeThreads: true });
 });
 Then("編集前の版と保存済みの添付をZIPから読め、秘密情報は含まれない", async ({ page, demo }) => {
   const archive = archiveOf(page);

@@ -1,5 +1,12 @@
 import type { Channel, Guild } from "@casru/api-client";
-import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { ApiError } from "../../client";
 import { CrossfadeText } from "../../components/CrossfadeText";
 import { TextField } from "../../components/TextField";
@@ -24,6 +31,7 @@ type LeavingScope = {
   fullWidth: number;
   left: string;
   right: string;
+  start: ReturningScope;
   returning?: ReturningScope;
 };
 const sameScope = (a: ScopeRoot, b: ScopeRoot) => a.guildId === b.guildId && a.nodeId === b.nodeId;
@@ -72,6 +80,12 @@ export function Search({
   );
   const [view, setView] = useState(nav.snapshot);
   const [leavingScopes, setLeavingScopes] = useState<LeavingScope[]>([]);
+  const leavingScopesRef = useRef<LeavingScope[]>([]);
+  const changeLeavingScopes = useCallback((change: (items: LeavingScope[]) => LeavingScope[]) => {
+    const next = change(leavingScopesRef.current);
+    leavingScopesRef.current = next;
+    setLeavingScopes(next);
+  }, []);
   const [candidateError, setCandidateError] = useState("");
   const list = useRef<HTMLElement>(null);
   const scopeList = useRef<HTMLElement>(null);
@@ -80,14 +94,15 @@ export function Search({
   const pendingRestore = useRef<{ scrollTop: number; focusedHitId: string | null } | null>(null);
   const refresh = () => {
     let next = nav.snapshot();
-    let roots = next.draft.roots ?? [{ guildId: guild.id, nodeId: node.id }];
-    const revived = leavingScopes.filter(
+    let roots = next.draft.roots ?? [lastLocation.current];
+    const currentLeaving = leavingScopesRef.current;
+    const revived = currentLeaving.filter(
       (item) => !item.returning && roots.some((r) => sameScope(r, item.root)),
     );
     if (revived.length && next.draft.roots) {
       const ordered = roots.filter((root) => !revived.some((item) => sameScope(root, item.root)));
       for (const item of [...revived].sort((a, b) => a.position - b.position)) {
-        const before = leavingScopes.filter(
+        const before = currentLeaving.filter(
           (other) =>
             !roots.some((root) => sameScope(root, other.root)) && other.position < item.position,
         ).length;
@@ -116,7 +131,7 @@ export function Search({
           },
         };
       });
-      setLeavingScopes((items) =>
+      changeLeavingScopes((items) =>
         items.map((item) => {
           const visual = measurements.find((m) => sameScope(m.root, item.root))?.visual;
           return visual ? { ...item, returning: visual } : item;
@@ -133,12 +148,12 @@ export function Search({
   }, [guilds, nav]);
   useEffect(() => {
     if (lastLocation.current.guildId !== guild.id || lastLocation.current.nodeId !== node.id) {
-      setLeavingScopes([]);
+      changeLeavingScopes(() => []);
       lastLocation.current = { guildId: guild.id, nodeId: node.id };
     }
     nav.setCurrentLocation(guild.id, node.id);
     setView(nav.snapshot());
-  }, [nav, guild.id, node.id]);
+  }, [changeLeavingScopes, nav, guild.id, node.id]);
   useLayoutEffect(() => {
     onModeChange(view.mode === "results");
   }, [onModeChange, view.mode]);
@@ -213,7 +228,7 @@ export function Search({
   };
   const back = () => {
     pendingRestore.current = nav.returnToResults();
-    setLeavingScopes([]);
+    changeLeavingScopes(() => []);
     setView(nav.snapshot());
     requestAnimationFrame(() => {
       restore();
@@ -346,12 +361,12 @@ export function Search({
                       "--scope-full-width": `${slot.fullWidth}px`,
                       "--scope-left": slot.left,
                       "--scope-right": slot.right,
-                      "--scope-from-width": `${slot.returning?.width ?? 0}px`,
-                      "--scope-from-margin": slot.returning?.margin,
-                      "--scope-from-left": slot.returning?.left,
-                      "--scope-from-right": slot.returning?.right,
-                      "--scope-from-opacity": slot.returning?.opacity,
-                      "--scope-from-transform": slot.returning?.transform,
+                      "--scope-from-width": `${(slot.returning ?? slot.start).width}px`,
+                      "--scope-from-margin": (slot.returning ?? slot.start).margin,
+                      "--scope-from-left": (slot.returning ?? slot.start).left,
+                      "--scope-from-right": (slot.returning ?? slot.start).right,
+                      "--scope-from-opacity": (slot.returning ?? slot.start).opacity,
+                      "--scope-from-transform": (slot.returning ?? slot.start).transform,
                     } as CSSProperties)
                   : undefined
               }
@@ -359,14 +374,22 @@ export function Search({
               aria-hidden={leaving}
               onAnimationEnd={(event) => {
                 if (slot && event.target === event.currentTarget)
-                  setLeavingScopes((items) =>
+                  changeLeavingScopes((items) =>
                     discardLeaving(items, (item) => sameScope(item.root, root)),
                   );
               }}
               onClick={(event) => {
                 const width = event.currentTarget.getBoundingClientRect().width;
                 const style = getComputedStyle(event.currentTarget);
-                setLeavingScopes((items) => [
+                const start = {
+                  width,
+                  margin: style.marginRight,
+                  left: style.paddingLeft,
+                  right: style.paddingRight,
+                  opacity: style.opacity,
+                  transform: style.transform,
+                };
+                changeLeavingScopes((items) => [
                   ...discardLeaving(items, (item) => sameScope(item.root, root)),
                   {
                     root,
@@ -375,6 +398,7 @@ export function Search({
                     fullWidth: slot?.fullWidth ?? width,
                     left: slot?.left ?? style.paddingLeft,
                     right: slot?.right ?? style.paddingRight,
+                    start,
                   },
                 ]);
                 nav.updateDraft({
@@ -428,7 +452,7 @@ export function Search({
           onClick={() => {
             nav.closeSearch();
             clearHighlight();
-            setLeavingScopes([]);
+            changeLeavingScopes(() => []);
             setView(nav.snapshot());
           }}
         >

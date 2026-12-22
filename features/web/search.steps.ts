@@ -1389,3 +1389,57 @@ Then("返された投稿者候補を選択できる", async ({ page }) => {
     timeout: 5000,
   });
 });
+
+When("一覧の展開途中に新たな検索を実行する", async ({ page }) => {
+  await expect(highlighted(page)).toHaveCount(1);
+  await page.addStyleTag({ content: ".search-results { transition-duration: 100s !important; }" });
+  await backToResults(page).click();
+  const list = searchResults(page);
+  await expect
+    .poll(() =>
+      list.evaluate((el) =>
+        el
+          .getAnimations()
+          .some(
+            (animation) =>
+              animation instanceof CSSTransition && animation.transitionProperty === "max-height",
+          ),
+      ),
+    )
+    .toBe(true);
+  await list.evaluate((el) => {
+    const animation = el
+      .getAnimations()
+      .find((item) => item instanceof CSSTransition && item.transitionProperty === "max-height");
+    if (!animation) throw Error("一覧の展開がありません");
+    animation.pause();
+    animation.currentTime = 50_000;
+  });
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await search(page, opened(page).term);
+  await expect(hit(page, opened(page).term).first()).toBeVisible();
+  await searchBar(page).focus();
+  await list.evaluate((el) => {
+    const animation = el
+      .getAnimations()
+      .find((item) => item instanceof CSSTransition && item.transitionProperty === "max-height");
+    if (!animation) throw Error("一覧の展開がありません");
+    animation.finish();
+  });
+});
+Then("展開完了後も新しい検索の位置とフォーカスを保つ", async ({ page }) => {
+  await expect.poll(() => searchResults(page).evaluate((el) => el.scrollTop)).toBe(0);
+  await expect(searchBar(page)).toBeFocused();
+});
+const authorScopes = new WeakMap<Page, { includeThreads: boolean }>();
+When("引用符内のスレッド指定に似た文字を含む投稿者条件を入力する", async ({ page }) => {
+  await page.route("**/api/search/authors", (route) => {
+    authorScopes.set(page, route.request().postDataJSON().scope);
+    return route.fulfill({ json: { authors: [{ name: "Alice", guildIds: ["1"] }] } });
+  });
+  await searchBar(page).fill('file:"meeting threads:false notes" from:ali');
+  await expect(candidateList(page).getByRole("option").filter({ hasText: "Alice" })).toBeVisible();
+});
+Then("候補のスレッド範囲は検索条件と一致する", async ({ page }) => {
+  expect(authorScopes.get(page)?.includeThreads).toBe(true);
+});

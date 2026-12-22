@@ -457,3 +457,43 @@ Then("3つのモードを連続して切り替えても選択とフォーカス�
   await expect(check(page, "コミュニティ", "書き出す")).toBeChecked();
   await expectReducedMotion(settings(page));
 });
+
+When("書き出し画面の切替を途中で停止して状態を測り、切替を割り込む", async ({ page }, testInfo) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await mode(page, "書き出し");
+  const panel = page.locator(".management-pane.export");
+  const samples = await panel.evaluate(async (element) => {
+    const animations = element.getAnimations({ subtree: false });
+    if (!animations.length) throw new Error("書き出しパネルのアニメーションがない");
+    animations.forEach((animation) => animation.pause());
+    await Promise.all(animations.map((animation) => animation.ready));
+    const sample = (fraction: number) => {
+      for (const animation of animations) {
+        const duration = Number(animation.effect?.getComputedTiming().duration);
+        animation.currentTime = duration * fraction;
+      }
+      const rect = element.getBoundingClientRect();
+      return { x: rect.x, opacity: Number(getComputedStyle(element).opacity), inert: element.hasAttribute("inert"), hidden: element.getAttribute("aria-hidden") };
+    };
+    return [sample(0), sample(0.5), sample(1)];
+  });
+  expect(samples[0]!.x).not.toBe(samples[2]!.x);
+  expect(samples[1]!.x).not.toBe(samples[0]!.x);
+  expect(samples[1]!.x).not.toBe(samples[2]!.x);
+  expect(samples.every((sample) => !sample.inert && sample.hidden === "false")).toBe(true);
+  await testInfo.attach("panel-samples", { body: JSON.stringify(samples), contentType: "application/json" });
+  await page.screenshot({ path: testInfo.outputPath("export-panel-transition.png") });
+  await panel.evaluate((element) => element.getAnimations({ subtree: false }).forEach((animation) => animation.finish()));
+  await button(page, "手動取得").click();
+  await button(page, "書き出し").click();
+});
+Then("表示中だけが操作可能で、軽減設定でも書き出しに復帰できる", async ({ page }) => {
+  await expect(page.locator(".management-pane.export")).not.toHaveAttribute("inert", "");
+  await expect(page.locator(".management-pane.manual")).toHaveAttribute("inert", "");
+  await button(page, "書き出し").focus();
+  await expect(button(page, "書き出し")).toBeFocused();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await button(page, "手動取得").click();
+  await button(page, "書き出し").click();
+  await expectReducedMotion(settings(page));
+});

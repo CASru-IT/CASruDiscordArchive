@@ -9,12 +9,21 @@ type Options = {
 
 export function createExportGateway({ fetcher = fetch, open, readManifest }: Options) {
   return async (request: ExportRequest, signal: AbortSignal): Promise<ExportOutcome> => {
-    if (request.kind !== "places") return { status: "unavailable" };
     try {
       const response = await fetcher("/api/exports", {
         method: "POST",
         headers: { "content-type": "application/json", "x-casru": "1" },
-        body: JSON.stringify({ mode: "hierarchy", selection: request.selection }),
+        body: JSON.stringify(
+          request.kind === "places"
+            ? { mode: "hierarchy", selection: request.selection }
+            : {
+                mode: "search",
+                selection: request.selection,
+                condition: request.condition,
+                includeThreads: request.includeThreads,
+                includeHistory: request.includeHistory,
+              },
+        ),
         signal,
       });
       const status = await receiveArchive(response, open, signal);

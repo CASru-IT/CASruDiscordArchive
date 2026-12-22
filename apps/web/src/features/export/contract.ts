@@ -6,6 +6,7 @@ type Attachment = Revision["attachments"][number];
 // Boundary for #69. #67 supplies the confirmed search. #84 owns the shape of its condition, so
 // it only passes through here, together with whether earlier versions are searched. The gateway hides the HTTP route and wire format of #68.
 export type ConfirmedSearch = {
+  selection: Selection[];
   condition: unknown;
   places: CapturePlace[];
   includeThreads: boolean;

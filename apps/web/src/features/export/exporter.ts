@@ -125,6 +125,7 @@ export const createExporter: ExporterModule["createExporter"] = ({
         source === "search" && search
           ? {
               kind: "search" as const,
+              selection: search.selection,
               condition: search.condition,
               places: search.places,
               includeThreads: search.includeThreads,

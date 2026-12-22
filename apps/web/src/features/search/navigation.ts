@@ -212,11 +212,12 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
       if (c?.kind === "place") {
         const fragment = lastFragment(state.draft.query);
         state.draft.query = state.draft.query.slice(0, state.draft.query.length - fragment.length);
-        const roots = state.draft.roots ?? [];
-        if (
-          !roots.some((r) => r.guildId === c.selection.guildId && r.nodeId === c.selection.nodeId)
+        const roots = state.draft.roots ?? [{ guildId: current.guildId, nodeId: current.nodeId }];
+        state.draft.roots = roots.some(
+          (r) => r.guildId === c.selection.guildId && r.nodeId === c.selection.nodeId,
         )
-          state.draft.roots = [...roots, c.selection];
+          ? roots
+          : [...roots, c.selection];
       }
       if (c?.kind === "filter" || c?.kind === "author") {
         const fragment = lastFragment(state.draft.query);

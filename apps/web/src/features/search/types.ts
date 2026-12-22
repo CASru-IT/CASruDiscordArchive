@@ -50,7 +50,6 @@ export type SearchDraft = {
 export type SearchHit = Pick<Message, "id" | "author" | "createdAt" | "edited" | "deletedAt"> &
   CapturePlace & {
     snippet: string;
-    matchedRevision?: number | undefined;
   };
 
 // Gateway boundary: kept decoupled from #84 HTTP route, pagination wire format, and error schema.

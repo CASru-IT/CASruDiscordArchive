@@ -528,10 +528,12 @@ it("更新された階層を候補と範囲の解決に使う", async () => {
     current: { guildId: "1", nodeId: "11" },
     gateway: { search },
   });
+  const first = guilds[0];
+  if (!first) throw Error("合成サーバーがありません");
   nav.setGuilds([
     {
-      ...guilds[0]!,
-      nodes: [...guilds[0]!.nodes, channel("13", "新しいスレッド", "thread", "11")],
+      ...first,
+      nodes: [...first.nodes, channel("13", "新しいスレッド", "thread", "11")],
     },
   ]);
   nav.openCandidates("新しいスレッド");

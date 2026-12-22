@@ -33,14 +33,14 @@ jobs:
           npm install -g pnpm@11.25.0
           echo "path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
           echo "version=$(node -v)-$(pnpm -v)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         id: packages
         continue-on-error: true
         with:
           path: ${{ steps.store.outputs.path }}
           key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ steps.store.outputs.version }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm install --frozen-lockfile
-      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         if: matrix.suite == 'check' && steps.packages.outputs.cache-hit != 'true' && steps.packages.outputs.cache-primary-key != ''
         continue-on-error: true
         with:

@@ -75,7 +75,7 @@ function prepare(change: Partial<search.SearchIndex> = {}, broken?: Fault | "sec
       ...change,
     },
   };
-  return { open, queries, service: search.createSearch(ports, { pageSize: 2 }) };
+  return { open, queries, ports, service: search.createSearch(ports, { pageSize: 2 }) };
 }
 async function listed(service: search.SearchService) {
   const result = await service.list(query);
@@ -193,4 +193,80 @@ it("全件の列挙でも、正本の障害を開始前は値、開始後は例�
   expect(error).toBeInstanceOf(search.SearchError);
   expect(error).toMatchObject({ code: "unavailable" });
   expect(open.size).toBe(0);
+});
+
+it("Discord側の削除済み投稿は管理者消去と区別して返す", async () => {
+  const { ports } = prepare();
+  const original = ports.posts;
+  ports.posts = async (ids) => (await original(ids)).map((p) => ({ ...p, deletedAt: new Date(1) }));
+  const service = search.createSearch(ports, { pageSize: 2 });
+  const result = await service.page(criteria);
+  expect(result.ok && result.hits.map((p) => p.id)).toEqual(["5", "4"]);
+  const all: string[] = [];
+  for await (const id of await listed(service)) all.push(id);
+  expect(all).toEqual(["5", "4", "2", "1"]);
+});
+
+it("列挙を開始前に閉じてもPITを解放する", async () => {
+  const { service, open } = prepare();
+  const result = await service.list(query);
+  if (!result.ok) throw Error(result.code);
+  const iterator = result.ids[Symbol.asyncIterator]();
+  await iterator.return?.();
+  expect(open.size).toBe(0);
+});
+
+it.each(["unknown", "empty"] as const)(
+  "続きの範囲が%sに変われば期限切れとして解放する",
+  async (change) => {
+    const { ports, open } = prepare();
+    const service = search.createSearch(ports, { pageSize: 2 });
+    const first = await service.page(criteria);
+    if (!first.ok || !first.nextCursor) throw Error("続きがありません");
+    ports.guilds = async () =>
+      change === "unknown"
+        ? []
+        : [
+            {
+              id: "1",
+              name: "合成",
+              enabledSince: null,
+              nodes: [
+                {
+                  id: "11",
+                  name: "分類",
+                  kind: "category",
+                  parentId: null,
+                  rule: "inherit",
+                  accessible: true,
+                },
+              ],
+            },
+          ];
+    expect(await service.page(criteria, first.nextCursor)).toEqual({ ok: false, code: "expired" });
+    expect(open.size).toBe(0);
+  },
+);
+
+it("展開範囲が増えても続きは短く、同じ範囲を照合する", async () => {
+  const { ports } = prepare();
+  const original = ports.guilds;
+  ports.guilds = async () =>
+    (await original()).map((g) => ({
+      ...g,
+      nodes: Array.from({ length: 12000 }, (_, i) => ({
+        id: String(i + 100),
+        name: "合成",
+        kind: "channel" as const,
+        parentId: null,
+        rule: "inherit" as const,
+        accessible: true,
+      })),
+    }));
+  const service = search.createSearch(ports, { pageSize: 2 });
+  const all = { ...criteria, scope: { selection: [{ guildId: "1", nodeId: null }] } };
+  const first = await service.page(all);
+  if (!first.ok || !first.nextCursor) throw Error("続きがありません");
+  expect(first.nextCursor.length).toBeLessThan(2048);
+  expect((await service.page(all, first.nextCursor)).ok).toBe(true);
 });

@@ -189,3 +189,17 @@ When(
 Then("503の応答で「障害」とだけ分かり、内部の情報は含まれない", ({ search: key }) => {
   expect(stateOf(key).replies).toEqual([{ status: 503, body: { ok: false, code: "unavailable" } }]);
 });
+
+When("管理者が大きな検索依頼にnullの続き位置を添えて送る", async ({ search: key }) => {
+  await send(
+    stateOf(key),
+    { ...payload, condition: { type: "text", value: "a".repeat(140000) }, cursor: null },
+    { ok: true, hits: [], nextCursor: null, indexPending: false },
+  );
+});
+Then("依頼とnullの続き位置が検索に渡り200が返る", ({ search: key }) => {
+  const state = stateOf(key);
+  expect(state.calls).toHaveLength(1);
+  expect(state.calls[0]?.[1]).toBeNull();
+  expect(state.replies[0]?.status).toBe(200);
+});

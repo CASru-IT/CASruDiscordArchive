@@ -147,6 +147,26 @@ try {
   assert.deepEqual(await listed(past(true)), ["9613"]);
   console.log("OK: a match in an old version returns the current text");
 
+  // A Discord deletion is retained in the archive and remains searchable by deletion status.
+  await save("9614", `${b}1`, "削除された合成投稿", 9);
+  await db.transaction((tx) =>
+    persist(tx, { kind: "delete", id: "9614", guildId: b, channelId: `${b}1` }, "manual", (g) =>
+      readGuild(tx, g),
+    ),
+  );
+  await reflect("9614");
+  const deleted: SearchCriteria = {
+    scope: { selection: [channel(b)] },
+    condition: { type: "deleted", value: true },
+  };
+  const deletedPage = await page(deleted);
+  assert.deepEqual(
+    deletedPage.hits.map((p) => p.id),
+    ["9614"],
+  );
+  assert.ok(deletedPage.hits[0]?.deletedAt);
+  assert.deepEqual(await listed(deleted), ["9614"]);
+
   const first = await page(criteria(mixed));
   assert.deepEqual(
     first.hits.map((post) => post.id),

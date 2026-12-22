@@ -217,3 +217,36 @@ describe("通信の時間の上限", () => {
     }
   });
 });
+
+it("部分固定のPITと、時間切れ・部分失敗の最新PITを解放する", async () => {
+  const partial = { total: 2, successful: 1, skipped: 0, failed: 1 };
+  const release = { body: { pits: [{ successful: true }] } };
+  const opened = prepare(
+    { body: { _shards: shards } },
+    { body: { pit_id: "partial", _shards: partial } },
+    release,
+  );
+  await expect(opened.index.open()).rejects.toMatchObject({ code: "unavailable" });
+  expect(opened.calls.at(-1)).toMatchObject({ method: "DELETE", body: { pit_id: ["partial"] } });
+  for (const extra of [{ timed_out: true }, { _shards: partial }]) {
+    const reading = prepare(found([], extra), release);
+    await expect(reading.index.read("pit-1", query, null, 2)).rejects.toMatchObject({
+      code: "timed_out" in extra ? "timeout" : "unavailable",
+    });
+    expect(reading.calls.at(-1)).toMatchObject({ method: "DELETE", body: { pit_id: ["pit-2"] } });
+  }
+});
+
+it("skippedはsuccessfulに含まれ、未割当は成功扱いしない", async () => {
+  const skipped = prepare(
+    found([], { _shards: { total: 2, successful: 2, skipped: 1, failed: 0 } }),
+  );
+  expect((await skipped.index.read("pit-1", query, null, 2)).candidates).toEqual([]);
+  const missing = prepare(
+    found([], { _shards: { total: 2, successful: 1, skipped: 1, failed: 0 } }),
+    { body: {} },
+  );
+  await expect(missing.index.read("pit-1", query, null, 2)).rejects.toMatchObject({
+    code: "unavailable",
+  });
+});

@@ -167,7 +167,18 @@ export async function indexGeneration(
     if (response.status === 404) return "missing";
     throw new InvalidIndex();
   }
-  const body = (await response.json()) as Record<string, { mappings?: unknown }>;
+  let body: Record<string, { mappings?: unknown }>;
+  try {
+    body = (await response.json()) as Record<string, { mappings?: unknown }>;
+  } catch {
+    if (options)
+      (options.report ?? ((notice) => console.error("検索更新失敗", notice)))({
+        kind: "response",
+        status: response.status,
+        sequence: options.sequence.toString(),
+      });
+    throw Error("索引世代の応答を確認できませんでした");
+  }
   const mappings = body[name]?.mappings;
   if (isDeepStrictEqual(mappings, definition.mappings)) return "current";
   const legacy = structuredClone(definition.mappings) as Record<string, any>;

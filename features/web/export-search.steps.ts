@@ -75,15 +75,12 @@ async function searchOnScreen(page: Page, { server, channel, picks = [], term }:
   await expect(results(page)).toBeVisible();
 }
 async function shownIds(page: Page, count: number) {
-  const next = results(page).getByRole("button", { name: /続き/ });
   // The first page replaces the loading state. Afterwards every step must add results.
   if (count) await expect.poll(() => hits(page).count()).toBeGreaterThan(0);
   for (let shown = await hits(page).count(); shown < count; shown = await hits(page).count()) {
-    if (await next.count()) await next.click();
-    else await hits(page).last().scrollIntoViewIfNeeded();
+    await hits(page).last().scrollIntoViewIfNeeded();
     await expect.poll(() => hits(page).count()).toBeGreaterThan(shown);
   }
-  await expect(next).toHaveCount(0);
   const shown = await hits(page).evaluateAll((rows) =>
     rows.map((row) => row.getAttribute("data-hit")),
   );
@@ -460,6 +457,7 @@ Then(
     await expect(settings(page)).toContainText("選択した場所");
     await exportButton.click();
     await expect(settings(page)).toContainText("検索結果");
+    await expect(channel).not.toBeChecked();
     await holdSavePicker(page);
     await save.click();
     await expect.poll(() => page.evaluate(() => (window as any).__pickerRequests)).toBe(1);

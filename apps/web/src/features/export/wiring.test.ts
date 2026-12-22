@@ -146,6 +146,7 @@ it("確定検索を全範囲のZIP要求に使い、解除後は再利用しな�
   controller.chooseSearch(confirmed);
   controller.toggle("1", "2");
   expect(controller.snapshot().source).toBe("places");
+  expect(controller.snapshot().selection).toEqual([{ guildId: "1", nodeId: "2" }]);
   controller.chooseSearch(confirmed);
   controller.invalidateSession();
   expect(controller.snapshot().source).toBe("places");

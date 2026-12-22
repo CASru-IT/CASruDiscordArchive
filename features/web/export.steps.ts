@@ -286,7 +286,7 @@ When("「議事録」を書き出し、応答が届く前にログアウトす�
   await save(page).click();
   await held.ready;
   await button(page, "ログアウト").click();
-  expect(await login(page).isVisible()).toBe(true);
+  await expect(login(page)).toBeVisible();
   expect(await targets(page).count()).toBe(0);
   expect(await outcome(page).count()).toBe(0);
   expect(downloads).toEqual([]);
@@ -409,7 +409,7 @@ When("保存先の選択を保留する", async ({ page }) => {
 });
 Then("別の対象を変更できない", async ({ page }) => {
   await expect(check(page, "お知らせ", "書き出す")).toBeDisabled();
-  await expect(save(page)).toBeDisabled();
+  await expect(button(page, "書き出し中…")).toBeDisabled();
 });
 When("保存先の選択をキャンセルする", async ({ page }) => {
   await page.evaluate(() => (window as any).__pickerRelease(true));

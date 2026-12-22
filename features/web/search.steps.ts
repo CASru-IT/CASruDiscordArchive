@@ -182,8 +182,23 @@ When("保存済みの投稿を検索して結果一覧の途中から該当投�
   const body = (await target.innerText()).match(/展示会の準備メモ（\d+）/)?.[0];
   if (!body) throw Error("開く投稿の本文を特定できません");
   await expect(hit(page, body)).toHaveCount(1);
-  openedHits.set(page, { term, body, scrollTop });
+  // The browser may adjust a fractional pixel while aiming. Save the exact position
+  // seen by the click handler, before the results start collapsing.
+  await list.evaluate((el) => {
+    el.addEventListener(
+      "click",
+      () => {
+        el.dataset.clickedScroll = String(el.scrollTop);
+      },
+      { capture: true, once: true },
+    );
+  });
   await target.click();
+  const clickedScroll = await page.locator(".search-results").evaluate((el: HTMLElement) => {
+    if (el.dataset.clickedScroll === undefined) throw Error("クリック位置を記録できません");
+    return Number(el.dataset.clickedScroll);
+  });
+  openedHits.set(page, { term, body, scrollTop: clickedScroll });
 });
 
 Then(
@@ -1256,4 +1271,68 @@ Then("完了時の透明度と再削除時のサイズや透明度が飛ばな�
   await expect(
     page.getByRole("region", { name: "検索範囲" }).locator('[data-leaving="true"]'),
   ).toHaveCount(1);
+});
+
+When("検索欄の候補を開く", async ({ page }) => {
+  await searchBar(page).fill("議事録");
+  await expect(candidateList(page)).toBeVisible();
+});
+Then("検索ボタンは入力枠に揃い候補は入力枠の下にある", async ({ page }) => {
+  const input = await page.locator(".search-panel .field-surface").boundingBox();
+  const submit = await page.locator('.search-panel button[type="submit"]').boundingBox();
+  const candidates = await candidateList(page).boundingBox();
+  if (!input || !submit || !candidates) throw Error("検索欄の位置を取得できません");
+  expect(Math.abs(input.y + input.height - (submit.y + submit.height))).toBeLessThanOrEqual(1);
+  expect(candidates.y).toBeGreaterThanOrEqual(input.y + input.height);
+});
+When("多数の投稿を検索し会話の展開中に該当投稿を取得する", async ({ page, demo }) => {
+  await signIn(demo);
+  expect((await request(demo, "PUT", "guilds/1", { enabled: true })).status).toBe(200);
+  await fetchHistory(demo, "101", 120);
+  await open(page, () => page.reload());
+  await choose(page, "雑談");
+  await expect(page.getByRole("article")).toHaveCount(100);
+  await waitForSearchIndex(demo);
+  const term = await displayedTerm(page);
+  await search(page, term);
+  await expect(hit(page, term).first()).toBeVisible();
+  const conversation = page.locator(".conversation");
+  await conversation.evaluate((el) => {
+    el.getAnimations().forEach((animation) => {
+      animation.finish();
+    });
+  });
+  await page.addStyleTag({
+    content: ".timeline .conversation { transition-duration: 100s !important; }",
+  });
+  await hit(page, term).nth(13).click();
+  await expect(highlighted(page)).toHaveCount(1);
+  await expect
+    .poll(() =>
+      conversation.evaluate((el) =>
+        el
+          .getAnimations()
+          .some((a) => a instanceof CSSTransition && a.transitionProperty === "flex-grow"),
+      ),
+    )
+    .toBe(true);
+  await conversation.evaluate((el) => {
+    const animation = el
+      .getAnimations()
+      .find((a) => a instanceof CSSTransition && a.transitionProperty === "flex-grow");
+    if (!animation) throw Error("会話の展開がありません");
+    animation.finish();
+  });
+});
+Then("展開完了後も該当投稿は会話領域の中央に表示される", async ({ page }) => {
+  await expect
+    .poll(() =>
+      highlighted(page).evaluate((el) => {
+        const target = el.getBoundingClientRect();
+        const parent = el.closest(".conversation")?.getBoundingClientRect();
+        if (!parent) throw Error("会話領域がありません");
+        return Math.abs((target.top + target.bottom - parent.top - parent.bottom) / 2);
+      }),
+    )
+    .toBeLessThanOrEqual(2);
 });

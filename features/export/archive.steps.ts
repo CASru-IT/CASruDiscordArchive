@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import * as archive from "../../packages/archive/src/index.js";
-import type { Guild, Selection } from "../../packages/scope/src/index.js";
+import type { CapturePlace, Guild, Selection } from "../../packages/scope/src/index.js";
 import { Given, Then, When } from "../fixtures.ts";
 
 type FakeFile = {
@@ -33,12 +33,15 @@ type FakeZipState = {
   aborted: boolean;
   abortReason?: unknown;
   entries: Map<string, Buffer>;
+  emittedChunks: Map<string, Buffer[]>;
   failOnEntry?: string;
 };
 type ExportContext = {
   guilds: Guild[];
   records: Map<string, FakeRecord>;
   storage: Map<string, Uint8Array>;
+  missingKeys: Set<string>;
+  openedKeys: string[];
   closedStreams: string[];
   openStreams: Set<string>;
   zip: FakeZipState;
@@ -49,16 +52,16 @@ type ExportContext = {
   };
   errors: unknown[];
   candidates?: string[];
-  indexPending?: boolean;
+  searchPlaces?: CapturePlace[];
+  searchCalls: number;
+  caseKind?: string;
 };
 
 type ExportModule = {
   exportArchive?: (
     port: {
       listGuilds: () => Promise<Guild[]>;
-      listPlaceMessageIds: (
-        places: { guildId: string; channelId: string }[],
-      ) => AsyncIterable<string>;
+      listPlaceMessageIds: (places: CapturePlace[]) => AsyncIterable<string>;
       readMessage: (id: string) => Promise<FakeRecord | undefined>;
       exists: (id: string) => Promise<boolean>;
       openFile: (key: string) => Promise<AsyncIterable<Uint8Array> | undefined>;
@@ -81,14 +84,22 @@ type ExportModule = {
           mode: "search";
           selection: Selection[];
           includeThreads?: boolean;
-          indexPending: boolean;
-          candidates: AsyncIterable<string>;
+          search: (
+            places: CapturePlace[],
+          ) => Promise<{ indexPending: boolean; ids: AsyncIterable<string> }>;
         },
     options?: { signal?: AbortSignal },
   ) => Promise<{ output: AsyncIterable<Uint8Array> }>;
 };
 
 const api = archive as unknown as ExportModule;
+
+function requireExportArchive() {
+  expect(api.exportArchive, "exportArchive が公開されていること").toEqual(expect.any(Function));
+  const fn = api.exportArchive;
+  if (!fn) throw new Error("exportArchive is not defined");
+  return fn;
+}
 
 function makeGuild(id: string): Guild {
   const node = (key: string, kind: "category" | "channel" | "thread", parentId: string | null) => ({
@@ -120,26 +131,28 @@ function createState(): ExportContext {
     guilds: [makeGuild("1"), makeGuild("2")],
     records: new Map(),
     storage: new Map(),
+    missingKeys: new Set(),
+    openedKeys: [],
     closedStreams: [],
     openStreams: new Set(),
-    zip: { opened: 0, finished: false, aborted: false, entries: new Map() },
+    zip: {
+      opened: 0,
+      finished: false,
+      aborted: false,
+      entries: new Map(),
+      emittedChunks: new Map(),
+    },
     errors: [],
+    searchCalls: 0,
   };
-}
-
-function asBytes(content: AsyncIterable<Uint8Array> | Uint8Array | string): Promise<Buffer> {
-  if (typeof content === "string") return Promise.resolve(Buffer.from(content, "utf8"));
-  if (content instanceof Uint8Array) return Promise.resolve(Buffer.from(content));
-  return (async () => {
-    const chunks: Buffer[] = [];
-    for await (const chunk of content) chunks.push(Buffer.from(chunk));
-    return Buffer.concat(chunks);
-  })();
 }
 
 function makeFakeZipper(
   state: ExportContext,
-  hooks?: { onEntry?: (name: string) => Promise<void> | void },
+  hooks?: {
+    onEntryStart?: (name: string) => Promise<void> | void;
+    onChunk?: (name: string, chunk: Buffer) => Promise<void> | void;
+  },
 ) {
   return {
     open(signal: AbortSignal) {
@@ -150,7 +163,6 @@ function makeFakeZipper(
         done = resolve;
         fail = reject;
       });
-      // Avoid unhandled rejection when caller aborts before consuming output.
       settled.catch(() => {});
       const abort = async (reason?: unknown) => {
         if (!state.zip.aborted) {
@@ -174,10 +186,27 @@ function makeFakeZipper(
             await abort(err);
             throw err;
           }
-          await hooks?.onEntry?.(name);
+          await hooks?.onEntryStart?.(name);
           if (state.zip.aborted) throw state.zip.abortReason ?? new Error("aborted");
-          const data = await asBytes(content);
-          state.zip.entries.set(name, data);
+          const list: Buffer[] = [];
+          state.zip.emittedChunks.set(name, list);
+          if (typeof content === "string") {
+            const buf = Buffer.from(content, "utf8");
+            list.push(buf);
+            await hooks?.onChunk?.(name, buf);
+          } else if (content instanceof Uint8Array) {
+            const buf = Buffer.from(content);
+            list.push(buf);
+            await hooks?.onChunk?.(name, buf);
+          } else {
+            for await (const chunk of content) {
+              if (state.zip.aborted) throw state.zip.abortReason ?? new Error("aborted");
+              const buf = Buffer.from(chunk);
+              list.push(buf);
+              await hooks?.onChunk?.(name, buf);
+            }
+          }
+          state.zip.entries.set(name, Buffer.concat(list));
         },
         async finish() {
           if (state.zip.aborted) throw state.zip.abortReason ?? new Error("aborted");
@@ -198,18 +227,19 @@ async function runExport(
         mode: "search";
         selection: Selection[];
         includeThreads?: boolean;
-        indexPending: boolean;
-        candidates: AsyncIterable<string>;
+        search: (
+          places: CapturePlace[],
+        ) => Promise<{ indexPending: boolean; ids: AsyncIterable<string> }>;
       },
   options?: {
     signal?: AbortSignal;
-    onEntry?: (name: string) => Promise<void> | void;
+    onEntryStart?: (name: string) => Promise<void> | void;
+    onChunk?: (name: string, chunk: Buffer) => Promise<void> | void;
+    onReadMessage?: (id: string) => Promise<void> | void;
     onOpenFile?: (key: string) => Promise<void> | void;
   },
 ) {
-  expect(api.exportArchive, "exportArchive が公開されていること").toEqual(expect.any(Function));
-  const exportArchive = api.exportArchive;
-  if (!exportArchive) throw new Error("exportArchive is not defined");
+  const exportArchive = requireExportArchive();
   const { output } = await exportArchive(
     {
       listGuilds: async () => state.guilds,
@@ -217,27 +247,46 @@ async function runExport(
         const allow = new Set(places.map((p) => `${p.guildId}/${p.channelId}`));
         const matched = [...state.records.values()]
           .filter((r) => allow.has(`${r.guildId}/${r.channelId}`))
-          .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+          .sort(
+            (a, b) =>
+              a.createdAt.getTime() - b.createdAt.getTime() ||
+              (BigInt(a.id) < BigInt(b.id) ? -1 : BigInt(a.id) > BigInt(b.id) ? 1 : 0),
+          );
         for (const r of matched) yield r.id;
       },
-      readMessage: async (id) => state.records.get(id),
+      readMessage: async (id) => {
+        const rec = state.records.get(id);
+        await options?.onReadMessage?.(id);
+        return rec;
+      },
       exists: async (id) => state.records.has(id),
       openFile: async (key) => {
+        state.openedKeys.push(key);
+        if (state.missingKeys.has(key)) {
+          throw Object.assign(
+            new Error(`ENOENT: no such file or directory, open '/attachments/${key}'`),
+            { code: "ENOENT" },
+          );
+        }
         const bytes = state.storage.get(key);
         if (!bytes) return undefined;
         await options?.onOpenFile?.(key);
         state.openStreams.add(key);
         return (async function* () {
           try {
-            yield bytes.subarray(0, Math.max(1, Math.floor(bytes.length / 2)));
-            yield bytes.subarray(Math.max(1, Math.floor(bytes.length / 2)));
+            const mid = Math.max(1, Math.floor(bytes.length / 2));
+            yield bytes.subarray(0, mid);
+            yield bytes.subarray(mid);
           } finally {
             state.openStreams.delete(key);
             state.closedStreams.push(key);
           }
         })();
       },
-      zipper: makeFakeZipper(state, { onEntry: options?.onEntry }),
+      zipper: makeFakeZipper(state, {
+        onEntryStart: options?.onEntryStart,
+        onChunk: options?.onChunk,
+      }),
       now: () => new Date("2026-12-22T00:00:00.000Z"),
     },
     request,
@@ -258,14 +307,16 @@ async function runExport(
 }
 
 Given(
-  "複数サーバーの同名チャンネルと配下スレッドに、編集履歴・Discord削除済み・複数版で共有する添付がある",
+  "複数サーバーの同名チャンネルと配下スレッドに、編集履歴・過去版だけの添付・Discord削除済み・複数版で共有する添付がある",
   ({ archiveExport }) => {
     const state = createState();
     const sharedKey = "11111111-1111-4111-8111-111111111111";
+    const pastOnlyKey = "12121212-1212-4121-8121-121212121212";
     const deletedKey = "22222222-2222-4222-8222-222222222222";
     state.storage.set(sharedKey, Buffer.from("shared-pdf-bytes"));
+    state.storage.set(pastOnlyKey, Buffer.from("past-revision-only-bytes"));
     state.storage.set(deletedKey, Buffer.from("deleted-img-bytes"));
-    // サーバー1「雑談」(11): 3版あり、添付301は版1・2・3で共有
+    // サーバー1「雑談」(11): 3版あり。添付301は全版で共有、添付303は初版のみに存在し版2以降で削除
     state.records.set("1001", {
       id: "1001",
       guildId: "1",
@@ -283,6 +334,7 @@ Given(
           content: "学祭の初版",
           attachments: [
             { id: "301", name: "../案内.pdf", size: 16, status: "saved", key: sharedKey },
+            { id: "303", name: "旧版資料.txt", size: 24, status: "saved", key: pastOnlyKey },
           ],
         },
         {
@@ -406,31 +458,35 @@ Then(
 );
 
 Then(
-  "保存済みの添付本体は投稿IDと添付IDのパスで1回だけ同梱され、元のファイル名はJSONに残る",
+  "過去版だけの添付を含め保存済みの添付本体は投稿IDと添付IDのパスで1回だけ同梱され、元のファイル名はJSONに残る",
   ({ archiveExport }) => {
     const state = archiveExport.state as ExportContext;
     const entries = state.result?.entries;
     expect(entries).toBeDefined();
     const fileKeys = [...(entries?.keys() ?? [])].filter((k) => k.startsWith("files/")).sort();
-    expect(fileKeys).toEqual(["files/1001/301", "files/1002/302"]);
+    expect(fileKeys).toEqual(["files/1001/301", "files/1001/303", "files/1002/302"]);
     expect(entries?.get("files/1001/301")?.toString("utf8")).toBe("shared-pdf-bytes");
+    expect(entries?.get("files/1001/303")?.toString("utf8")).toBe("past-revision-only-bytes");
     expect(entries?.get("files/1002/302")?.toString("utf8")).toBe("deleted-img-bytes");
     const edited = state.result?.messages.find((m) => m.id === "1001");
-    const firstAttachment = (
-      (edited?.versions ?? []) as { attachments: { id: string; name: string; path: string }[] }[]
-    )[0]?.attachments[0];
-    expect(firstAttachment).toMatchObject({
-      id: "301",
-      name: "../案内.pdf",
-      path: "files/1001/301",
-    });
+    const versions = (edited?.versions ?? []) as {
+      revision: number;
+      attachments: { id: string; name: string; path: string | null }[];
+    }[];
+    expect(versions[0]?.attachments).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "301", name: "../案内.pdf", path: "files/1001/301" }),
+        expect.objectContaining({ id: "303", name: "旧版資料.txt", path: "files/1001/303" }),
+      ]),
+    );
+    expect(versions[2]?.attachments.map((a) => a.id)).toEqual(["301"]);
     expect(state.result?.manifest).toMatchObject({
       version: 1,
       source: "hierarchy",
       complete: true,
       indexPending: false,
       messageCount: 4,
-      fileCount: 2,
+      fileCount: 3,
       missingAttachments: [],
     });
   },
@@ -461,17 +517,19 @@ Then("チャンネル直下と明示選択したスレッドの投稿だけがZI
 });
 
 Given(
-  "対象外チャンネルの元投稿への返信と、管理者が消去済みの元投稿への転送が保存されている",
+  "対象内の元投稿への返信・対象外の元投稿への返信・消去済みの元投稿への転送・元投稿IDが不明な返信が保存されている",
   ({ archiveExport }) => {
     const state = createState();
-    const originKey = "33333333-3333-4333-8333-333333333333";
-    state.storage.set(originKey, Buffer.from("secret-origin-file"));
-    // 対象外チャンネル(14)に存在する元投稿
+    const outOfScopeKey = "33333333-3333-4333-8333-333333333333";
+    const inScopeKey = "34343434-3434-4343-8343-343434343434";
+    state.storage.set(outOfScopeKey, Buffer.from("secret-origin-file"));
+    state.storage.set(inScopeKey, Buffer.from("in-scope-origin-file"));
+    // 対象外チャンネル(14)の元投稿
     state.records.set("9001", {
       id: "9001",
       guildId: "1",
       channelId: "14",
-      author: "元投稿者",
+      author: "対象外投稿者",
       createdAt: new Date("2026-03-01T09:00:00Z"),
       deletedAt: null,
       current: 1,
@@ -483,12 +541,34 @@ Given(
           current: true,
           content: "対象外の元本文",
           attachments: [
-            { id: "901", name: "元添付.txt", size: 18, status: "saved", key: originKey },
+            { id: "901", name: "対象外添付.txt", size: 18, status: "saved", key: outOfScopeKey },
           ],
         },
       ],
     });
-    // チャンネル(11)にある返信と転送（転送元9999は管理者が消去済み）
+    // 対象内チャンネル(11)の元投稿（独立の1件として出力される）
+    state.records.set("1009", {
+      id: "1009",
+      guildId: "1",
+      channelId: "11",
+      author: "元投稿者",
+      createdAt: new Date("2026-03-01T09:30:00Z"),
+      deletedAt: null,
+      current: 1,
+      reference: null,
+      versions: [
+        {
+          revision: 1,
+          at: new Date("2026-03-01T09:30:00Z"),
+          current: true,
+          content: "対象内の元本文",
+          attachments: [
+            { id: "902", name: "対象内添付.txt", size: 20, status: "saved", key: inScopeKey },
+          ],
+        },
+      ],
+    });
+    // 対象外への返信
     state.records.set("1010", {
       id: "1010",
       guildId: "1",
@@ -503,11 +583,12 @@ Given(
           revision: 1,
           at: new Date("2026-03-01T10:00:00Z"),
           current: true,
-          content: "元投稿への返信",
+          content: "対象外への返信",
           attachments: [],
         },
       ],
     });
+    // 消去済み元投稿(9999)への転送
     state.records.set("1011", {
       id: "1011",
       guildId: "1",
@@ -527,6 +608,46 @@ Given(
         },
       ],
     });
+    // 対象内(1009)への返信
+    state.records.set("1012", {
+      id: "1012",
+      guildId: "1",
+      channelId: "11",
+      author: "湊",
+      createdAt: new Date("2026-03-01T10:10:00Z"),
+      deletedAt: null,
+      current: 1,
+      reference: { kind: "reply", id: "1009" },
+      versions: [
+        {
+          revision: 1,
+          at: new Date("2026-03-01T10:10:00Z"),
+          current: true,
+          content: "対象内への返信",
+          attachments: [],
+        },
+      ],
+    });
+    // 元投稿ID不明の返信 (id: null)
+    state.records.set("1013", {
+      id: "1013",
+      guildId: "1",
+      channelId: "11",
+      author: "紬",
+      createdAt: new Date("2026-03-01T10:15:00Z"),
+      deletedAt: null,
+      current: 1,
+      reference: { kind: "reply", id: null },
+      versions: [
+        {
+          revision: 1,
+          at: new Date("2026-03-01T10:15:00Z"),
+          current: true,
+          content: "元ID不明の返信",
+          attachments: [],
+        },
+      ],
+    });
     archiveExport.state = state;
   },
 );
@@ -541,87 +662,125 @@ When("返信と転送を含むチャンネルだけをZIP出力する", async ({
 });
 
 Then(
-  "参照種別と取得できた元投稿IDだけが残り、元投稿の本文や添付は複製されない",
+  "対象内の元投稿は独立の1件として出力され、各参照は種別と取得できたIDだけを保持して元投稿の本文や添付を複製しない",
   ({ archiveExport }) => {
     const state = archiveExport.state as ExportContext;
     const messages = state.result?.messages ?? [];
-    expect(messages.map((m) => m.id)).toEqual(["1010", "1011"]);
-    expect(messages[0]?.reference).toEqual({ kind: "reply", id: "9001" });
-    expect(messages[1]?.reference).toEqual({ kind: "forward", id: "9999" });
+    expect(messages.map((m) => m.id)).toEqual(["1009", "1010", "1011", "1012", "1013"]);
+    const byId = new Map(messages.map((m) => [m.id as string, m]));
+    expect(byId.get("1010")?.reference).toEqual({ kind: "reply", id: "9001" });
+    expect(byId.get("1011")?.reference).toEqual({ kind: "forward", id: "9999" });
+    expect(byId.get("1012")?.reference).toEqual({ kind: "reply", id: "1009" });
+    expect(byId.get("1013")?.reference).toEqual({ kind: "reply", id: null });
+    // 返信1012自身に対象内元投稿1009の本文・添付が複製されないこと
+    expect(JSON.stringify(byId.get("1012"))).not.toContain("対象内の元本文");
+    expect(JSON.stringify(byId.get("1012"))).not.toContain("対象内添付.txt");
+    // 対象外の元投稿9001の本文・添付は一切出力されないこと
     const serialized = JSON.stringify(messages);
     expect(serialized).not.toContain("対象外の元本文");
-    expect(serialized).not.toContain("元添付.txt");
+    expect(serialized).not.toContain("対象外添付.txt");
     expect([...(state.result?.entries.keys() ?? [])]).not.toContain("files/9001/901");
+    expect(state.result?.entries.get("files/1009/902")?.toString("utf8")).toBe(
+      "in-scope-origin-file",
+    );
   },
 );
 
-Given(
-  "未保存理由のある添付と、保存キーや署名付きURLに由来する内部情報を持つ投稿がある",
-  ({ archiveExport }) => {
-    const state = createState();
-    const secretKey = "44444444-4444-4444-8444-444444444444";
-    const missingKey = "55555555-5555-4555-8555-555555555555";
-    state.storage.set(secretKey, Buffer.from("ok-data"));
-    // missingKey is intentionally absent from storage to simulate missing volume file.
-    state.records.set("1020", {
-      id: "1020",
-      guildId: "1",
-      channelId: "11",
-      author: "葵",
-      createdAt: new Date("2026-03-02T00:00:00Z"),
-      deletedAt: null,
-      current: 1,
-      reference: null,
-      versions: [
-        {
-          revision: 1,
-          at: new Date("2026-03-02T00:00:00Z"),
-          current: true,
-          content: "添付混在の投稿",
-          attachments: [
-            { id: "401", name: "ok.txt", size: 7, status: "saved", key: secretKey },
-            { id: "402", name: "huge.bin", size: 99999999, status: "oversize", key: null },
-            { id: "403", name: "app.exe", size: 128, status: "excluded", key: null },
-            { id: "404", name: "lost.bin", size: 12, status: "saved", key: missingKey },
-          ],
-        },
-      ],
-    });
-    archiveExport.state = state;
-  },
-);
+Given("「{word}」を持つ投稿が保存されている", ({ archiveExport }, condition: string) => {
+  const state = createState();
+  state.caseKind = condition;
+  const savedKey = "44444444-4444-4444-8444-444444444444";
+  const missingKey = "55555555-5555-4555-8555-555555555555";
+  const pendingKey = "56565656-5656-4565-8565-565656565656";
+  state.storage.set(savedKey, Buffer.from("ok-data"));
+  // pendingKey has uncommitted bytes in storage; export MUST NOT read or bundle pending attachments.
+  state.storage.set(pendingKey, Buffer.from("uncommitted-pending-bytes"));
+  // missingKey triggers a realistic Node ENOENT containing the local volume path + UUID key.
+  state.missingKeys.add(missingKey);
 
-When("索引反映待ちの検索候補を共有出力へ渡してZIP出力する", async ({ archiveExport }) => {
-  const state = archiveExport.state as ExportContext;
-  await runExport(state, {
-    mode: "search",
-    selection: [{ guildId: "1", nodeId: "11" }],
-    includeThreads: true,
-    indexPending: true,
-    candidates: (async function* () {
-      yield "1020";
-    })(),
+  const attachments: FakeFile[] =
+    condition === "添付欠損なしの索引反映待ち"
+      ? [{ id: "401", name: "ok.txt", size: 7, status: "saved", key: savedKey }]
+      : [
+          { id: "401", name: "ok.txt", size: 7, status: "saved", key: savedKey },
+          { id: "402", name: "huge.bin", size: 99999999, status: "oversize", key: null },
+          { id: "403", name: "app.exe", size: 128, status: "excluded", key: null },
+          { id: "404", name: "lost.bin", size: 12, status: "saved", key: missingKey },
+          { id: "405", name: "転送中.bin", size: 25, status: "pending", key: pendingKey },
+        ];
+
+  state.records.set("1020", {
+    id: "1020",
+    guildId: "1",
+    channelId: "11",
+    author: "葵",
+    createdAt: new Date("2026-03-02T00:00:00Z"),
+    deletedAt: null,
+    current: 1,
+    reference: null,
+    versions: [
+      {
+        revision: 1,
+        at: new Date("2026-03-02T00:00:00Z"),
+        current: true,
+        content: "添付・完全性確認用の投稿",
+        attachments,
+      },
+    ],
   });
+  archiveExport.state = state;
+});
+
+When("「{word}」の条件で共有出力を実行する", async ({ archiveExport }, condition: string) => {
+  const state = archiveExport.state as ExportContext;
+  if (condition === "添付欠損なしの索引反映待ち") {
+    await runExport(state, {
+      mode: "search",
+      selection: [{ guildId: "1", nodeId: "11" }],
+      includeThreads: true,
+      search: async () => ({
+        indexPending: true,
+        ids: (async function* () {
+          yield "1020";
+        })(),
+      }),
+    });
+  } else {
+    await runExport(state, {
+      mode: "hierarchy",
+      selection: [{ guildId: "1", nodeId: "11" }],
+      includeThreads: false,
+    });
+  }
 });
 
 Then(
-  "マニフェストに未保存理由と索引反映待ちが明示され、完全な出力とは扱われない",
-  ({ archiveExport }) => {
+  "マニフェストの完全性は「{word}」かつ索引反映待ちは「{word}」で、未保存理由が明示される",
+  ({ archiveExport }, completeLabel: string, pendingLabel: string) => {
     const state = archiveExport.state as ExportContext;
+    const expectedComplete = completeLabel === "完全";
+    const expectedPending = pendingLabel === "あり";
     expect(state.result?.manifest).toMatchObject({
-      source: "search",
-      indexPending: true,
-      complete: false,
+      complete: expectedComplete,
+      indexPending: expectedPending,
       messageCount: 1,
       fileCount: 1,
     });
-    expect(state.result?.manifest.missingAttachments).toEqual(
-      expect.arrayContaining([
-        { messageId: "1020", attachmentId: "402", name: "huge.bin", status: "oversize" },
-        { messageId: "1020", attachmentId: "403", name: "app.exe", status: "excluded" },
-        { messageId: "1020", attachmentId: "404", name: "lost.bin", status: "missing" },
-      ]),
-    );
+    if (state.caseKind === "添付欠損なしの索引反映待ち") {
+      expect(state.result?.manifest.missingAttachments).toEqual([]);
+    } else {
+      // pending + keyありは実ファイルを開かず、ZIPにも同梱しないこと
+      expect(state.openedKeys).not.toContain("56565656-5656-4565-8565-565656565656");
+      expect(state.result?.entries.has("files/1020/405")).toBe(false);
+      expect(state.result?.manifest.missingAttachments).toEqual(
+        expect.arrayContaining([
+          { messageId: "1020", attachmentId: "402", name: "huge.bin", status: "oversize" },
+          { messageId: "1020", attachmentId: "403", name: "app.exe", status: "excluded" },
+          { messageId: "1020", attachmentId: "404", name: "lost.bin", status: "missing" },
+          { messageId: "1020", attachmentId: "405", name: "転送中.bin", status: "pending" },
+        ]),
+      );
+    }
   },
 );
 
@@ -636,7 +795,9 @@ Then(
     ].join("\n");
     expect(allText).not.toContain("44444444-4444-4444-8444-444444444444");
     expect(allText).not.toContain("55555555-5555-4555-8555-555555555555");
+    expect(allText).not.toContain("56565656-5656-4565-8565-565656565656");
     expect(allText).not.toContain("/attachments/");
+    expect(allText).not.toContain("ENOENT");
     expect(allText).not.toContain("cdn.discordapp.com");
     expect(allText).not.toContain("admin_password");
   },
@@ -676,28 +837,43 @@ Given(
     });
     // ID "1031" は索引に古く残っているが正本では消去済み
     state.candidates = ["1030", "1031", "1030"];
-    state.indexPending = false;
     archiveExport.state = state;
   },
 );
 
-When("検索結果の全ページ候補を共有出力へ渡してZIP出力する", async ({ archiveExport }) => {
-  const state = archiveExport.state as ExportContext;
-  await runExport(state, {
-    mode: "search",
-    selection: [{ guildId: "1", nodeId: "11" }],
-    includeThreads: true,
-    indexPending: state.indexPending ?? false,
-    candidates: (async function* () {
-      for (const id of state.candidates ?? []) yield id;
-    })(),
-  });
-});
+When(
+  "スレッド除外を引き継いだ検索共有契約で全ページ候補をZIP出力する",
+  async ({ archiveExport }) => {
+    const state = archiveExport.state as ExportContext;
+    await runExport(state, {
+      mode: "search",
+      selection: [
+        { guildId: "1", nodeId: "11" },
+        { guildId: "1", nodeId: "12" },
+      ],
+      includeThreads: false,
+      search: async (places) => {
+        state.searchCalls++;
+        state.searchPlaces = places;
+        return {
+          indexPending: false,
+          ids: (async function* () {
+            for (const id of state.candidates ?? []) yield id;
+          })(),
+        };
+      },
+    });
+  },
+);
 
 Then(
-  "消去済みIDは正本照合で除外され、残りの投稿は途中の版と最新版と添付まで重複なく出力される",
+  "解決済みの範囲だけが検索側へ渡され、消去済みIDは除外され、残りの投稿は全版と添付まで重複なく出力される",
   ({ archiveExport }) => {
     const state = archiveExport.state as ExportContext;
+    expect(state.searchPlaces).toEqual([
+      { guildId: "1", channelId: "11" },
+      { guildId: "1", channelId: "12" },
+    ]);
     const messages = state.result?.messages ?? [];
     expect(messages.map((m) => m.id)).toEqual(["1030"]);
     expect(((messages[0]?.versions ?? []) as { content: string }[]).map((v) => v.content)).toEqual([
@@ -705,11 +881,49 @@ Then(
       "書き換え後の最新版",
     ]);
     expect(state.result?.entries.get("files/1030/501")?.toString("utf8")).toBe("v2-doc");
+    expect(state.result?.manifest).toMatchObject({
+      source: "search",
+      includeThreads: false,
+      complete: true,
+      indexPending: false,
+      messageCount: 1,
+      fileCount: 1,
+    });
+  },
+);
+
+Then(
+  "検索共有契約でも未知の場所や空の選択は検索とZIP起動の前に拒否される",
+  async ({ archiveExport }) => {
+    const state = archiveExport.state as ExportContext;
+    const beforeOpened = state.zip.opened;
+    let unexpectedSearchCalls = 0;
+    for (const [selection, expected] of [
+      [[], { name: "ExportScopeError", code: "empty" }],
+      [
+        [{ guildId: "1", nodeId: "999" }],
+        { name: "ExportScopeError", code: "unknown", unknown: [{ guildId: "1", nodeId: "999" }] },
+      ],
+    ] as const) {
+      await expect(
+        runExport(state, {
+          mode: "search",
+          selection: [...selection],
+          includeThreads: false,
+          search: async () => {
+            unexpectedSearchCalls++;
+            return { indexPending: false, ids: (async function* () {})() };
+          },
+        }),
+      ).rejects.toMatchObject(expected);
+    }
+    expect(unexpectedSearchCalls).toBe(0);
+    expect(state.zip.opened).toBe(beforeOpened);
   },
 );
 
 When("未知の場所を含む選択または空の選択でZIP出力を要求する", async ({ archiveExport }) => {
-  expect(api.exportArchive, "exportArchive が公開されていること").toEqual(expect.any(Function));
+  requireExportArchive();
   const state = archiveExport.state as ExportContext;
   for (const selection of [
     [],
@@ -793,22 +1007,16 @@ Given("添付のある複数の保存済み投稿を順番にZIP出力する準�
 });
 
 When("1件目を送出中に2件目が管理者によって消去される", async ({ archiveExport }) => {
-  expect(api.exportArchive, "exportArchive が公開されていること").toEqual(expect.any(Function));
+  requireExportArchive();
   const state = archiveExport.state as ExportContext;
   try {
     await runExport(
       state,
       { mode: "hierarchy", selection: [{ guildId: "1", nodeId: "11" }], includeThreads: false },
       {
-        onOpenFile: async (key) => {
-          if (key === "77777777-7777-4777-8777-777777777777") {
-            state.records.delete("1041");
-          }
-        },
-        onEntry: async (name) => {
-          if (name === "messages.json") {
-            state.records.delete("1041");
-          }
+        // Event-based erasure: as soon as message 1040 is read, message 1041 is erased before its body/file can be sent.
+        onReadMessage: async (id) => {
+          if (id === "1040") state.records.delete("1041");
         },
       },
     );
@@ -818,21 +1026,29 @@ When("1件目を送出中に2件目が管理者によって消去される", asy
 });
 
 Then(
-  "消去された投稿の本文や添付を送出せずに中断し、ZIP子プロセスと開いた資源を解放する",
+  "消去された投稿の本文や添付はmessages.jsonを含む全送出に含まれず中断し、ZIP子プロセスと開いた資源を解放する",
   ({ archiveExport }) => {
     const state = archiveExport.state as ExportContext;
     expect(state.errors).toHaveLength(1);
     expect(state.errors[0]).toMatchObject({ name: "ExportAbortedError", reason: "erased" });
     expect(state.zip.aborted).toBe(true);
     expect(state.zip.finished).toBe(false);
-    expect(state.zip.entries.has("files/1041/602")).toBe(false);
-    expect(state.zip.entries.has("manifest.json")).toBe(false);
+    // Inspect EVERY emitted chunk across ALL entries (including partial messages.json).
+    const allEmitted = [...state.zip.emittedChunks.values()]
+      .flat()
+      .map((b) => b.toString("utf8"))
+      .join("\n");
+    expect(allEmitted).not.toContain("途中で消去される2件目の本文");
+    expect(allEmitted).not.toContain("second-erased-secret");
+    expect(state.zip.emittedChunks.has("files/1041/602")).toBe(false);
+    expect(state.zip.emittedChunks.has("manifest.json")).toBe(false);
+    expect(state.openedKeys).not.toContain("88888888-8888-4888-8888-888888888888");
     expect(state.openStreams.size).toBe(0);
   },
 );
 
 When("送出途中で受信側が切断するかZIP子プロセスが異常終了する", async ({ archiveExport }) => {
-  expect(api.exportArchive, "exportArchive が公開されていること").toEqual(expect.any(Function));
+  requireExportArchive();
   const state = archiveExport.state as ExportContext;
   const controller = new AbortController();
   try {

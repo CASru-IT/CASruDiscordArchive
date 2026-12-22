@@ -43,7 +43,7 @@ export async function verify() {
     const migrations = query(first, "SELECT count(*) FROM drizzle.__drizzle_migrations");
     assert.ok(Number(migrations) > 0);
     first.compose("stop", "bot");
-    for (const suite of ["opensearch", "indexing", "storage", "files", "erasure", "search"])
+    for (const suite of ["opensearch", "indexing", "storage", "files", "erasure", "search", "export"])
       first.compose(
         "exec",
         "-T",

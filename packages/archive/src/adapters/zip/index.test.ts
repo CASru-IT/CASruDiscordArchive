@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -5,7 +6,7 @@ import { crc32, inflateRawSync } from "node:zlib";
 import { expect, it } from "vitest";
 
 type ZipSession = {
-  pid?: number;
+  pid: number;
   output: AsyncIterable<Uint8Array>;
   addEntry: (
     name: string,
@@ -27,6 +28,17 @@ async function loadZipper(): Promise<CreateZipper> {
   );
   if (!mod.createZipper) throw new Error("createZipper is missing");
   return mod.createZipper;
+}
+
+// Deterministic incompressible bytes so DEFLATE cannot collapse the stream inside OS pipe buffers.
+function incompressibleChunk(index: number, size: number): Buffer {
+  const out = Buffer.allocUnsafe(size);
+  let seed = createHash("sha256").update(`chunk-${index}`).digest();
+  for (let offset = 0; offset < size; offset += seed.length) {
+    seed = createHash("sha256").update(seed).digest();
+    seed.copy(out, offset, 0, Math.min(seed.length, size - offset));
+  }
+  return out;
 }
 
 // Minimal ZIP/ZIP64 central-directory reader using Node.js built-ins only.
@@ -107,6 +119,9 @@ it("出力ごとにRustのZIP64子プロセスを起動し、UTF-8と複数エ�
   const createZipper = await loadZipper();
   const controller = new AbortController();
   const session = createZipper().open(controller.signal);
+  expect(session.pid).toEqual(expect.any(Number));
+  expect(session.pid).toBeGreaterThan(0);
+
   const chunks: Buffer[] = [];
   const reading = (async () => {
     for await (const chunk of session.output) chunks.push(Buffer.from(chunk));
@@ -137,47 +152,82 @@ it("出力ごとにRustのZIP64子プロセスを起動し、UTF-8と複数エ�
   expect(parsed.entries.get("files/1/2")?.data.toString("utf8")).toBe("chunk-1-chunk-2");
 });
 
-it("受信側の速度に合わせてバックプレッシャーを効かせ、全バイトを欠損なく送る", async () => {
+it("圧縮されにくいデータで消費側停止中にバックプレッシャーが働き、再開後に全バイトが届く", async () => {
   const createZipper = await loadZipper();
   const controller = new AbortController();
   const session = createZipper().open(controller.signal);
-  const payload = Buffer.alloc(1024 * 256, 0x61);
+  expect(session.pid).toBeGreaterThan(0);
+
+  const totalChunks = 64;
+  const chunkSize = 64 * 1024; // 4 MiB total of incompressible data (> OS pipe buffers)
+  const expectedHash = createHash("sha256");
+  const sampleChunks = Array.from({ length: totalChunks }, (_, i) => {
+    const buf = incompressibleChunk(i, chunkSize);
+    expectedHash.update(buf);
+    return buf;
+  });
+  const expectedDigest = expectedHash.digest("hex");
+
   let producedChunks = 0;
+  let writeFinished = false;
+  let firstProduced!: () => void;
+  const started = new Promise<void>((resolve) => {
+    firstProduced = resolve;
+  });
+
   const writeDone = (async () => {
     await session.addEntry(
-      "files/1/large",
+      "files/1/incompressible",
       (async function* () {
-        for (let i = 0; i < 8; i++) {
+        for (const chunk of sampleChunks) {
           producedChunks++;
-          yield payload;
+          if (producedChunks === 1) firstProduced();
+          yield chunk;
         }
       })(),
     );
     await session.finish();
+    writeFinished = true;
   })();
 
-  const iterator = session.output[Symbol.asyncIterator]();
-  const first = await iterator.next();
-  expect(first.done).toBe(false);
-  const received: Buffer[] = [Buffer.from(first.value)];
-  while (true) {
-    const next = await iterator.next();
-    if (next.done) break;
-    received.push(Buffer.from(next.value));
-  }
+  // Consumer intentionally paused before reading any chunk from session.output.
+  await started;
+  // Yield a few event-loop turns without wall-clock timeouts; pipe backpressure must block producer.
+  for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve));
+  expect(writeFinished).toBe(false);
+  expect(producedChunks).toBeLessThan(totalChunks);
+
+  // Resume consuming until EOF.
+  const received: Buffer[] = [];
+  for await (const chunk of session.output) received.push(Buffer.from(chunk));
   await writeDone;
-  expect(producedChunks).toBe(8);
+
+  expect(producedChunks).toBe(totalChunks);
+  expect(writeFinished).toBe(true);
   const parsed = parseZip64(Buffer.concat(received));
-  expect(parsed.entries.get("files/1/large")?.data.length).toBe(payload.length * 8);
+  const extracted = parsed.entries.get("files/1/incompressible")?.data;
+  expect(extracted?.length).toBe(totalChunks * chunkSize);
+  expect(
+    createHash("sha256")
+      .update(extracted ?? Buffer.alloc(0))
+      .digest("hex"),
+  ).toBe(expectedDigest);
 });
 
-it("切断または中断時に送出を止め、Rust子プロセスと一時資源を確実に解放する", async () => {
+it("AbortSignal単独の中断でRust子プロセス終了・入力ストリーム解放・一時資源解放を完了する", async () => {
   const createZipper = await loadZipper();
   const tempDir = await mkdtemp(join(tmpdir(), "casru-zip-abort-"));
   try {
     const controller = new AbortController();
     const session = createZipper({ tempDir }).open(controller.signal);
+    expect(session.pid).toEqual(expect.any(Number));
+    expect(session.pid).toBeGreaterThan(0);
+
     let streamClosed = false;
+    let firstYielded!: () => void;
+    const yielded = new Promise<void>((resolve) => {
+      firstYielded = resolve;
+    });
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -187,6 +237,7 @@ it("切断または中断時に送出を止め、Rust子プロセスと一時資
         "files/1/blocked",
         (async function* () {
           try {
+            firstYielded();
             yield Buffer.from("part-1");
             await gate;
             yield Buffer.from("part-2");
@@ -202,15 +253,14 @@ it("切断または中断時に送出を止め、Rust子プロセスと一時資
       }
     })();
 
+    await yielded;
+    // Abort ONLY via AbortSignal (do NOT call session.abort() manually).
     controller.abort(new Error("client disconnected"));
     release();
-    await session.abort(new Error("client disconnected"));
     await expect(consuming).rejects.toThrow();
     await writing;
 
-    if (session.pid !== undefined) {
-      expect(() => process.kill(session.pid as number, 0)).toThrow();
-    }
+    expect(() => process.kill(session.pid, 0)).toThrow();
     expect(streamClosed).toBe(true);
     expect(await readdir(tempDir)).toEqual([]);
   } finally {
@@ -218,23 +268,48 @@ it("切断または中断時に送出を止め、Rust子プロセスと一時資
   }
 });
 
-it("子プロセスの異常終了を失敗として検知し、本文を漏らさず資源を解放する", async () => {
+it("子プロセスの異常終了を失敗として検知し、入力ストリームとプロセスを解放して本文を漏らさない", async () => {
   const createZipper = await loadZipper();
   const controller = new AbortController();
   const session = createZipper({
     binary: process.execPath,
     args: ["-e", "process.exit(2)"],
   }).open(controller.signal);
+  expect(session.pid).toBeGreaterThan(0);
+
+  let streamClosed = false;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   const consuming = (async () => {
     for await (const _ of session.output) {
       // drain
     }
   })();
-  await session.addEntry("messages.json", "非公開の投稿本文").catch(() => {});
-  await session.finish().catch(() => {});
+  const writing = session
+    .addEntry(
+      "messages.json",
+      (async function* () {
+        try {
+          yield Buffer.from("非公開の投稿本文");
+          await gate;
+          yield Buffer.from("後続チャンク");
+        } finally {
+          streamClosed = true;
+        }
+      })(),
+    )
+    .catch(() => {});
+
   const err = await consuming.catch((e: unknown) => e);
+  release();
+  await writing;
+
   expect(err).toBeInstanceOf(Error);
   expect(String(err)).not.toContain("非公開の投稿本文");
+  expect(streamClosed).toBe(true);
+  expect(() => process.kill(session.pid, 0)).toThrow();
 });
 
 it("パストラバーサルや不正なZIPエントリ名を拒否する", async () => {

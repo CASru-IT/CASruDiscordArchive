@@ -1,4 +1,4 @@
-import type { Guild } from "@casru/scope";
+import type { CapturePlace, Guild } from "@casru/scope";
 import { expect, it, vi } from "vitest";
 import * as archive from "../index.js";
 
@@ -6,9 +6,7 @@ type ExportApi = {
   exportArchive?: (
     port: {
       listGuilds: () => Promise<Guild[]>;
-      listPlaceMessageIds: (
-        places: { guildId: string; channelId: string }[],
-      ) => AsyncIterable<string>;
+      listPlaceMessageIds: (places: CapturePlace[]) => AsyncIterable<string>;
       readMessage: (id: string) => Promise<Record<string, unknown> | undefined>;
       exists: (id: string) => Promise<boolean>;
       openFile: (key: string) => Promise<AsyncIterable<Uint8Array> | undefined>;
@@ -56,7 +54,11 @@ const sampleGuild: Guild = {
 
 function memoryZipper(
   entries: Map<string, Buffer>,
-  flags: { aborted: boolean; finished: boolean },
+  flags: { aborted: boolean; finished: boolean; emitted: Map<string, Buffer[]> },
+  hooks?: {
+    onChunk?: (name: string, chunk: Buffer) => Promise<void> | void;
+    onEntryDone?: (name: string) => Promise<void> | void;
+  },
 ) {
   return {
     open(signal: AbortSignal) {
@@ -83,17 +85,26 @@ function memoryZipper(
         })(),
         async addEntry(name: string, content: AsyncIterable<Uint8Array> | Uint8Array | string) {
           if (flags.aborted) throw new Error("aborted");
+          const list: Buffer[] = [];
+          flags.emitted.set(name, list);
           if (typeof content === "string") {
-            entries.set(name, Buffer.from(content, "utf8"));
-            return;
+            const buf = Buffer.from(content, "utf8");
+            list.push(buf);
+            await hooks?.onChunk?.(name, buf);
+          } else if (content instanceof Uint8Array) {
+            const buf = Buffer.from(content);
+            list.push(buf);
+            await hooks?.onChunk?.(name, buf);
+          } else {
+            for await (const chunk of content) {
+              if (flags.aborted) throw new Error("aborted");
+              const buf = Buffer.from(chunk);
+              list.push(buf);
+              await hooks?.onChunk?.(name, buf);
+            }
           }
-          if (content instanceof Uint8Array) {
-            entries.set(name, Buffer.from(content));
-            return;
-          }
-          const chunks: Buffer[] = [];
-          for await (const chunk of content) chunks.push(Buffer.from(chunk));
-          entries.set(name, Buffer.concat(chunks));
+          entries.set(name, Buffer.concat(list));
+          await hooks?.onEntryDone?.(name);
         },
         async finish() {
           flags.finished = true;
@@ -105,43 +116,16 @@ function memoryZipper(
   };
 }
 
-it("桁数の異なるDiscord IDを文字列のまま保持し、辞書順ではなく数値順で出力する", async () => {
+it("列挙ポートの順序を全件バッファせず順次送出し、19桁のDiscord IDを文字列精度のまま保持する", async () => {
   const entries = new Map<string, Buffer>();
-  const flags = { aborted: false, finished: false };
+  const flags = { aborted: false, finished: false, emitted: new Map<string, Buffer[]>() };
   const sameTime = new Date("2026-03-01T00:00:00Z");
-  const records = new Map([
-    [
-      "10",
+  const ids = ["9", "10", "1000000000000000001"];
+  const records = new Map(
+    ids.map((id) => [
+      id,
       {
-        id: "10",
-        guildId: "1",
-        channelId: "11",
-        author: "葵",
-        createdAt: sameTime,
-        deletedAt: null,
-        current: 1,
-        reference: null,
-        versions: [{ revision: 1, at: sameTime, current: true, content: "10番", attachments: [] }],
-      },
-    ],
-    [
-      "9",
-      {
-        id: "9",
-        guildId: "1",
-        channelId: "11",
-        author: "葵",
-        createdAt: sameTime,
-        deletedAt: null,
-        current: 1,
-        reference: null,
-        versions: [{ revision: 1, at: sameTime, current: true, content: "9番", attachments: [] }],
-      },
-    ],
-    [
-      "1000000000000000001",
-      {
-        id: "1000000000000000001",
+        id,
         guildId: "1",
         channelId: "11",
         author: "葵",
@@ -150,23 +134,42 @@ it("桁数の異なるDiscord IDを文字列のまま保持し、辞書順では
         current: 1,
         reference: null,
         versions: [
-          { revision: 1, at: sameTime, current: true, content: "19桁ID", attachments: [] },
+          { revision: 1, at: sameTime, current: true, content: `id:${id}`, attachments: [] },
         ],
       },
-    ],
-  ]);
+    ]),
+  );
+  // Gate between 1st and 2nd yielded ID: proves message "9" is streamed into messages.json BEFORE enumeration ends.
+  let releaseSecond!: () => void;
+  const secondGate = new Promise<void>((resolve) => {
+    releaseSecond = resolve;
+  });
+  let streamedBeforeSecondYield = false;
+  let yieldedCount = 0;
+
   const { output } = await exportArchive()(
     {
       listGuilds: async () => [sampleGuild],
       async *listPlaceMessageIds() {
-        yield "1000000000000000001";
-        yield "10";
+        yieldedCount = 1;
         yield "9";
+        await secondGate;
+        yieldedCount = 2;
+        yield "10";
+        yieldedCount = 3;
+        yield "1000000000000000001";
       },
       readMessage: async (id) => records.get(id),
       exists: async (id) => records.has(id),
       openFile: async () => undefined,
-      zipper: memoryZipper(entries, flags),
+      zipper: memoryZipper(entries, flags, {
+        onChunk: (name, chunk) => {
+          if (name === "messages.json" && chunk.toString("utf8").includes("id:9")) {
+            if (yieldedCount === 1) streamedBeforeSecondYield = true;
+            releaseSecond();
+          }
+        },
+      }),
       now: () => new Date("2026-12-22T00:00:00Z"),
     },
     { mode: "hierarchy", selection: [{ guildId: "1", nodeId: "11" }] },
@@ -174,6 +177,7 @@ it("桁数の異なるDiscord IDを文字列のまま保持し、辞書順では
   for await (const _ of output) {
     // drain
   }
+  expect(streamedBeforeSecondYield).toBe(true);
   const messages = JSON.parse(entries.get("messages.json")?.toString("utf8") ?? "[]") as {
     id: string;
   }[];
@@ -182,7 +186,7 @@ it("桁数の異なるDiscord IDを文字列のまま保持し、辞書順では
 
 it("配下にチャンネルのないカテゴリ単体選択は全体へ広げず0件のZIPを返す", async () => {
   const entries = new Map<string, Buffer>();
-  const flags = { aborted: false, finished: false };
+  const flags = { aborted: false, finished: false, emitted: new Map<string, Buffer[]>() };
   const listPlaceMessageIds = vi.fn(async function* () {
     yield "should-not-be-called";
   });
@@ -211,18 +215,13 @@ it("配下にチャンネルのないカテゴリ単体選択は全体へ広げ�
   });
 });
 
-it("添付本体の送出直前に投稿が消去された場合、添付を送出せず中断して資源を解放する", async () => {
+it("添付本体の送出直前に投稿が消去された場合、事象ベースで検知して添付を送出せず中断する", async () => {
   const entries = new Map<string, Buffer>();
-  const flags = { aborted: false, finished: false };
-  let alive = true;
-  const openFile = vi.fn(async () => undefined);
-  const { output } = await exportArchive()(
-    {
-      listGuilds: async () => [sampleGuild],
-      async *listPlaceMessageIds() {
-        yield "50";
-      },
-      readMessage: async () => ({
+  const flags = { aborted: false, finished: false, emitted: new Map<string, Buffer[]>() };
+  const records = new Map<string, Record<string, unknown>>([
+    [
+      "50",
+      {
         id: "50",
         guildId: "1",
         channelId: "11",
@@ -248,15 +247,26 @@ it("添付本体の送出直前に投稿が消去された場合、添付を送�
             ],
           },
         ],
-      }),
-      exists: async () => {
-        const current = alive;
-        // First check passes during message read; second check before attachment send detects erasure.
-        alive = false;
-        return current;
       },
+    ],
+  ]);
+  const openFile = vi.fn(async () => undefined);
+  const { output } = await exportArchive()(
+    {
+      listGuilds: async () => [sampleGuild],
+      async *listPlaceMessageIds() {
+        yield "50";
+      },
+      readMessage: async (id) => records.get(id),
+      // Pure state check against canonical store (no hardcoded call-count flip).
+      exists: async (id) => records.has(id),
       openFile,
-      zipper: memoryZipper(entries, flags),
+      zipper: memoryZipper(entries, flags, {
+        // Erase message 50 right after messages.json finishes and before files/50/500 is sent.
+        onEntryDone: (name) => {
+          if (name === "messages.json") records.delete("50");
+        },
+      }),
     },
     { mode: "hierarchy", selection: [{ guildId: "1", nodeId: "11" }] },
   );
@@ -268,6 +278,76 @@ it("添付本体の送出直前に投稿が消去された場合、添付を送�
     })(),
   ).rejects.toMatchObject({ name: "ExportAbortedError", reason: "erased" });
   expect(openFile).not.toHaveBeenCalled();
+  expect(flags.emitted.has("files/50/500")).toBe(false);
+  expect(flags.emitted.has("manifest.json")).toBe(false);
+  expect(flags.aborted).toBe(true);
+  expect(flags.finished).toBe(false);
+});
+
+it("実ファイル読み取りエラーに含まれるローカルパス・内部キー・一時URLを送出エラーへ漏らさない", async () => {
+  const entries = new Map<string, Buffer>();
+  const flags = { aborted: false, finished: false, emitted: new Map<string, Buffer[]>() };
+  const secretKey = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const records = new Map<string, Record<string, unknown>>([
+    [
+      "60",
+      {
+        id: "60",
+        guildId: "1",
+        channelId: "11",
+        author: "葵",
+        createdAt: new Date("2026-03-01T00:00:00Z"),
+        deletedAt: null,
+        current: 1,
+        reference: null,
+        versions: [
+          {
+            revision: 1,
+            at: new Date("2026-03-01T00:00:00Z"),
+            current: true,
+            content: "本文",
+            attachments: [{ id: "600", name: "a.bin", size: 10, status: "saved", key: secretKey }],
+          },
+        ],
+      },
+    ],
+  ]);
+  const { output } = await exportArchive()(
+    {
+      listGuilds: async () => [sampleGuild],
+      async *listPlaceMessageIds() {
+        yield "60";
+      },
+      readMessage: async (id) => records.get(id),
+      exists: async (id) => records.has(id),
+      openFile: async () => {
+        throw Object.assign(
+          new Error(
+            `EACCES: permission denied, open '/attachments/${secretKey}' (origin https://cdn.discordapp.com/attachments/1/2/a.bin?ex=1&hm=secret)`,
+          ),
+          { code: "EACCES" },
+        );
+      },
+      zipper: memoryZipper(entries, flags),
+    },
+    { mode: "hierarchy", selection: [{ guildId: "1", nodeId: "11" }] },
+  );
+  const caught = await (async () => {
+    try {
+      for await (const _ of output) {
+        // drain
+      }
+      return undefined;
+    } catch (error) {
+      return error;
+    }
+  })();
+  expect(caught).toBeInstanceOf(Error);
+  const text = `${String(caught)} ${JSON.stringify(caught)}`;
+  expect(text).not.toContain("/attachments/");
+  expect(text).not.toContain(secretKey);
+  expect(text).not.toContain("cdn.discordapp.com");
+  expect(text).not.toContain("hm=secret");
   expect(flags.aborted).toBe(true);
   expect(flags.finished).toBe(false);
 });

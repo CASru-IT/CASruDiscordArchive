@@ -4,6 +4,11 @@ import { adminRequest, asAdministrator } from "./administrator.ts";
 
 When("管理者が階層ZIP出力を「{word}」で要求する", async ({ archiveExport }, kind: string) => {
   const calls: unknown[] = [];
+  // 多数選択は既定 bodyLimit (4096 bytes) を超えるサイズを送り、階層複数選択の上限拡張を検証する
+  const manySelections = Array.from({ length: 160 }, (_, i) => ({
+    guildId: "1",
+    nodeId: String(100000 + i),
+  }));
   const payload =
     kind === "選択なし"
       ? { mode: "hierarchy", selection: [] }
@@ -11,22 +16,24 @@ When("管理者が階層ZIP出力を「{word}」で要求する", async ({ archi
         ? { mode: "hierarchy", selection: [{ guildId: "0", nodeId: "abc" }] }
         : kind === "未知の場所"
           ? { mode: "hierarchy", selection: [{ guildId: "99", nodeId: "999" }] }
-          : kind === "スレッド除外"
-            ? {
-                mode: "hierarchy",
-                selection: [
-                  { guildId: "1", nodeId: "11" },
-                  { guildId: "1", nodeId: "12" },
-                ],
-                includeThreads: false,
-              }
-            : {
-                mode: "hierarchy",
-                selection: [
-                  { guildId: "1", nodeId: "11" },
-                  { guildId: "2", nodeId: null },
-                ],
-              };
+          : kind === "多数選択"
+            ? { mode: "hierarchy", selection: manySelections }
+            : kind === "スレッド除外"
+              ? {
+                  mode: "hierarchy",
+                  selection: [
+                    { guildId: "1", nodeId: "11" },
+                    { guildId: "1", nodeId: "12" },
+                  ],
+                  includeThreads: false,
+                }
+              : {
+                  mode: "hierarchy",
+                  selection: [
+                    { guildId: "1", nodeId: "11" },
+                    { guildId: "2", nodeId: null },
+                  ],
+                };
   const app = await asAdministrator({
     exportArchive: async (input: unknown) => {
       calls.push(input);

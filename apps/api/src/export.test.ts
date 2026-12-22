@@ -1,5 +1,17 @@
+import { request as httpRequest } from "node:http";
 import { expect, it } from "vitest";
 import { buildApp } from "./app.js";
+
+function asAdmin(services: Record<string, unknown>) {
+  return buildApp({
+    db: {
+      select: () => ({
+        from: () => ({ where: async () => [{ expires: new Date(Date.now() + 60000) }] }),
+      }),
+    },
+    ...services,
+  } as unknown as Parameters<typeof buildApp>[0]);
+}
 
 it("ZIP出力は管理者のセッションと変更用ヘッダーを必要とし、OpenAPI契約を公開する", async () => {
   const app = await buildApp();
@@ -21,6 +33,140 @@ it("ZIP出力は管理者のセッションと変更用ヘッダーを必要と�
         expect.objectContaining({ in: "header", name: "x-casru", required: true }),
       ]),
     );
+  } finally {
+    await app.close();
+  }
+});
+
+it("クライアント切断で出力処理のAbortSignalを発火し、途中中断では正常完了として閉じない", async () => {
+  let disconnectSignal: AbortSignal | undefined;
+  let signalAborted!: () => void;
+  const aborted = new Promise<void>((resolve) => {
+    signalAborted = resolve;
+  });
+  let streamClosed = false;
+  let mode: "hang" | "abort-mid-stream" = "hang";
+
+  const app = await asAdmin({
+    exportArchive: async (_input: unknown, signal: AbortSignal) => {
+      if (mode === "hang") {
+        disconnectSignal = signal;
+        signal.addEventListener("abort", () => signalAborted());
+        return {
+          kind: "stream" as const,
+          output: (async function* () {
+            try {
+              yield Buffer.from("PK\x03\x04first-chunk");
+              await new Promise<void>((resolve) => {
+                if (signal.aborted) resolve();
+                else signal.addEventListener("abort", () => resolve());
+              });
+            } finally {
+              streamClosed = true;
+            }
+          })(),
+        };
+      }
+      return {
+        kind: "stream" as const,
+        output: (async function* () {
+          yield Buffer.from("PK\x03\x04partial");
+          throw Object.assign(new Error("erased mid-export"), {
+            name: "ExportAbortedError",
+            reason: "erased",
+          });
+        })(),
+      };
+    },
+  });
+
+  try {
+    const base = await app.listen({ host: "127.0.0.1", port: 0 });
+    const parsed = new URL(base);
+    const cookie = `casru_session_${parsed.port}=synthetic`;
+    const body = JSON.stringify({
+      mode: "hierarchy",
+      selection: [{ guildId: "1", nodeId: "11" }],
+    });
+
+    // 1. Real client disconnect mid-stream must propagate AbortSignal to exportArchive.
+    const status1 = await new Promise<number>((resolve, reject) => {
+      const req = httpRequest(
+        {
+          hostname: parsed.hostname,
+          port: Number(parsed.port),
+          path: "/api/exports",
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-casru": "1",
+            cookie,
+          },
+        },
+        (res) => {
+          const code = res.statusCode ?? 0;
+          if (code !== 200) {
+            res.resume();
+            resolve(code);
+            return;
+          }
+          res.once("data", () => {
+            req.destroy();
+            resolve(code);
+          });
+        },
+      );
+      req.on("error", (err) => {
+        if ((err as NodeJS.ErrnoException).code === "ECONNRESET") return;
+        reject(err);
+      });
+      req.end(body);
+    });
+    expect(status1).toBe(200);
+    await aborted;
+    expect(disconnectSignal?.aborted).toBe(true);
+    expect(streamClosed).toBe(true);
+
+    // 2. Mid-stream abort/erasure must abort the HTTP response rather than finishing cleanly as a valid ZIP.
+    mode = "abort-mid-stream";
+    const midStream = await new Promise<{ status: number; complete: boolean; body: Buffer }>(
+      (resolve) => {
+        const chunks: Buffer[] = [];
+        const req = httpRequest(
+          {
+            hostname: parsed.hostname,
+            port: Number(parsed.port),
+            path: "/api/exports",
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "x-casru": "1",
+              cookie,
+            },
+          },
+          (res) => {
+            const status = res.statusCode ?? 0;
+            res.on("data", (c: Buffer) => chunks.push(c));
+            res.on("aborted", () =>
+              resolve({ status, complete: false, body: Buffer.concat(chunks) }),
+            );
+            res.on("error", () =>
+              resolve({ status, complete: false, body: Buffer.concat(chunks) }),
+            );
+            res.on("end", () =>
+              resolve({ status, complete: res.complete, body: Buffer.concat(chunks) }),
+            );
+          },
+        );
+        req.on("error", () =>
+          resolve({ status: 200, complete: false, body: Buffer.concat(chunks) }),
+        );
+        req.end(body);
+      },
+    );
+    expect(midStream.status).toBe(200);
+    expect(midStream.complete).toBe(false);
+    expect(midStream.body.includes(Buffer.from([0x50, 0x4b, 0x05, 0x06]))).toBe(false);
   } finally {
     await app.close();
   }

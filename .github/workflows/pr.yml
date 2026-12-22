@@ -52,6 +52,45 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TURBO_TELEMETRY_DISABLED: 1
         run: node tools/ci.ts
+      - name: シナリオの通過をまとめる
+        if: github.event_name == 'pull_request' && matrix.suite != 'dev-verify'
+        continue-on-error: true
+        env:
+          SUITE: ${{ matrix.suite }}
+        # On Linux the containers' user owns its records and hides them from the runner.
+        run: |
+          if [ -d coverage/raw ]; then sudo chmod -R a+rX coverage/raw; fi
+          node tools/coverage.ts pack "$SUITE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: github.event_name == 'pull_request' && matrix.suite != 'dev-verify'
+        continue-on-error: true
+        with:
+          name: gherkin-coverage-${{ strategy.job-index }}
+          path: coverage/packs/
+          if-no-files-found: ignore
+          retention-days: 7
+  coverage:
+    if: always() && github.event_name == 'pull_request'
+    needs: [validate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        continue-on-error: true
+        with:
+          pattern: gherkin-coverage-*
+          path: coverage/packs
+          merge-multiple: true
+      - name: 通らなかった分岐を示す
+        run: node tools/coverage.ts report
   pr-ci:
     if: always()
     needs: [validate]

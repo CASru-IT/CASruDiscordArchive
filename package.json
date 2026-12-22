@@ -10,6 +10,7 @@
   },
   "scripts": {
     "build": "turbo run build",
+    "build:maps": "pnpm -r --filter \"@casru/*\" --filter \"!@casru/web\" run --if-present build --sourceMap",
     "typecheck": "turbo run typecheck build && tsc -p tools",
     "test": "turbo run test",
     "lint": "biome check .",
@@ -36,6 +37,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
     "@casru/tsconfig": "workspace:*",
+    "@jridgewell/trace-mapping": "0.3.31",
     "@types/node": "24.10.1",
     "dependency-cruiser": "18.9.1",
     "turbo": "2.11.17",

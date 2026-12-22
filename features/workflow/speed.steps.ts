@@ -4,13 +4,18 @@ import { expect } from "@playwright/test";
 import { parse } from "yaml";
 import { Then } from "../fixtures.ts";
 
-const { validate, "pr-ci": gate } = parse(readFileSync(".github/workflows/pr.yml", "utf8")).jobs;
+const {
+  validate,
+  coverage,
+  "pr-ci": gate,
+} = parse(readFileSync(".github/workflows/pr.yml", "utf8")).jobs;
 type Step = {
   uses?: string;
   run?: string;
   if?: string;
   with?: Record<string, string>;
   env?: Record<string, string>;
+  "continue-on-error"?: boolean;
 };
 const steps: Step[] = validate.steps;
 
@@ -60,4 +65,20 @@ Then("復元と保存に同じ固定版を使い、Node.js 20の警告が出た�
   expect(revision("save")).toBe(restore);
   // On upgrades check runs.using in both restore/action.yml and save/action.yml.
   expect(restore).not.toBe("0057852bfaa89a56745cba8c7296529d2fc39830");
+});
+Then("シナリオの通過結果は、合否を決めずに別の担当がまとめる", async () => {
+  const { gherkinSuites } = await import("../../tools/coverage-report.ts");
+  const suites: string[] = validate.strategy.matrix.suite;
+  expect(gherkinSuites).toEqual(suites.filter((name) => name !== "dev-verify"));
+  expect(coverage.needs).toEqual(["validate"]);
+  expect(coverage.if).toContain("always()");
+  expect(gate.needs).toEqual(["validate"]);
+  const upload = steps.find((s) => s.uses?.startsWith("actions/upload-artifact@"));
+  expect(upload?.["continue-on-error"]).toBe(true);
+  // Records written by the containers' user are unreadable to the runner until this.
+  const pack = steps.find((s) => s.run?.includes("tools/coverage.ts pack"))?.run ?? "";
+  expect(pack).toMatch(/chmod -R a\+rX coverage\/raw[\s\S]*tools\/coverage\.ts pack/);
+  // Only Playwright may turn the request into a recording, so Vitest stays out.
+  for (const file of [".github/workflows/pr.yml", "tools/ci.ts", "package.json"])
+    expect(readFileSync(file, "utf8")).not.toContain("NODE_V8_COVERAGE");
 });

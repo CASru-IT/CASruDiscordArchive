@@ -1,5 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { attempt } from "./coverage-record.ts";
 import type { Revision } from "./cycle.ts";
 import { command } from "./environment.ts";
 import { evaluate, impact, linked } from "./policy.ts";
@@ -83,6 +85,9 @@ function pnpm(...args: string[]) {
 }
 const run = suite(process.env.GITHUB_ACTIONS === "true" ? process.env.SUITE : undefined);
 const selection = inspect();
+// Only the review reads these records. A push to main has no changed lines to show.
+const coverage =
+  process.env.GITHUB_EVENT_NAME === "pull_request" ? resolve("coverage/raw") : undefined;
 // No later step needs access to GitHub.
 delete process.env.GH_TOKEN;
 if (run.check) {
@@ -101,6 +106,16 @@ if (run.check) {
       pnpm("api:verify");
   }
 }
+if (run.check && coverage) {
+  // Repeat after the checks passed: measuring must never change their result.
+  const finished = attempt(coverage, () => {
+    pnpm("build:maps");
+    process.env.GHERKIN_COVERAGE = coverage;
+    pnpm("test:bdd");
+  });
+  if (!finished) console.warn("::warning::シナリオの通過を計測できませんでした");
+}
+if (coverage && (run.ui || run.integration)) process.env.GHERKIN_COVERAGE = coverage;
 if (run.ui) {
   if (!run.check) pnpm("--filter", "@casru/api...", "build");
   if (process.env.CI === "true") pnpm("exec", "playwright", "install", "--with-deps", "chromium");

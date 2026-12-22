@@ -16,6 +16,7 @@ export const test = base.extend<
     demo: Demo;
     counts: number[];
     archivedPosts: { id: string; content: string }[];
+    coverage: { diff: string; summary: string };
     history: Feedback[];
     policy: { errors: string[]; warnings: string[] };
     discord: { event?: unknown };
@@ -70,6 +71,7 @@ export const test = base.extend<
   ],
   counts: async ({}, use) => use([]),
   archivedPosts: async ({}, use) => use([]),
+  coverage: async ({}, use) => use({ diff: "", summary: "" }),
   history: async ({}, use) => use([]),
   policy: async ({}, use) => use({ errors: [], warnings: [] }),
   discord: async ({}, use) => use({}),

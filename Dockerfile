@@ -23,7 +23,9 @@ FROM source AS check
 RUN pnpm check
 
 FROM source AS local
-RUN pnpm build && mkdir /attachments && chown node:node /attachments
+# Set only for the disposable image that measures Gherkin coverage.
+ARG COVERAGE=
+RUN pnpm build && if [ -n "$COVERAGE" ]; then pnpm build:maps; fi && mkdir /attachments && chown node:node /attachments
 USER node
 CMD ["node", "apps/api/dist/main.js"]
 

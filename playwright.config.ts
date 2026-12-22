@@ -1,6 +1,9 @@
 import { defineConfig } from "@playwright/test";
 import { defineBddConfig } from "playwright-bdd";
 
+// Workers inherit this, so Vitest never contributes to Gherkin coverage.
+if (process.env.GHERKIN_COVERAGE) process.env.NODE_V8_COVERAGE = process.env.GHERKIN_COVERAGE;
+
 const testDir = defineBddConfig({
   features: "features/**/*.feature",
   steps: ["features/fixtures.ts", "features/**/*.steps.ts"],

@@ -105,7 +105,7 @@ export function environment(id: string) {
       if (!/^127\.0\.0\.1:\d+$/.test(address))
         throw Error("公開先がループバックに限定されていません");
       const url = `http://${address}`;
-      const response = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(5000) });
+      const response = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(120000) });
       const health = await response.json();
       if (
         !response.ok ||

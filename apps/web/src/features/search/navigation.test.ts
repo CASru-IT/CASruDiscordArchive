@@ -718,3 +718,37 @@ it("検索の時間切れと通信障害を異なる案内にする", async () =
     message: "検索サービスに接続できません。もう一度検索してください。",
   });
 });
+
+it("会話から戻ると編集中の候補を破棄し復元条件を書き換えない", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const hit: SearchHit = {
+    id: "1",
+    guildId: "1",
+    channelId: "11",
+    author: "A",
+    snippet: "投稿",
+    createdAt: "2026-01-01T00:00:00Z",
+    edited: false,
+    deletedAt: null,
+  };
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: {
+      search: async () => ({ status: "ok", hits: [hit], nextCursor: null, indexLag: false }),
+    },
+  });
+  nav.updateDraft({ query: "投稿 history:true threads:false" });
+  await nav.submit();
+  nav.openHit("1", 0);
+  nav.updateDraft({ query: "from:" });
+  nav.setAuthors(["A(B)"]);
+  nav.openCandidates("from:");
+  expect(nav.snapshot().candidates.items).toEqual(
+    expect.arrayContaining([expect.objectContaining({ kind: "author", label: "A(B)" })]),
+  );
+  nav.returnToResults();
+  expect(nav.snapshot().candidates).toMatchObject({ open: false, items: [] });
+  nav.selectCandidate();
+  expect(nav.snapshot().draft.query).toBe("投稿 history:true threads:false");
+});

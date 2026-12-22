@@ -1,7 +1,14 @@
 import type { Pack, Point } from "./coverage-pack.ts";
 
 export type Changed = Map<string, Set<number>>;
-export const gherkinSuites = ["check", "ui-1/3", "ui-2/3", "ui-3/3", "integration"];
+export const gherkinSuites = [
+  "check",
+  "ui-1/3",
+  "ui-2/3",
+  "ui-3/3",
+  "integration-1/2",
+  "integration-2/2",
+];
 const heading = "## Gherkinだけで通らなかった分岐";
 
 const measured = /^(?:apps\/(?:api|bot)|packages\/[^/]+)\/src\/.+\.ts$/;

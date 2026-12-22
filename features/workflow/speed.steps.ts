@@ -19,21 +19,25 @@ type Step = {
 };
 const steps: Step[] = validate.steps;
 
-Then("通常検査、UIの全分割、使い捨てのDBのシナリオ、保存先の分離検査を並行して実行できる", () => {
-  const strategy = validate.strategy;
-  expect(strategy?.matrix.suite).toEqual([
-    "check",
-    "ui-1/3",
-    "ui-2/3",
-    "ui-3/3",
-    "integration",
-    "dev-verify",
-  ]);
-  expect(strategy["fail-fast"]).toBe(false);
-  expect(steps.find((s) => s.run?.includes("node tools/ci.ts"))?.env?.SUITE).toContain(
-    "matrix.suite",
-  );
-});
+Then(
+  "通常検査、UIの全分割、使い捨てのDBのシナリオの全分割、保存先の分離検査を並行して実行できる",
+  () => {
+    const strategy = validate.strategy;
+    expect(strategy?.matrix.suite).toEqual([
+      "check",
+      "ui-1/3",
+      "ui-2/3",
+      "ui-3/3",
+      "integration-1/2",
+      "integration-2/2",
+      "dev-verify",
+    ]);
+    expect(strategy["fail-fast"]).toBe(false);
+    expect(steps.find((s) => s.run?.includes("node tools/ci.ts"))?.env?.SUITE).toContain(
+      "matrix.suite",
+    );
+  },
+);
 Then("どの検査も失敗、中断、スキップを成功扱いにしない", () => {
   expect(gate.needs).toContain("validate");
   expect(gate.if).toBe("always()");

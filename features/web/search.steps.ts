@@ -1097,3 +1097,161 @@ Then("閉じる前の退場範囲は再び現れない", async ({ page }) => {
   await expect(scope.locator('[data-leaving="true"]')).toHaveCount(0);
   await expect(scope).not.toContainText("お知らせ");
 });
+
+const delayedScopeSearch = new WeakMap<Page, () => void>();
+When("範囲の退場中に検索し、応答前に退場完了と再追加を行う", async ({ page }) => {
+  const input = searchBar(page);
+  const scope = page.getByRole("region", { name: "検索範囲" });
+  for (const name of ["お知らせ", "議事録"]) {
+    await input.fill(name);
+    await candidateList(page)
+      .getByRole("option")
+      .filter({ hasText: "CASる" })
+      .first()
+      .getByRole("button")
+      .click();
+  }
+  await page.addStyleTag({
+    content: '.search-scope-chip[data-leaving="true"] { animation-play-state: paused !important; }',
+  });
+  await scope.getByRole("button").first().click();
+  const leaving = scope.locator('[data-leaving="true"]');
+  await expect(leaving).toHaveCount(1);
+  let release = () => {},
+    arrived = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const ready = new Promise<void>((resolve) => {
+    arrived = resolve;
+  });
+  await page.route(
+    "**/api/search",
+    async (route) => {
+      arrived();
+      await gate;
+      await route.fulfill({ json: { ok: true, hits: [], nextCursor: null, indexPending: false } });
+    },
+    { times: 1 },
+  );
+  await input.fill("展示");
+  await input.press("Escape");
+  await input.press("Enter");
+  await ready;
+  await leaving.evaluate((el) => {
+    const animation = el
+      .getAnimations()
+      .find((a) => a instanceof CSSAnimation && a.animationName === "search-scope-out");
+    if (!animation) throw Error("退場アニメーションがありません");
+    animation.finish();
+  });
+  await expect(leaving).toHaveCount(0);
+  await input.fill("雑談");
+  await candidateList(page)
+    .getByRole("option")
+    .filter({ hasText: "CASる" })
+    .first()
+    .getByRole("button")
+    .click();
+  delayedScopeSearch.set(page, release);
+});
+Then("応答後も再追加後の範囲順と位置が保たれる", async ({ page }) => {
+  const scope = page.getByRole("region", { name: "検索範囲" });
+  const measure = () =>
+    scope.getByRole("button").evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const rect = node.getBoundingClientRect();
+        return { text: node.textContent?.trim(), x: rect.x, width: rect.width };
+      }),
+    );
+  const before = await measure();
+  expect(before.map((item) => item.text)).toEqual([
+    "CASる / お知らせ ×",
+    "CASる / 議事録 ×",
+    "CASる / 雑談 ×",
+  ]);
+  const response = page.waitForResponse(
+    (r) => r.url().endsWith("/api/search") && r.request().method() === "POST",
+  );
+  delayedScopeSearch.get(page)?.();
+  await (await response).finished();
+  await expect(
+    searchResults(page).getByText("該当する投稿はありません。", { exact: true }),
+  ).toBeVisible();
+  expect(await measure()).toEqual(before);
+});
+When("範囲の復帰を完了し、もう一度復帰途中で削除する", async ({ page }) => {
+  const input = searchBar(page);
+  const scope = page.getByRole("region", { name: "検索範囲" });
+  await input.fill("お知らせ");
+  await candidateList(page)
+    .getByRole("option")
+    .filter({ hasText: "CASる" })
+    .first()
+    .getByRole("button")
+    .click();
+  await page.addStyleTag({
+    content:
+      ".search-scope-chip { animation-duration: 100s !important; animation-play-state: paused !important; }",
+  });
+  const remove = () => scope.getByRole("button").filter({ hasText: "雑談" }).click();
+  const readd = async () => {
+    await input.fill("雑談");
+    await candidateList(page)
+      .getByRole("option")
+      .filter({ hasText: "CASる" })
+      .first()
+      .getByRole("button")
+      .click();
+  };
+  const progress = async (selector: string, name: string, fraction: number, finish = false) => {
+    await scope.locator(selector).evaluate(
+      (el, data) => {
+        const animation = el
+          .getAnimations()
+          .find((a) => a instanceof CSSAnimation && a.animationName === data.name);
+        if (!animation) throw Error(`アニメーション ${data.name} がありません`);
+        animation.currentTime = Number(animation.effect?.getTiming().duration) * data.fraction;
+        if (data.finish) animation.finish();
+      },
+      { name, fraction, finish },
+    );
+  };
+  await remove();
+  await progress('[data-leaving="true"]', "search-scope-out", 0.5);
+  await readd();
+  await progress('[data-returning="true"]', "search-scope-return", 1, true);
+  await expect(scope.locator('[data-returning="true"]')).toHaveCount(0);
+  const active = scope.getByRole("button").filter({ hasText: "雑談" });
+  expect(Number(await active.evaluate((el) => getComputedStyle(el).opacity))).toBeGreaterThan(0.99);
+  await remove();
+  await progress('[data-leaving="true"]', "search-scope-out", 0.5);
+  await readd();
+  await progress('[data-returning="true"]', "search-scope-return", 0.5);
+  const before = await active.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return {
+      width: el.getBoundingClientRect().width,
+      opacity: Number(s.opacity),
+      margin: Number.parseFloat(s.marginRight),
+      left: Number.parseFloat(s.paddingLeft),
+    };
+  });
+  await remove();
+  const after = await scope.locator('[data-leaving="true"]').evaluate((el) => {
+    const s = getComputedStyle(el);
+    return {
+      width: el.getBoundingClientRect().width,
+      opacity: Number(s.opacity),
+      margin: Number.parseFloat(s.marginRight),
+      left: Number.parseFloat(s.paddingLeft),
+    };
+  });
+  for (const key of ["width", "opacity", "margin", "left"] as const)
+    expect(after[key]).toBeCloseTo(before[key], 1);
+});
+Then("完了時の透明度と再削除時のサイズや透明度が飛ばない", async ({ page }) => {
+  await expect(
+    page.getByRole("region", { name: "検索範囲" }).locator('[data-leaving="true"]'),
+  ).toHaveCount(1);
+});

@@ -189,8 +189,11 @@ export async function searchAuthors(
   query: string,
 ) {
   if (!places.length) return [];
-  const rows = await db
-    .selectDistinct({ name: messages.author, guildId: messages.guildId })
+  return db
+    .select({
+      name: messages.author,
+      guildIds: sql<string[]>`array_agg(distinct ${messages.guildId} order by ${messages.guildId})`,
+    })
     .from(messages)
     .where(
       and(
@@ -199,13 +202,7 @@ export async function searchAuthors(
         sql`position(lower(${query}) in lower(${messages.author})) > 0`,
       ),
     )
-    .orderBy(asc(messages.author), asc(messages.guildId))
+    .groupBy(messages.author)
+    .orderBy(asc(messages.author))
     .limit(200);
-  const authors = new Map<string, string[]>();
-  for (const row of rows) {
-    const ids = authors.get(row.name) ?? [];
-    ids.push(row.guildId);
-    authors.set(row.name, ids);
-  }
-  return Array.from(authors, ([name, guildIds]) => ({ name, guildIds }));
 }

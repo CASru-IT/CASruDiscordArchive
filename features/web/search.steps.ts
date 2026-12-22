@@ -207,8 +207,9 @@ Then("検索結果の件数と投稿日時と本文の一致箇所を見分け�
 
 Then("動きを減らす設定でも検索結果と会話を往復できる", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await hit(page, opened(page).body).click();
+  await hit(page, opened(page).body).dblclick();
   await expect(highlighted(page)).toHaveCount(1);
+  await expect(modal(page)).toHaveCount(0);
   await backToResults(page).click();
   await expect(searchResults(page)).toBeVisible();
 });

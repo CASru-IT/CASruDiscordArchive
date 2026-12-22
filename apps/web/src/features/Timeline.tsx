@@ -44,7 +44,7 @@ export function Timeline({
     target?.guildId === guild.id && target.channelId === node.id ? target.id : undefined;
   const [removedId, setRemovedId] = useState<{ id: string; sequence: number }>();
   const removeSearchHit = useCallback((id: string) => {
-    setTarget(undefined);
+    setTarget((current) => (current?.id === id ? undefined : current));
     setRemovedId((previous) => ({ id, sequence: (previous?.sequence ?? 0) + 1 }));
   }, []);
   const { rows, pending, simulate, remove } = useConversation(
@@ -99,6 +99,7 @@ export function Timeline({
       </header>
       <Search
         onModeChange={setShowResults}
+        clearHighlight={() => setTarget(undefined)}
         authors={rows?.map((row) => row.author) ?? []}
         guilds={guilds}
         guild={guild}

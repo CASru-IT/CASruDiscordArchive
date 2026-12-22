@@ -13,6 +13,7 @@ type Props = {
   select: (guild: Guild, node: Channel) => void;
   onUnauthorized: () => void;
   onModeChange: (results: boolean) => void;
+  clearHighlight: () => void;
   removedId?: { id: string; sequence: number } | undefined;
   openMessage: (guildId: string, channelId: string, id: string) => void;
 };
@@ -24,6 +25,7 @@ export function Search({
   select,
   onUnauthorized,
   onModeChange,
+  clearHighlight,
   openMessage,
   removedId,
 }: Props) {
@@ -218,6 +220,7 @@ export function Search({
           type="button"
           onClick={() => {
             nav.closeSearch();
+            clearHighlight();
             refresh();
           }}
         >

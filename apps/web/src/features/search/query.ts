@@ -1,5 +1,4 @@
-import { attachmentExtensions } from "../../../../../packages/archive/src/domain/attachments.js";
-import { parseCondition } from "../../../../../packages/search/src/domain/query.js";
+import { validateSearchCondition } from "@casru/search";
 export type InputCondition =
   | { type: "and" | "or"; clauses: InputCondition[] }
   | { type: "not"; clause: InputCondition }
@@ -159,7 +158,7 @@ export function parseSearchInput(input: string): ParsedInput {
           : node.type === "not"
             ? { ...node, clause: maskRegex(node.clause) }
             : node;
-    const validation = parseCondition(maskRegex(condition), attachmentExtensions);
+    const validation = validateSearchCondition(maskRegex(condition));
     if (!validation.ok)
       throw Error(validation.issues[0]?.message ?? "検索条件を確認してください。");
     checkRanges(condition);

@@ -1,11 +1,7 @@
 import type { Channel, Guild } from "@casru/api-client";
 import type { Place } from "@casru/backfill";
 import { expect, it, vi } from "vitest";
-import type {
-  SearchHit,
-  SearchNavigationModule,
-  SearchOutcome,
-} from "../../../../../features/search/navigation.contract.ts";
+import type { SearchHit, SearchNavigationModule, SearchOutcome } from "./types";
 
 async function loadNavigation(): Promise<SearchNavigationModule> {
   const target = new URL("./navigation.ts", import.meta.url).href;

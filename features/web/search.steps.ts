@@ -832,3 +832,84 @@ When(
 Then("戻る導線が滑らかに現れ、入力欄へフォーカスが戻る", async ({ page }) => {
   await expect(searchBar(page)).toBeFocused();
 });
+
+When("検索結果から会話を開き、別の投稿者候補を開いてから戻る", async ({ page, demo }) => {
+  await sendPost(page, "議事録");
+  await waitForSearchIndex(demo);
+  const term = await displayedTerm(page);
+  const original = `${term} history:true threads:false`;
+  await search(page, original);
+  await hit(page, term).click();
+  await expect(highlighted(page)).toContainText(term);
+  await page.route("**/api/search/authors", (route) =>
+    route.fulfill({ json: { authors: [{ name: "A(B)", guildIds: ["1"] }] } }),
+  );
+  await searchBar(page).fill("from:");
+  await expect(candidateList(page).getByRole("option").filter({ hasText: "A(B)" })).toBeVisible();
+  await backToResults(page).click();
+  openedHits.set(page, { term: original, body: term, scrollTop: 0 });
+});
+Then("候補が閉じて元の履歴とスレッドの条件が保たれる", async ({ page }) => {
+  await expect(candidateList(page)).toHaveCount(0);
+  await expect(searchBar(page)).toHaveValue(opened(page).term);
+  await searchBar(page).press("Enter");
+  await expect(searchBar(page)).toHaveValue(opened(page).term);
+});
+When("二つの検索範囲を選び、先頭の退場を停止して中間状態を確認する", async ({ page }) => {
+  const input = searchBar(page);
+  await input.fill("お知らせ");
+  await candidateList(page)
+    .getByRole("option")
+    .filter({ hasText: "CASる" })
+    .first()
+    .getByRole("button")
+    .click();
+  const scope = page.getByRole("region", { name: "検索範囲" });
+  const buttons = scope.getByRole("button");
+  await expect(buttons).toHaveCount(2);
+  await page.addStyleTag({
+    content: '.search-scope-chip[data-leaving="true"] { animation-play-state: paused !important; }',
+  });
+  const x = await buttons.nth(1).evaluate((el) => el.getBoundingClientRect().x);
+  await buttons.first().click();
+  const leaving = scope.locator('[data-leaving="true"]');
+  await expect(leaving).toHaveCount(1);
+  const remaining = scope.getByRole("button");
+  expect(await remaining.evaluate((el) => el.getBoundingClientRect().x)).toBe(x);
+  const values = await leaving.evaluate((el) => {
+    const animation = el.getAnimations()[0];
+    if (!animation) throw Error("範囲の退場アニメーションがありません");
+    const other = el.parentElement?.querySelector<HTMLElement>('[data-leaving="false"]');
+    if (!other) throw Error("残る範囲がありません");
+    animation.currentTime = Number(animation.effect?.getTiming().duration) / 2;
+    const middle = other.getBoundingClientRect().x;
+    animation.finish();
+    return { middle };
+  });
+  await expect(leaving).toHaveCount(0);
+  const end = await remaining.evaluate((el) => el.getBoundingClientRect().x);
+  expect(values.middle).toBeLessThan(x);
+  expect(values.middle).toBeGreaterThan(end);
+});
+Then("残る範囲は先頭の退場に合わせて動き、連続再追加でも重複しない", async ({ page }) => {
+  const input = searchBar(page);
+  const scope = page.getByRole("region", { name: "検索範囲" });
+  await input.fill("議事録");
+  await candidateList(page)
+    .getByRole("option")
+    .filter({ hasText: "CASる" })
+    .first()
+    .getByRole("button")
+    .click();
+  await scope.getByRole("button").filter({ hasText: "議事録" }).click();
+  await expect(scope.locator('[data-leaving="true"]')).toHaveCount(1);
+  await input.fill("議事録");
+  await candidateList(page)
+    .getByRole("option")
+    .filter({ hasText: "CASる" })
+    .first()
+    .getByRole("button")
+    .click();
+  await scope.getByRole("button").filter({ hasText: "議事録" }).click();
+  await expect(scope.locator('[data-leaving="true"]')).toHaveCount(1);
+});

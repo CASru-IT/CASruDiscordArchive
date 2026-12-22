@@ -11,6 +11,7 @@ import { appendVersion } from "./versions.js";
 export { erase, pendingRemovals, retryRemovals } from "./erase.js";
 export { completeFiles, findFile, getPolicy, recoverFiles, setPolicy } from "./files.js";
 export { history, readForIndex } from "./history.js";
+export { claimIndex, completeIndex, retryIndex } from "./outbox.js";
 
 type Input = Observation<IncomingFile>;
 

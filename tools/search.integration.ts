@@ -2,17 +2,24 @@ import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import {
   erase,
+  exportMessageExists,
   findPosts,
   indexCatalog,
   indexPending,
+  listExportMessageIds,
   persist,
+  prepareExportGuard,
+  readForExport,
   readForIndex,
 } from "@casru/archive/postgres";
+import { volume } from "@casru/archive/volume";
+import { createZipper } from "@casru/archive/zip";
 import { connect } from "@casru/db";
 import { type Selection, searchScope } from "@casru/scope";
 import { discover, enable, listGuilds, readGuild } from "@casru/scope/postgres";
 import { createSearch, project, type SearchCriteria } from "@casru/search";
 import { createIndex, searchIndex, writer } from "@casru/search/opensearch";
+import { buildApp, createExportService } from "../apps/api/dist/app.js";
 import { parseZip64 } from "./zip-fixture.integration.ts";
 
 if (process.env.APP_ENV !== "verify") throw Error("隔離環境専用です");
@@ -103,6 +110,7 @@ try {
       node("2", "thread", "1"),
       node("3", "thread", "1"),
       node("4", "category"),
+      node("5", "channel", "0"),
     ];
     await discover(db, { id, name: "合成", nodes });
     await enable(db, id, true);
@@ -719,6 +727,141 @@ try {
   const splitZip = parseZip64(Buffer.from(await splitExport.arrayBuffer()));
   assert.deepEqual(JSON.parse(splitZip.get("messages.json")?.toString() ?? "[]"), []);
   console.log("OK: real Kuromoji search pages and ZIP contain the same records in order");
+
+  // 実OSの次ページだけをイベントで停止し、実API検索ZIP中に未列挙の対象を消去する。
+  const boundaryChannel = `${a}5`;
+  for (const [id, second] of [
+    ["98200", 10],
+    ["98201", 11],
+  ] as const) {
+    await save(id, boundaryChannel, "境界試験の合成投稿", second);
+    await apiWrite(project(await readForIndex(db, id)), ++sequence);
+  }
+  let pageReached!: () => void;
+  let resumePage!: () => void;
+  const reached = new Promise<void>((resolve) => {
+    pageReached = resolve;
+  });
+  const resume = new Promise<void>((resolve) => {
+    resumePage = resolve;
+  });
+  const realIndex = searchIndex(base, async () => activeName);
+  let blocked = false;
+  const controlledIndex = {
+    ...realIndex,
+    async read(...args: Parameters<typeof realIndex.read>) {
+      if (args[2] && !blocked) {
+        blocked = true;
+        pageReached();
+        await resume;
+      }
+      return realIndex.read(...args);
+    },
+  };
+  const controlledSearch = createSearch(
+    {
+      guilds: () => listGuilds(db),
+      pending: () => indexPending(db),
+      posts: (ids) => findPosts(db, ids),
+      index: controlledIndex,
+    },
+    { pageSize: 1 },
+  );
+  const volumeStorage = volume("/attachments");
+  let erasedObserved = false;
+  const port = {
+    listGuilds: () => listGuilds(db),
+    listPlaceMessageIds: (places: Parameters<typeof listExportMessageIds>[1]) =>
+      listExportMessageIds(db, places),
+    readMessage: (id: string) => readForExport(db, id),
+    exists: (id: string) => exportMessageExists(db, id),
+    prepareErasureGuard: async (
+      places: Parameters<typeof prepareExportGuard>[1],
+      signal?: AbortSignal,
+    ) => {
+      const client = connect().sql;
+      try {
+        const guard = await prepareExportGuard(client, places, signal);
+        return {
+          ...guard,
+          check: async () => {
+            const erased = await guard.check();
+            erasedObserved ||= erased;
+            return erased;
+          },
+          close: async () => {
+            try {
+              await guard.close();
+            } finally {
+              await client.end();
+            }
+          },
+        };
+      } catch (error) {
+        await client.end();
+        throw error;
+      }
+    },
+    openFile: (key: string) => volumeStorage.read(key),
+    zipper: createZipper(),
+  };
+  const controlledApp = await buildApp({
+    db,
+    exportArchive: createExportService({ port, search: controlledSearch }),
+  } as unknown as Parameters<typeof buildApp>[0]);
+  const endpoint = await controlledApp.listen({ host: "127.0.0.1", port: 0 });
+  const controlledPort = new URL(endpoint).port;
+  const token = cookie.slice(cookie.indexOf("=") + 1);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30000); // 行き詰まり検出のみ。
+  try {
+    const pending = fetch(`${endpoint}/api/exports`, {
+      method: "POST",
+      signal: controller.signal,
+      headers: {
+        "content-type": "application/json",
+        "x-casru": "1",
+        cookie: `casru_session_${controlledPort}=${token}`,
+      },
+      body: JSON.stringify({
+        mode: "search",
+        selection: [{ guildId: a, nodeId: boundaryChannel }],
+        includeThreads: false,
+        condition: { type: "text", value: "境界試験" },
+      }),
+    });
+    const stopped = new Promise<never>((_, reject) =>
+      controller.signal.addEventListener(
+        "abort",
+        () => reject(Error("次ページの同期が完了しません")),
+        { once: true },
+      ),
+    );
+    await Promise.race([reached, stopped]);
+    await erase(db, storage, a, boundaryChannel, "98200", false);
+    await save("98200", boundaryChannel, "再取得された合成投稿", 10);
+    resumePage();
+    let complete = false;
+    try {
+      const result = await pending;
+      if (result.status === 200) {
+        const bytes = Buffer.from(await result.arrayBuffer());
+        try {
+          parseZip64(bytes);
+          complete = true;
+        } catch {}
+      }
+    } catch (error) {
+      if (controller.signal.aborted) throw error;
+    }
+    assert.equal(erasedObserved, true, "未取得ページの消去を実DBガードが検知すること");
+    assert.equal(complete, false, "未取得ページの消去後に完全なZIPを送らないこと");
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+    resumePage();
+    await controlledApp.close();
+  }
 
   const open = await page(criteria(mixed));
   const removed = await fetch(`${base}/_search/point_in_time/_all`, { method: "DELETE" });

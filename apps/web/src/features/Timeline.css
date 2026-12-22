@@ -9,7 +9,10 @@
   margin-top: auto;
 }
 .intro {
-  padding: 32px 24px 24px;
+  padding: 32px 24px 0;
+}
+.history-start {
+  min-height: 36px;
 }
 .large-icon {
   width: 54px;

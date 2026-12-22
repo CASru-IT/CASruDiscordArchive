@@ -16,3 +16,43 @@ export function refreshRange<T extends { id: string }>(old: T[], data: T[], arou
   // Recheck both full edges. Backfill and new posts can extend an exhausted range.
   return { rows: [...prefix, ...data, ...suffix], before, after };
 }
+
+export function adjacent<T extends { id: string }>(page: T[], anchor: string, older: boolean) {
+  const pivot = page.findIndex((row) => row.id === anchor);
+  if (pivot < 0) throw new Error("会話の基点が見つかりません");
+  const rows = older ? page.slice(0, pivot) : page.slice(pivot + 1);
+  return { rows, more: rows.length === (older ? 49 : 50) };
+}
+
+// A completed backfill can fill gaps inside previously loaded pages. Re-read only
+// up to the previous boundaries, leaving further history for scrolling.
+export async function reloadBackfill<T extends { id: string }>(
+  old: T[],
+  data: T[],
+  around: string | undefined,
+  read: (anchor: string) => Promise<T[]>,
+) {
+  const page = refreshRange([], data, around);
+  const ids = new Set(data.map((row) => row.id));
+  if (!old.length || !old.some((row) => ids.has(row.id))) return refreshRange(old, data, around);
+
+  for (const side of ["before", "after"] as const) {
+    const older = side === "before";
+    const edge = older ? 0 : -1;
+    const goal = old.at(edge);
+    if (!goal) continue;
+    // A removed boundary must not trigger a scan of the entire archive.
+    let remaining = old.length;
+    while (page[side] && !ids.has(goal.id) && remaining > 0) {
+      const anchor = page.rows.at(edge)?.id;
+      if (!anchor) break;
+      const batch = adjacent(await read(anchor), anchor, older);
+      for (const row of batch.rows) ids.add(row.id);
+      remaining -= batch.rows.length;
+      if (older) page.rows.unshift(...batch.rows);
+      else page.rows.push(...batch.rows);
+      page[side] = batch.more;
+    }
+  }
+  return page;
+}

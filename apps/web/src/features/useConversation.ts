@@ -4,7 +4,7 @@ import { ApiError, api, missingRecord } from "../client";
 import { useToast } from "../components/Toast";
 import { createRequestScope } from "../requestScope";
 import { useBackfill } from "./backfill/Backfill";
-import { refreshRange } from "./conversationRange";
+import { adjacent, refreshRange, reloadBackfill } from "./conversationRange";
 
 function removalNotice(result: Erasure | null) {
   if (!result) return missingRecord;
@@ -44,31 +44,44 @@ export function useConversation(
   const notify = useToast();
   const { id, kind } = node;
   const [reads] = useState(createRequestScope);
-  const load = useCallback(async () => {
-    reads.invalidate();
-    const current = reads.track();
-    const removed = new Set<string>();
-    omissions.current = removed;
-    try {
-      const data = await api.messages(guildId, id, around);
-      if (!current()) return false;
-      setWindow((previous) => {
-        const range = refreshRange(previous.rows ?? [], data, around);
-        return {
-          ...range,
-          rows: withoutRemoved(range.rows, removed),
-          generation: previous.generation + 1,
-        };
-      });
-      return removed.size === 0;
-    } catch (e) {
-      if (current()) {
-        if (around && e instanceof ApiError && e.status === 404) missing?.(around);
-        else fail(e);
+  const load = useCallback(
+    async (previousRows?: Message[]) => {
+      reads.invalidate();
+      const current = reads.track();
+      const removed = new Set<string>();
+      omissions.current = removed;
+      let requested = around;
+      try {
+        const data = await api.messages(guildId, id, around);
+        if (!current()) return false;
+        const refilled = previousRows
+          ? await reloadBackfill(previousRows, data, around, async (anchor) => {
+              if (!current()) throw new Error("取得先が変わりました");
+              requested = anchor;
+              return api.messages(guildId, id, anchor);
+            })
+          : undefined;
+        if (!current()) return false;
+        reads.invalidate();
+        setWindow((previous) => {
+          const range = refilled ?? refreshRange(previous.rows ?? [], data, around);
+          return {
+            ...range,
+            rows: withoutRemoved(range.rows, removed),
+            generation: previous.generation + 1,
+          };
+        });
+        return removed.size === 0;
+      } catch (e) {
+        if (current()) {
+          if (requested && e instanceof ApiError && e.status === 404) missing?.(requested);
+          else fail(e);
+        }
+        return false;
       }
-      return false;
-    }
-  }, [guildId, id, fail, reads, around, missing]);
+    },
+    [guildId, id, fail, reads, around, missing],
+  );
 
   useLayoutEffect(() => {
     setWindow((previous) => ({ ...previous, rows: undefined }));
@@ -80,28 +93,31 @@ export function useConversation(
     };
   }, [kind, load, selection, reads]);
   // Re-read the current location without removing the conversation while the request is in flight.
-  const lastVersion = useRef(version);
+  const lastVersion = useRef({ version, load });
   useLayoutEffect(() => {
-    if (lastVersion.current !== version && kind !== "category") void load();
-    lastVersion.current = version;
-  }, [version, kind, load]);
+    if (
+      lastVersion.current.load === load &&
+      lastVersion.current.version !== version &&
+      kind !== "category"
+    )
+      void load(window.rows);
+    lastVersion.current = { version, load };
+  }, [version, kind, load, window.rows]);
   async function extend(side: "before" | "after", anchor: string) {
     const current = reads.track();
     const removed = omissions.current;
     try {
       const page = await api.messages(guildId, id, anchor);
       if (!current() || removed.has(anchor)) return false;
-      const pivot = page.findIndex((row) => row.id === anchor);
-      if (pivot < 0) return false;
       const older = side === "before";
-      const batch = older ? page.slice(0, pivot) : page.slice(pivot + 1);
+      const batch = adjacent(page, anchor, older);
       setWindow((previous) => {
         const { rows } = previous;
         if (!rows || rows.at(older ? 0 : -1)?.id !== anchor) return previous;
-        const extra = withoutRemoved(batch, removed);
+        const extra = withoutRemoved(batch.rows, removed);
         return {
           ...previous,
-          [side]: extra.length > 0 && batch.length === (older ? 49 : 50),
+          [side]: extra.length > 0 && batch.more,
           rows: older ? [...extra, ...rows] : [...rows, ...extra],
         };
       });

@@ -387,6 +387,7 @@ export function Search({
       <section
         className="search-results scroll"
         ref={list}
+        tabIndex={-1}
         aria-label="検索結果"
         data-open={view.mode === "results"}
         inert={view.mode !== "results"}

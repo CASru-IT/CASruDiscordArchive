@@ -41,7 +41,13 @@ export function PageEdge({ viewport, active, load }: Props) {
         {status === "failed" ? "読み込めませんでした" : status === "loading" ? "読み込み中…" : ""}
       </CrossfadeText>
       {status === "failed" && (
-        <button type="button" onClick={() => setStatus("ready")}>
+        <button
+          type="button"
+          onClick={() => {
+            viewport.current?.focus({ preventScroll: true });
+            setStatus("ready");
+          }}
+        >
           再試行
         </button>
       )}

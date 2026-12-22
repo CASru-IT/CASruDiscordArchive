@@ -154,7 +154,7 @@ export function Timeline({
               <CrossfadeText>{summary}</CrossfadeText>
             </p>
           </div>
-          {pageEdge("before")}
+          <div className="history-start">{pageEdge("before")}</div>
           {rows?.map((row) => (
             <MessageItem
               key={row.id}

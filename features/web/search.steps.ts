@@ -644,3 +644,64 @@ When("不正な正規表現を入力する", async ({ page }) => {
 Then("正規表現の構文の誤りを検索前に案内する", async ({ page }) => {
   await expect(page.getByText("正規表現の構文が不正です")).toBeVisible();
 });
+
+When("履歴を含めスレッドを除いて検索し会話を開いて戻る", async ({ page, demo }) => {
+  await sendPost(page, "議事録");
+  await waitForSearchIndex(demo);
+  const term = await displayedTerm(page);
+  await search(page, `${term} history:true threads:false`);
+  const target = hit(page, term);
+  await expect(target).toHaveCount(1);
+  await target.click();
+  await expect(highlighted(page)).toContainText(term);
+  await searchBar(page).fill("id:abc");
+  await expect(page.getByText("メッセージIDが不正です")).toBeVisible();
+  await backToResults(page).click();
+  await expect(page.getByText("メッセージIDが不正です")).toHaveCount(0);
+  openedHits.set(page, { term, body: term, scrollTop: 0 });
+});
+Then("履歴を除きスレッドを含む設定で検索し直せる", async ({ page }) => {
+  const input = searchBar(page);
+  await input.fill(`${opened(page).term} history:false threads:true`);
+  await input.press("Escape");
+  const response = page.waitForResponse(
+    (r) => r.url().endsWith("/api/search") && r.request().method() === "POST",
+  );
+  await input.press("Enter");
+  const body = (await response).request().postDataJSON();
+  expect(body.includeHistory).toBe(false);
+  expect(body.scope.includeThreads).toBe(true);
+});
+When("括弧や引用符を含む投稿者候補を検索欄から選ぶ", async ({ page }) => {
+  await page.route("**/api/search/authors", async (route) => {
+    await route.fulfill({
+      json: {
+        authors: [
+          { name: "A(B)", guildIds: ["1"] },
+          { name: 'A"B', guildIds: ["1"] },
+        ],
+      },
+    });
+  });
+  const input = searchBar(page);
+  for (const author of ["A(B)", 'A"B']) {
+    await input.fill("from:");
+    await expect(page.getByText("検索する条件を入力してください。", { exact: true })).toHaveCount(
+      0,
+    );
+    await candidateList(page)
+      .getByRole("option")
+      .filter({ hasText: author })
+      .getByRole("button")
+      .click();
+    await expect(input).toHaveValue(`from:${JSON.stringify(author)} `);
+    const sent = page.waitForRequest(
+      (r) => r.url().endsWith("/api/search") && r.method() === "POST",
+    );
+    await input.press("Enter");
+    expect((await sent).postDataJSON().condition).toEqual({ type: "author", value: author });
+  }
+});
+Then("投稿者名そのものが検索条件になり、訂正後のエラーが消える", async ({ page }) => {
+  await expect(searchBar(page)).toHaveAttribute("aria-invalid", "false");
+});

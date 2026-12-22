@@ -29,6 +29,7 @@ export function useConversation(
   missing?: (id: string) => void,
 ) {
   const [rows, setRows] = useState<Message[]>();
+  const [edges, setEdges] = useState({ before: false, after: false, generation: 0 });
   const [pending, setPending] = useState(false);
   const [selection] = useState(createRequestScope);
   const {
@@ -46,6 +47,13 @@ export function useConversation(
     try {
       const data = await api.messages(guildId, id, around);
       if (!current()) return false;
+      // The timeline returns the latest 100, or 49 before the anchor and 50 after it.
+      const index = around ? data.findIndex((row) => row.id === around) : -1;
+      setEdges((previous) => ({
+        before: around ? index === 49 : data.length === 100,
+        after: !!around && data.length - index - 1 === 50,
+        generation: previous.generation + 1,
+      }));
       setRows(withoutRemoved(data, removed));
       return removed.size === 0;
     } catch (e) {
@@ -72,6 +80,34 @@ export function useConversation(
     if (lastVersion.current !== version && kind !== "category") void load();
     lastVersion.current = version;
   }, [version, kind, load]);
+  async function extend(side: "before" | "after", anchor: string) {
+    const current = reads.track();
+    const removed = omissions.current;
+    try {
+      const page = await api.messages(guildId, id, anchor);
+      if (!current() || removed.has(anchor)) return false;
+      const pivot = page.findIndex((row) => row.id === anchor);
+      if (pivot < 0) return false;
+      const older = side === "before";
+      const batch = older ? page.slice(0, pivot) : page.slice(pivot + 1);
+      setEdges((previous) => ({ ...previous, [side]: batch.length === (older ? 49 : 50) }));
+      setRows((previous) => {
+        if (!previous || previous.at(older ? 0 : -1)?.id !== anchor) return previous;
+        const extra = withoutRemoved(batch, removed);
+        return older ? [...extra, ...previous] : [...previous, ...extra];
+      });
+      return true;
+    } catch (error) {
+      if (current() && error instanceof ApiError) {
+        if (error.status === 401 || error.status === 403) fail(error);
+        if (error.status === 404) {
+          missing?.(anchor);
+          remove(anchor, null);
+        }
+      }
+      return false;
+    }
+  }
   async function simulate() {
     const active = selection.track();
     setPending(true);
@@ -91,5 +127,5 @@ export function useConversation(
     setRows((previous) => previous && withoutRemoved(previous, new Set([message])));
     notify(removalNotice(result));
   }
-  return { rows, pending, simulate, remove };
+  return { rows, edges, extend, pending, simulate, remove };
 }

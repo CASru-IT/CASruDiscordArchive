@@ -12,6 +12,7 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiError } from "../../client";
 import { CrossfadeText } from "../../components/CrossfadeText";
+import { PageEdge } from "../../components/PageEdge";
 import { TextField } from "../../components/TextField";
 import { Avatar, PostIdentity } from "../PostIdentity";
 import { searchAuthors, searchGateway } from "./gateway";
@@ -170,19 +171,18 @@ export function Search({
     setShowScopes(false);
     setView(nav.snapshot());
   };
-  const searchStatus = view.loading
-    ? "検索中…"
-    : view.result.kind === "ok"
-      ? view.result.indexLag
-        ? "検索への反映を待っている投稿があります。"
-        : view.result.empty
-          ? "該当する投稿はありません。"
-          : view.result.hits.length === 0 && view.result.nextCursor
-            ? "続きを読み込んでください。"
+  const searchStatus =
+    view.loading && view.result.kind !== "ok"
+      ? "検索中…"
+      : view.result.kind === "ok"
+        ? view.result.indexLag
+          ? "検索への反映を待っている投稿があります。"
+          : view.result.empty
+            ? "該当する投稿はありません。"
             : ""
-      : view.result.kind === "idle"
-        ? ""
-        : view.result.message;
+        : view.result.kind === "idle"
+          ? ""
+          : view.result.message;
   const searchError = view.result.kind !== "ok" && view.result.kind !== "idle";
   const activeRoots = view.draft.roots ?? [{ guildId: guild.id, nodeId: node.id }];
   const clearSearch = () => {
@@ -417,7 +417,7 @@ export function Search({
           <>
             {view.result.hits.map((hit) => (
               <button
-                className="search-hit"
+                className="search-hit enter"
                 data-hit={hit.id}
                 key={hit.id}
                 type="button"
@@ -449,17 +449,16 @@ export function Search({
               </button>
             ))}
             {view.result.nextCursor && (
-              <button
-                type="button"
-                disabled={view.loading}
-                onClick={() => {
-                  const task = nav.loadMore();
+              <PageEdge
+                key={view.result.nextCursor}
+                viewport={list}
+                active={view.mode === "results"}
+                load={async () => {
+                  const loaded = await nav.loadMore();
                   refresh();
-                  void task.then(refresh);
+                  return loaded;
                 }}
-              >
-                続きを読み込む
-              </button>
+              />
             )}
           </>
         )}

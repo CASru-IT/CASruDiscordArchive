@@ -165,9 +165,13 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
     if (outcome.status === "ok") {
       const previous = append && state.result.kind === "ok" ? state.result.hits : [];
       const hits = [...previous];
+      const seen = new Set(previous.map((hit) => hit.id));
+      if (append && outcome.nextCursor === next.cursor) return false;
       for (const hit of outcome.hits)
-        if (!removedIds.has(hit.id) && !hits.some((h) => h.id === hit.id))
+        if (!removedIds.has(hit.id) && !seen.has(hit.id)) {
+          seen.add(hit.id);
           hits.push({ ...hit, place: describePlace(guilds, hit.guildId, hit.channelId) });
+        }
       state.result = {
         kind: "ok",
         hits,
@@ -182,6 +186,7 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
         includeThreads: next.draft.includeThreads,
       };
     } else {
+      if (append && outcome.status !== "rejected") return false;
       const fallback =
         outcome.status === "timeout"
           ? "検索が時間切れになりました。もう一度検索してください。"

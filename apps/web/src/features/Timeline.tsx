@@ -4,6 +4,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { CrossfadeText } from "../components/CrossfadeText";
 import { useDialog } from "../components/Dialog";
 import { LoadStatus } from "../components/LoadStatus";
+import { PageEdge } from "../components/PageEdge";
 import { ChannelIcon } from "./ChannelIcon";
 import { EraseMessage } from "./EraseMessage";
 import { MessageHistory } from "./MessageHistory";
@@ -42,7 +43,7 @@ export function Timeline({
     setTarget((current) => (current?.id === id ? undefined : current));
     setRemovedId((previous) => ({ id, sequence: (previous?.sequence ?? 0) + 1 }));
   }, []);
-  const { rows, pending, simulate, remove } = useConversation(
+  const { rows, edges, extend, pending, simulate, remove } = useConversation(
     guild.id,
     node,
     fail,
@@ -51,6 +52,17 @@ export function Timeline({
   );
   const list = useMessageList(highlight ? undefined : rows?.at(-1)?.id, rows?.length);
   const conversation = useRef<HTMLDivElement>(null);
+  const pageEdge = (side: "before" | "after") => {
+    const anchor = rows?.at(side === "before" ? 0 : -1)?.id;
+    return anchor && edges[side] ? (
+      <PageEdge
+        key={`${edges.generation}/${side}/${anchor}`}
+        viewport={conversation}
+        active={!showResults}
+        load={() => extend(side, anchor)}
+      />
+    ) : null;
+  };
   const restoreFocus = useRef(false);
   useLayoutEffect(() => {
     if (target && (target.guildId !== guild.id || target.channelId !== node.id)) {
@@ -86,7 +98,7 @@ export function Timeline({
       ? "カテゴリの保存設定は、配下のチャンネルに引き継がれます。"
       : node.decision === "disabled"
         ? "「新着を保存」をオンにすると、それ以降の投稿を記録します。"
-        : "保存した投稿を最新100件まで表示します。";
+        : "保存した投稿を古い順に表示しています。";
   return (
     <main className="timeline" data-search-results={showResults}>
       <header>
@@ -142,6 +154,7 @@ export function Timeline({
               <CrossfadeText>{summary}</CrossfadeText>
             </p>
           </div>
+          {pageEdge("before")}
           {rows?.map((row) => (
             <MessageItem
               key={row.id}
@@ -153,6 +166,7 @@ export function Timeline({
               removed={removed}
             />
           ))}
+          {pageEdge("after")}
         </div>
       </section>
       <div className="conversation-footer" inert={showResults} aria-hidden={showResults}>
@@ -259,6 +273,7 @@ function useMessageList(latest: string | undefined, count: number | undefined) {
   const list = useRef<HTMLDivElement>(null);
   const previous = useRef(0);
   const previousCount = useRef(0);
+  const first = useRef<{ node: HTMLElement; offset: number } | null>(null);
   useLayoutEffect(() => {
     const content = list.current;
     const viewport = content?.parentElement;
@@ -266,7 +281,13 @@ function useMessageList(latest: string | undefined, count: number | undefined) {
     const before = previous.current;
     const height = content.offsetHeight;
     previous.current = height;
-    if (latest && count && count >= previousCount.current)
+    const anchor = first.current;
+    const row = content.querySelector<HTMLElement>("article");
+    first.current = row ? { node: row, offset: row.offsetTop } : null;
+    if (anchor && content.contains(anchor.node) && anchor.node !== row) {
+      // Compensate only for rows inserted above the reader, even if both ends load.
+      viewport.scrollTop += anchor.node.offsetTop - anchor.offset;
+    } else if (latest && count && count >= previousCount.current)
       viewport.scrollTop = viewport.scrollHeight;
     previousCount.current = count ?? 0;
     if (!before || Math.max(before, height) > viewport.clientHeight || before === height) return;

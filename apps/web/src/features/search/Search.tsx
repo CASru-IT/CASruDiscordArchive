@@ -38,6 +38,7 @@ export function Search({
     }),
   );
   const [view, setView] = useState(nav.snapshot);
+  const [leavingScopes, setLeavingScopes] = useState<NonNullable<typeof view.draft.roots>>([]);
   const [candidateError, setCandidateError] = useState("");
   const list = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -148,6 +149,16 @@ export function Search({
         ? ""
         : view.result.message;
   const searchError = view.result.kind !== "ok" && view.result.kind !== "idle";
+  const activeRoots = view.draft.roots ?? [{ guildId: guild.id, nodeId: node.id }];
+  const scopes = [
+    ...activeRoots.map((root) => ({ root, leaving: false })),
+    ...leavingScopes
+      .filter(
+        (root) => !activeRoots.some((r) => r.guildId === root.guildId && r.nodeId === root.nodeId),
+      )
+      .map((root) => ({ root, leaving: true })),
+  ];
+  const canReturn = view.canReturn && view.mode === "conversation";
   return (
     <div className="search-panel">
       <form
@@ -160,6 +171,7 @@ export function Search({
         <TextField
           ref={searchInput}
           label="投稿を検索"
+          reserveHint
           error={view.validationError ?? ""}
           value={view.draft.query}
           role="combobox"
@@ -232,18 +244,29 @@ export function Search({
         </p>
       </div>
       <section className="search-scopes" aria-label="検索範囲">
-        {(view.draft.roots ?? [{ guildId: guild.id, nodeId: node.id }]).map((root) => {
+        {scopes.map(({ root, leaving }) => {
           const g = guilds.find((item) => item.id === root.guildId);
           const n = g?.nodes.find((item) => item.id === root.nodeId);
           return (
             <button
               type="button"
               key={`${root.guildId}/${root.nodeId}`}
+              className="search-scope-chip"
+              data-leaving={leaving}
+              inert={leaving}
+              aria-hidden={leaving}
+              onAnimationEnd={(event) => {
+                if (leaving && event.target === event.currentTarget)
+                  setLeavingScopes((items) =>
+                    items.filter((r) => r.guildId !== root.guildId || r.nodeId !== root.nodeId),
+                  );
+              }}
               onClick={() => {
+                setLeavingScopes((items) => [...items, root]);
                 nav.updateDraft({
-                  roots: (view.draft.roots ?? [{ guildId: guild.id, nodeId: node.id }]).filter(
-                    (item) => item.guildId !== root.guildId || item.nodeId !== root.nodeId,
-                  ),
+                  roots: (
+                    nav.snapshot().draft.roots ?? [{ guildId: guild.id, nodeId: node.id }]
+                  ).filter((item) => item.guildId !== root.guildId || item.nodeId !== root.nodeId),
                 });
                 refresh();
               }}
@@ -254,11 +277,18 @@ export function Search({
           );
         })}
       </section>
-      {view.canReturn && view.mode === "conversation" && (
-        <button type="button" onClick={back}>
-          検索結果へ戻る
-        </button>
-      )}
+      <div
+        className="search-return"
+        data-visible={canReturn}
+        inert={!canReturn}
+        aria-hidden={!canReturn}
+      >
+        <div>
+          <button type="button" onClick={back}>
+            検索結果へ戻る
+          </button>
+        </div>
+      </div>
       <section
         className="search-results scroll"
         ref={list}

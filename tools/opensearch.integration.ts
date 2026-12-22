@@ -174,6 +174,30 @@ assert.deepEqual(await search(text("集合"), true, crossed), []);
 const many = Array.from({ length: 600 }, (_, i) => place("1", String(1000 + i)));
 assert.deepEqual(await search(text("集合"), true, [...many, place("1", "2")]), ["100", "104"]);
 assert.deepEqual(await search(text("集合"), true, [...many, ...crossed]), []);
+// Kuromoji splits these kanji into one word per character, the costliest text for OpenSearch.
+const kanji = (start: number, length: number) =>
+  String.fromCodePoint(...Array.from({ length }, (_, i) => 0x4e00 + (start + i) * 7));
+const longest: SearchCondition = {
+  type: "or",
+  clauses: [
+    text("集合"),
+    ...[0, 200, 400].map((start) => text(kanji(start, 200))),
+    { type: "attachmentName", value: kanji(600, 198) },
+  ],
+};
+const guilds = Array.from({ length: 95 }, (_, i) => place(String(i + 1), "2"));
+assert.deepEqual(await search(longest, true, guilds), ["100", "104"]);
+const excessive = buildVersionQuery({
+  places: guilds,
+  includeHistory: true,
+  condition: {
+    type: "or",
+    clauses: Array.from({ length: 31 }, (_, i) => text(kanji(i * 200, 200))),
+  },
+});
+assert.deepEqual(excessive.ok ? "accepted" : excessive.issues.map((issue) => issue.code), [
+  "max_total_text_exceeded",
+]);
 console.log("OK: conditions match within one version and return each post once");
 // OpenSearch rejects older versions only until it forgets a deletion. See that happen to a later one.
 async function forgetDeletions(probe: string) {

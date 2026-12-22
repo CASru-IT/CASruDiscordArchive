@@ -270,6 +270,13 @@ When("不正な条件と上限を超える過大な条件を検証する", ({ se
       },
     ],
     ["value_too_long", { type: "text", value: "あ".repeat(201) }],
+    [
+      "max_total_text_exceeded",
+      {
+        type: "or",
+        clauses: Array.from({ length: 31 }, () => ({ type: "text", value: "鬱".repeat(200) })),
+      },
+    ],
   ];
   for (const [code, condition] of cases) {
     s.validations[code] = search.validateSearchCondition(condition);

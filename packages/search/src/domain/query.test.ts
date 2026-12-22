@@ -91,6 +91,7 @@ describe("検索条件 AST の検証と境界", () => {
       maxDepth: 8,
       maxNodes: 32,
       maxTextLength: 200,
+      maxTotalTextLength: 800,
       maxAuthorLength: 100,
       maxExtensionLength: 50,
     });
@@ -120,6 +121,25 @@ describe("検索条件 AST の検証と境界", () => {
         issues: [expect.objectContaining({ code: "value_too_long" })],
       });
     }
+  });
+
+  it("本文と添付名の合計文字数は上限ちょうどまで許可し、超過を理由付きで拒否する", () => {
+    const phrases = (last: number): search.SearchCondition => ({
+      type: "and",
+      clauses: [
+        { type: "text", value: "a".repeat(200) },
+        { type: "attachmentName", value: "b".repeat(200) },
+        { type: "or", clauses: [{ type: "text", value: "c".repeat(200) }] },
+        { type: "not", clause: { type: "attachmentName", value: "d".repeat(last) } },
+        { type: "text", value: "e" },
+        { type: "author", value: "f".repeat(100) },
+      ],
+    });
+    expect(search.validateSearchCondition(phrases(199)).ok).toBe(true);
+    expect(search.validateSearchCondition(phrases(200))).toMatchObject({
+      ok: false,
+      issues: [expect.objectContaining({ code: "max_total_text_exceeded" })],
+    });
   });
 
   it.each([

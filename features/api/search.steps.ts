@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import { buildApp } from "../../apps/api/src/app.js";
-import type * as search from "../../packages/search/src/index.js";
+import * as search from "../../packages/search/src/index.js";
 import { Then, When } from "../fixtures.ts";
 import { adminRequest, asAdministrator } from "./administrator.ts";
 
@@ -16,13 +16,16 @@ const route = { method: "POST", url: "/api/search" } as const;
 const text = { type: "text", value: "学祭" };
 const payload = { scope: { selection: [{ guildId: "1", nodeId: "11" }] }, condition: text };
 
-async function send(state: State, body: unknown, outcome: unknown) {
-  const app = await asAdministrator({
-    searchPosts: async (...args: unknown[]) => {
-      state.calls.push(args);
-      return outcome;
-    },
-  });
+async function send(
+  state: State,
+  body: unknown,
+  outcome: unknown,
+  searchPosts = async (...args: unknown[]) => {
+    state.calls.push(args);
+    return outcome;
+  },
+) {
+  const app = await asAdministrator({ searchPosts });
   try {
     const reply = await app.inject({ ...adminRequest, ...route, payload: body as object });
     state.replies.push({ status: reply.statusCode, body: reply.json() });
@@ -116,6 +119,13 @@ const outcomes: Record<string, search.SearchPage | search.SearchFailure> = {
   該当なし: { ...empty, indexPending: false },
   反映待ち: { ...empty, indexPending: true },
   条件が不正: { ok: false, code: "invalid_condition", issues: [issue] },
+  語句が長い: {
+    ok: false,
+    code: "invalid_condition",
+    issues: [
+      { code: "max_total_text_exceeded", path: "condition", message: "語句が合計で長すぎます" },
+    ],
+  },
   範囲が空: { ok: false, code: "invalid_scope", reason: "empty", unknown: [] },
   不明な場所: {
     ok: false,
@@ -131,6 +141,13 @@ const outcomes: Record<string, search.SearchPage | search.SearchFailure> = {
 // The search itself judges conditions and scopes, so that the reply can say what is wrong.
 const bodies: Record<string, unknown> = {
   条件が不正: { ...payload, condition: { type: "and", clauses: [] } },
+  語句が長い: {
+    ...payload,
+    condition: {
+      type: "or",
+      clauses: Array.from({ length: 5 }, () => ({ type: "text", value: "鬱".repeat(200) })),
+    },
+  },
   範囲が空: { ...payload, scope: { selection: [] } },
 };
 When("管理者の検索が「{word}」で終わる", async ({ search: key }, name: string) => {
@@ -142,4 +159,33 @@ Then("{int}の応答で「{word}」と分かる", ({ search: key }, status: numb
   const { replies, calls } = stateOf(key);
   expect(replies).toEqual([{ status, body: outcomes[name] }]);
   expect(calls).toHaveLength(1);
+});
+
+When(
+  /^正本の(階層|投稿|反映待ちの有無)を読めない間に管理者が検索する$/,
+  async ({ search: key }, target: string) => {
+    const read = async <T>(name: string, value: T) => {
+      if (name === target) throw Error("postgres://archive:synthetic@db に接続できません");
+      return value;
+    };
+    const node = { id: "11", name: "雑談", kind: "channel" as const, parentId: null };
+    const nodes = [{ ...node, rule: "inherit" as const, accessible: true }];
+    // The real search runs behind the route: only its archive is broken.
+    const service = search.createSearch({
+      guilds: () => read("階層", [{ id: "1", name: "合成", enabledSince: null, nodes }]),
+      pending: () => read("反映待ちの有無", false),
+      posts: () => read("投稿", []),
+      index: {
+        open: async () => "snapshot",
+        read: async () => ({ snapshot: "snapshot", candidates: [{ id: "9", position: [1, "9"] }] }),
+        close: async () => {},
+      },
+    });
+    await send(stateOf(key), payload, undefined, (criteria, cursor) =>
+      service.page(criteria as search.SearchCriteria, cursor as string | null),
+    );
+  },
+);
+Then("503の応答で「障害」とだけ分かり、内部の情報は含まれない", ({ search: key }) => {
+  expect(stateOf(key).replies).toEqual([{ status: 503, body: { ok: false, code: "unavailable" } }]);
 });

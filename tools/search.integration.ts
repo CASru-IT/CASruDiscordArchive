@@ -43,6 +43,11 @@ const service = createSearch(
 );
 const channel = (guildId: string): Selection => ({ guildId, nodeId: `${guildId}1` });
 const thread = (guildId: string, n: number): Selection => ({ guildId, nodeId: guildId + n });
+const past = (includeHistory: boolean): SearchCriteria => ({
+  scope: { selection: [channel(b)] },
+  condition: { type: "text", value: "花見" },
+  includeHistory,
+});
 const criteria = (selection: Selection[], includeThreads = true): SearchCriteria => ({
   scope: { selection, includeThreads },
   condition: { type: "text", value: "学祭" },
@@ -68,7 +73,7 @@ async function listed(request: SearchCriteria) {
   const result = await service.list({
     places,
     condition: request.condition,
-    includeHistory: false,
+    includeHistory: request.includeHistory ?? false,
   });
   assert(result.ok, JSON.stringify(result));
   const ids: string[] = [];
@@ -123,6 +128,24 @@ try {
     assert.deepEqual(await listed(request), ids);
   }
   console.log("OK: every page and the full listing return the selected places once");
+
+  await save("9613", `${b}1`, "花見の案内", 8);
+  const edit = {
+    kind: "edit" as const,
+    ...{ id: "9613", guildId: b, channelId: `${b}1`, content: "会場の変更" },
+    editedAt: new Date(Date.UTC(2026, 4, 1, 9, 1)).toISOString(),
+  };
+  await db.transaction((tx) => persist(tx, edit, "manual", (g) => readGuild(tx, g)));
+  await reflect("9613");
+  assert.deepEqual((await page(past(false))).hits, []);
+  assert.deepEqual(await listed(past(false)), []);
+  const { hits } = await page(past(true));
+  assert.deepEqual(
+    hits.map((post) => [post.id, post.content, post.edited]),
+    [["9613", "会場の変更", true]],
+  );
+  assert.deepEqual(await listed(past(true)), ["9613"]);
+  console.log("OK: a match in an old version returns the current text");
 
   const first = await page(criteria(mixed));
   assert.deepEqual(

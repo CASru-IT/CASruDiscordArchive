@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ResolvedSearchQuery } from "../../index.js";
 import * as opensearch from "./index.js";
 
@@ -9,7 +9,8 @@ const query: ResolvedSearchQuery = {
   includeHistory: false,
 };
 type Call = { method: string; path: string; params: URLSearchParams; body: unknown };
-type Reply = { status?: number; body: unknown } | Error;
+type Stall = "応答待ち" | "本文の途中";
+type Reply = { status?: number; body: unknown } | Error | Stall;
 const shards = { total: 1, successful: 1, skipped: 0, failed: 0 };
 const found = (hits: unknown[], extra = {}) => ({
   body: { pit_id: "pit-2", timed_out: false, _shards: shards, hits: { hits }, ...extra },
@@ -19,8 +20,26 @@ const failure = (status: number, type: string): Reply => ({
   body: { error: { type, reason: "学祭を含む機密の条件" }, status },
 });
 
+// Never answers by itself. Only the signal given by the caller can end it.
+function hang(at: Stall, signal: AbortSignal | null | undefined, stall: () => void) {
+  if (!signal) {
+    stall();
+    throw Error("通信に時間の上限がありません");
+  }
+  const ended = (stop: (reason: unknown) => void) => {
+    signal.addEventListener("abort", () => stop(signal.reason));
+    stall();
+  };
+  if (at === "応答待ち") return new Promise<Response>((_, reject) => ended(reject));
+  return new Response(new ReadableStream({ start: (body) => ended((why) => body.error(why)) }));
+}
+
 function prepare(...replies: Reply[]) {
   const calls: Call[] = [];
+  let stall = () => {};
+  const stalled = new Promise<void>((resolve) => {
+    stall = resolve;
+  });
   const request: typeof fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input);
     calls.push({
@@ -32,9 +51,11 @@ function prepare(...replies: Reply[]) {
     const reply = replies.shift();
     if (!reply) throw Error("想定外の通信です");
     if (reply instanceof Error) throw reply;
+    if (typeof reply === "string") return hang(reply, init?.signal, stall);
     return Response.json(reply.body, { status: reply.status ?? 200 });
   };
-  return { calls, index: opensearch.searchIndex(base, async () => "posts-v2", { request }) };
+  const index = opensearch.searchIndex(base, async () => "posts-v2", { request });
+  return { calls, stalled, index };
 }
 
 describe("検索の読み取り位置", () => {
@@ -65,6 +86,14 @@ describe("検索の読み取り位置", () => {
   it("使用中の索引がないときは、期限切れではなく障害とする", async () => {
     const { index } = prepare(failure(404, "index_not_found_exception"));
     await expect(index.open()).rejects.toMatchObject({ code: "unavailable" });
+    const unknown = opensearch.searchIndex(
+      base,
+      async () => {
+        throw Error("参照先が未設定です");
+      },
+      { request: async () => Response.error() },
+    );
+    await expect(unknown.open()).rejects.toMatchObject({ code: "unavailable" });
   });
 
   it("使い終えた読み取り位置を解放する", async () => {
@@ -128,5 +157,54 @@ describe("検索候補の読み出し", () => {
     const error: unknown = await index.read("pit-1", query, null, 2).catch((reason) => reason);
     expect(error).toMatchObject({ code });
     expect(String((error as Error).stack)).not.toContain("学祭");
+  });
+});
+
+describe("通信の時間の上限", () => {
+  type Index = ReturnType<typeof opensearch.searchIndex>;
+  const operations: [string, Reply[], (index: Index) => Promise<unknown>][] = [
+    ["索引の更新", [], (index) => index.open()],
+    ["読み取り位置の固定", [{ body: { _shards: shards } }], (index) => index.open()],
+    ["候補の読み出し", [], (index) => index.read("pit-1", query, null, 2)],
+    ["読み取り位置の解放", [], (index) => index.close("pit-1")],
+  ];
+  // Nothing in the answer to a release is needed, so only the wait for it has to end.
+  const cases = operations.flatMap(([name, before, run]) =>
+    (["応答待ち", "本文の途中"] as const)
+      .filter((at) => at === "応答待ち" || name !== "読み取り位置の解放")
+      .map((at) => ({ name, before, run, at })),
+  );
+  it.each(cases)("$nameが$atで止まったら、上限で打ち切って時間切れにする", async (row) => {
+    // The clock is replaced: the limit passes when the test says so.
+    const limit = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
+    try {
+      const { calls, stalled, index } = prepare(...row.before, row.at);
+      const result = row.run(index).catch((reason: unknown) => reason);
+      await stalled;
+      limit.abort(new DOMException("timed out", "TimeoutError"));
+      expect(await result).toMatchObject({ code: "timeout" });
+      expect(calls).toHaveLength(row.before.length + 1);
+      const milliseconds = Number(timeout.mock.calls.at(-1)?.[0]);
+      expect(milliseconds).toBeGreaterThan(0);
+      expect(Number.isFinite(milliseconds)).toBe(true);
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
+  it("OpenSearchが先に打ち切れるよう、通信の上限を検索の上限より長くする", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    try {
+      const { calls, index } = prepare(found([]));
+      await index.read("pit-1", query, null, 2);
+      const body = calls[0]?.body as { timeout: string };
+      const [, amount, unit] = /^(\d+)(ms|s)$/.exec(body.timeout) ?? [];
+      const server = Number(amount) * (unit === "s" ? 1000 : 1);
+      expect(server).toBeGreaterThan(0);
+      expect(timeout.mock.calls.at(-1)?.[0]).toBeGreaterThan(server);
+    } finally {
+      timeout.mockRestore();
+    }
   });
 });

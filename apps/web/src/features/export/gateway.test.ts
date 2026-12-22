@@ -24,3 +24,11 @@ it("通信中断を中断として返す", async () => {
   const gateway = createExportGateway({ fetcher: async () => { throw new DOMException("aborted", "AbortError"); }, open: vi.fn() });
   expect(await gateway({ kind: "places", selection: [] }, new AbortController().signal)).toEqual({ status: "interrupted" });
 });
+
+it("保存が終わった後に保存先のmanifestを読み欠損情報を返す", async () => {
+  const events: string[] = [];
+  const readManifest = vi.fn(async () => { events.push("manifest"); return { status: "saved" as const, missingFiles: [], indexPending: false }; });
+  const gateway = createExportGateway({ fetcher: async () => new Response(new Uint8Array([1]), { headers: { "content-type": "application/zip" } }), open: async () => ({ write: async () => {}, close: async () => { events.push("close"); }, abort: async () => {} }), readManifest });
+  expect(await gateway({ kind: "places", selection: [] }, new AbortController().signal)).toEqual({ status: "saved", missingFiles: [], indexPending: false });
+  expect(events).toEqual(["close", "manifest"]);
+});

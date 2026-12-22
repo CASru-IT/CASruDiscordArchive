@@ -1,5 +1,5 @@
 import type { Channel, Guild } from "@casru/api-client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { TextField } from "../../components/TextField";
 import { searchGateway } from "./gateway";
 import { createSearchNavigation } from "./navigation";
@@ -11,9 +11,18 @@ type Props = {
   node: Channel;
   select: (guild: Guild, node: Channel) => void;
   onUnauthorized: () => void;
+  removedId?: { id: string; sequence: number } | undefined;
   openMessage: (guildId: string, channelId: string, id: string) => void;
 };
-export function Search({ guilds, guild, node, select, onUnauthorized, openMessage }: Props) {
+export function Search({
+  guilds,
+  guild,
+  node,
+  select,
+  onUnauthorized,
+  openMessage,
+  removedId,
+}: Props) {
   const [nav] = useState(() =>
     createSearchNavigation({
       guilds,
@@ -29,6 +38,12 @@ export function Search({ guilds, guild, node, select, onUnauthorized, openMessag
     nav.setCurrentLocation(guild.id, node.id);
   }, [nav, guild.id, node.id]);
   useEffect(() => () => nav.invalidateSession(), [nav]);
+  useLayoutEffect(() => {
+    if (removedId) {
+      nav.removeMessage(removedId.id);
+      setView(nav.snapshot());
+    }
+  }, [nav, removedId]);
   const run = async () => {
     const task = nav.submit();
     refresh();

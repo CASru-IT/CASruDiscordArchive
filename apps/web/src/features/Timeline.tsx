@@ -1,6 +1,6 @@
 import type { Channel, Erasure, Guild, Message } from "@casru/api-client";
 import { History, PanelRight, Trash2 } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { CrossfadeText } from "../components/CrossfadeText";
 import { useDialog } from "../components/Dialog";
 import { ChannelIcon } from "./ChannelIcon";
@@ -40,7 +40,18 @@ export function Timeline({
   const [target, setTarget] = useState<{ guildId: string; channelId: string; id: string }>();
   const highlight =
     target?.guildId === guild.id && target.channelId === node.id ? target.id : undefined;
-  const { rows, pending, simulate, remove } = useConversation(guild.id, node, fail, highlight);
+  const [removedId, setRemovedId] = useState<{ id: string; sequence: number }>();
+  const removeSearchHit = useCallback((id: string) => {
+    setTarget(undefined);
+    setRemovedId((previous) => ({ id, sequence: (previous?.sequence ?? 0) + 1 }));
+  }, []);
+  const { rows, pending, simulate, remove } = useConversation(
+    guild.id,
+    node,
+    fail,
+    highlight,
+    removeSearchHit,
+  );
   const list = useMessageList(rows?.at(-1)?.id, rows?.length);
   const conversation = useRef<HTMLDivElement>(null);
   const restoreFocus = useRef(false);
@@ -51,7 +62,7 @@ export function Timeline({
         ?.scrollIntoView({ block: "center" });
   }, [highlight, rows]);
   function removed(id: string, result: Erasure | null) {
-    if (highlight === id) setTarget(undefined);
+    removeSearchHit(id);
     restoreFocus.current = true;
     remove(id, result);
   }
@@ -91,6 +102,7 @@ export function Timeline({
         select={select}
         onUnauthorized={onUnauthorized}
         openMessage={(guildId, channelId, id) => setTarget({ guildId, channelId, id })}
+        removedId={removedId}
       />
       <section
         ref={conversation}

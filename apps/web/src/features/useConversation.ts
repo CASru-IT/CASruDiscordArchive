@@ -1,6 +1,6 @@
 import type { Channel, Erasure, Message } from "@casru/api-client";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { api, missingRecord } from "../client";
+import { ApiError, api, missingRecord } from "../client";
 import { useToast } from "../components/Toast";
 import { createRequestScope } from "../requestScope";
 import { useBackfill } from "./backfill/Backfill";
@@ -26,6 +26,7 @@ export function useConversation(
   node: Channel,
   fail: (error: unknown) => void,
   around?: string,
+  missing?: (id: string) => void,
 ) {
   const [rows, setRows] = useState<Message[]>();
   const [pending, setPending] = useState(false);
@@ -48,10 +49,13 @@ export function useConversation(
       setRows(withoutRemoved(data, removed));
       return removed.size === 0;
     } catch (e) {
-      if (current()) fail(e);
+      if (current()) {
+        if (around && e instanceof ApiError && e.status === 404) missing?.(around);
+        else fail(e);
+      }
       return false;
     }
-  }, [guildId, id, fail, reads, around]);
+  }, [guildId, id, fail, reads, around, missing]);
 
   useLayoutEffect(() => {
     setRows(undefined);

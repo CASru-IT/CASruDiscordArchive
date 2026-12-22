@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page } from "@playwright/test";
 import { Given, Then, When } from "../fixtures.ts";
-import { expectReducedMotion, recordNotices } from "./interaction.ts";
+import { expectReducedMotion, open, recordNotices } from "./interaction.ts";
 
 const toggle = (page: Page) => page.getByRole("switch", { name: "新着を保存" });
 export const choose = (page: Page, name: string) =>
@@ -12,7 +12,7 @@ export const choose = (page: Page, name: string) =>
 export const settings = (page: Page) => page.getByRole("complementary", { name: "保存設定" });
 Given("管理者が幅1024pxの画面からログインする", async ({ page, demo }) => {
   await recordNotices(page);
-  await page.goto(demo.url);
+  await open(page, () => page.goto(demo.url));
   await expect(page.getByRole("heading", { name: "管理画面にログイン" })).toBeVisible();
   await page.getByLabel("パスワード").fill(readFileSync(demo.env.adminSecret, "utf8").trim());
   await page.getByRole("button", { name: "ログイン" }).click();

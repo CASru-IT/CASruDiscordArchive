@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import type { IncomingObservation as Observation } from "@casru/archive";
-import { history, persist, timeline } from "@casru/archive/postgres";
+import { history, persist, searchAuthors, timeline } from "@casru/archive/postgres";
 import { connect } from "@casru/db";
 import { discover, enable, markSource, readGuild, setRule } from "@casru/scope/postgres";
 
@@ -203,6 +203,48 @@ try {
   assert.equal(await timeline(db, aroundGuild, "999999", "980005"), null);
   await sql`DELETE FROM messages WHERE id = ${"980005"}`;
   assert.equal(await timeline(db, aroundGuild, aroundChannel, "980005"), null);
+  const otherGuild = "9892",
+    otherChannel = "9893";
+  await discover(db, {
+    id: otherGuild,
+    name: "別の合成サーバー",
+    nodes: [
+      { id: otherChannel, name: "別の合成", kind: "channel", parentId: null, accessible: true },
+    ],
+  });
+  await enable(db, otherGuild, true);
+  for (const [guild, channel, id, author] of [
+    [aroundGuild, aroundChannel, "9894", "佐藤"],
+    [otherGuild, otherChannel, "9895", "佐藤"],
+    [otherGuild, otherChannel, "9896", "佐久間"],
+  ] as const)
+    assert.equal(
+      await save({ ...event, guildId: guild, channelId: channel, id, author }, "manual"),
+      "new",
+    );
+  assert.deepEqual(
+    await searchAuthors(
+      db,
+      [
+        { guildId: aroundGuild, channelId: aroundChannel },
+        { guildId: otherGuild, channelId: otherChannel },
+      ],
+      "佐藤",
+    ),
+    [{ name: "佐藤", guildIds: [aroundGuild, otherGuild] }],
+  );
+  assert.deepEqual(
+    await searchAuthors(db, [{ guildId: otherGuild, channelId: otherChannel }], "佐"),
+    [
+      { name: "佐久間", guildIds: [otherGuild] },
+      { name: "佐藤", guildIds: [otherGuild] },
+    ],
+  );
+  await sql`DELETE FROM messages WHERE id = ${"9895"}`;
+  assert.deepEqual(
+    await searchAuthors(db, [{ guildId: otherGuild, channelId: otherChannel }], "佐藤"),
+    [],
+  );
 } finally {
   await sql.end();
 }

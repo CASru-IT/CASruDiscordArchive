@@ -412,6 +412,7 @@ try {
       ) => Promise<{
         check: () => Promise<boolean>;
         ids: () => AsyncIterable<string>;
+        select: (ids: AsyncIterable<string>) => Promise<void>;
         close: () => Promise<void>;
       }>)
     | undefined;
@@ -500,6 +501,53 @@ try {
   } finally {
     await unseen.close();
     await scoped.close();
+  }
+  // 検索PITの生候補を開始時の正本と照合し、一致候補だけを消去監視する。
+  await save({
+    kind: "create",
+    guildId,
+    channelId,
+    id: "9480",
+    author: "合成",
+    content: "条件に一致しない",
+    createdAt: new Date(Date.now() + 5800).toISOString(),
+    reference: null,
+    attachments: [],
+  });
+  const filtered = await prepareGuard(sql, [{ guildId, channelId }]);
+  try {
+    await filtered.select(
+      (async function* () {
+        yield guardedId;
+        yield "999999999";
+        yield "9";
+        yield guardedId;
+      })(),
+    );
+    const selected: string[] = [];
+    for await (const id of filtered.ids()) selected.push(id);
+    assert.deepEqual(
+      selected,
+      [guardedId, "9"],
+      "複数ページ候補の順序、重複と古い索引を正本で照合する",
+    );
+    await postgres.erase(db, storage, guildId, channelId, "9480", false);
+    assert.equal(await filtered.check(), false, "条件に一致しない投稿の消去では中断しない");
+    await postgres.erase(db, storage, guildId, channelId, guardedId, false);
+    await save({
+      kind: "create",
+      guildId,
+      channelId,
+      id: guardedId,
+      author: "合成",
+      content: "検索対象を再取得",
+      createdAt: new Date(Date.now() + 5500).toISOString(),
+      reference: null,
+      attachments: [],
+    });
+    assert.equal(await filtered.check(), true, "検索対象の消去は再取得されても検知する");
+  } finally {
+    await filtered.close();
   }
   // 後続の従来ガード試験に新しい世代を使用する。
   const related = erasureGuard(db);

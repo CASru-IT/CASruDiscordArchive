@@ -223,9 +223,9 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
           label: key,
           description,
         }));
-      const authorItems = fragment.startsWith("from:")
+      const authorItems = fragment.toLowerCase().startsWith("from:")
         ? authors
-            .filter((author) => author.name.includes(fragment.slice(5)))
+            .filter((author) => author.name.toLowerCase().includes(fragment.slice(5).toLowerCase()))
             .map((author) => ({
               kind: "author" as const,
               key: `author/${author.name}`,

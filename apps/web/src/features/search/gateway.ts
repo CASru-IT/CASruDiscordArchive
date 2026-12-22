@@ -28,6 +28,8 @@ export async function searchGateway(request: SearchRequest): Promise<SearchOutco
   if (draft.state?.deleted !== undefined)
     clauses.push({ type: "deleted", value: draft.state.deleted });
 
+  if (!clauses.length) return { status: "rejected", reason: "検索する条件を入力してください。" };
+
   try {
     const response = await fetch("/api/search", {
       method: "POST",

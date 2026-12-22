@@ -67,6 +67,7 @@ type ExportModule = {
       anyErased?: (ids: ReadonlySet<string>) => Promise<boolean>;
       prepareErasureGuard?: (places: CapturePlace[]) => Promise<{
         ids: () => AsyncIterable<string>;
+        select: (ids: AsyncIterable<string>) => Promise<void>;
         check: () => Promise<boolean>;
         close: () => Promise<void>;
       }>;
@@ -92,7 +93,7 @@ type ExportModule = {
           includeThreads?: boolean;
           search: (
             places: CapturePlace[],
-          ) => Promise<{ indexPending: boolean; ids: AsyncIterable<string> }>;
+          ) => Promise<{ indexPending: boolean; ids: AsyncIterable<string>; candidates?: boolean }>;
         },
     options?: { signal?: AbortSignal | undefined },
   ) => Promise<{ output: AsyncIterable<Uint8Array> }>;
@@ -260,7 +261,7 @@ async function runExport(
         includeThreads?: boolean;
         search: (
           places: CapturePlace[],
-        ) => Promise<{ indexPending: boolean; ids: AsyncIterable<string> }>;
+        ) => Promise<{ indexPending: boolean; ids: AsyncIterable<string>; candidates?: boolean }>;
       },
   options?: {
     signal?: AbortSignal;
@@ -310,12 +311,21 @@ async function runExport(
               const records = new Map(
                 [...state.records].filter(([, r]) => allow.has(`${r.guildId}/${r.channelId}`)),
               );
+              let selected: string[] | undefined;
               return {
+                async select(candidates: AsyncIterable<string>) {
+                  selected = [];
+                  for await (const id of candidates)
+                    if (records.has(id) && !selected.includes(id)) selected.push(id);
+                },
                 async *ids() {
-                  for (const id of records.keys()) yield id;
+                  yield* selected ?? records.keys();
                 },
                 check: async () =>
-                  [...records].some(([id, record]) => state.records.get(id) !== record),
+                  [...records].some(
+                    ([id, record]) =>
+                      (!selected || selected.includes(id)) && state.records.get(id) !== record,
+                  ),
                 close: async () => {},
               };
             },
@@ -1294,3 +1304,67 @@ Then(
     expect(state.zip.aborted).toBe(true);
   },
 );
+
+When(
+  "複数ページの検索候補を確定する間に条件に一致しない投稿が消去される",
+  async ({ archiveExport }) => {
+    const state = archiveExport.state as ExportContext;
+    await runExport(
+      state,
+      {
+        mode: "search",
+        selection: [{ guildId: "1", nodeId: "11" }],
+        search: async () => ({
+          candidates: true,
+          indexPending: false,
+          ids: (async function* () {
+            yield "1040";
+            state.records.delete("1041");
+            yield "999";
+            yield "1040";
+          })(),
+        }),
+      },
+      { snapshot: true },
+    );
+  },
+);
+
+Then("検索に一致した開始時の投稿だけを順位どおり出力する", ({ archiveExport }) => {
+  const state = archiveExport.state as ExportContext;
+  expect(state.result?.messages.map((record) => record.id)).toEqual(["1040"]);
+  expect(state.zip.finished).toBe(true);
+});
+
+When("次のページの検索対象が消去され同じIDで再取得される", async ({ archiveExport }) => {
+  const state = archiveExport.state as ExportContext;
+  try {
+    await runExport(
+      state,
+      {
+        mode: "search",
+        selection: [{ guildId: "1", nodeId: "11" }],
+        search: async () => ({
+          candidates: true,
+          indexPending: false,
+          ids: (async function* () {
+            yield "1040";
+            const record = state.records.get("1041");
+            if (!record) throw Error("開始時の投稿がありません");
+            state.records.delete("1041");
+            state.records.set("1041", {
+              ...record,
+              versions: [
+                { ...record.versions[0], content: "再取得された別の本文" },
+              ] as FakeRecord["versions"],
+            });
+            yield "1041";
+          })(),
+        }),
+      },
+      { snapshot: true },
+    );
+  } catch (error) {
+    state.errors.push(error);
+  }
+});

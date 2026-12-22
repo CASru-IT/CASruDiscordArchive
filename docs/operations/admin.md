@@ -18,4 +18,4 @@ ssh -N -L 127.0.0.1:4100:127.0.0.1:49152 username@server
 
 [ルート定義](../../apps/api/src/app.ts) と [TypeBoxの型定義](../../apps/api/src/schemas.ts) を変更したら `pnpm api:generate` を実行し、[OpenAPI](../../packages/api-client/openapi.json) と [Web用の型](../../packages/api-client/src/schema.ts) の差分も同じPRに含める。`pnpm api:verify` はDBに接続せずに再生成し、一致しなければ失敗する。
 
-`pnpm check` で[未認証アクセス](../../features/api/auth.feature)と契約の一致を確認する。`pnpm dev:verify` で別々の認証情報を持つ環境を起動し、誤ったパスワード、別オリジン、期限切れとログアウト後の拒否を実際のDBで試す。[0002_admin_sessions.sql](../../infra/migrations/0002_admin_sessions.sql) はセッション表を追加する。切り戻し時はAPIの公開を止めてから、DBを維持して以前の開発環境に戻す。
+`pnpm check` で[未認証アクセス](../../features/api/auth.feature)と契約の一致を確認する。[ログインの回数制限・期限切れ・ログアウト](../../features/api/session.feature)は[使い捨ての環境](../../features/AGENTS.md)で試す。`pnpm dev:verify` で別々の認証情報を持つ環境を起動し、誤ったパスワード、別オリジン、期限切れとログアウト後の拒否を実際のDBで試す。[0002_admin_sessions.sql](../../infra/migrations/0002_admin_sessions.sql) はセッション表を追加する。切り戻し時はAPIの公開を止めてから、DBを維持して以前の開発環境に戻す。

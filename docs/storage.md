@@ -36,7 +36,7 @@ Botの[検索更新処理](../packages/search/src/application/worker.ts)は新�
 - 消去は本文を含まない `erased: true` の文書で上書きする。古い依頼の復活を防ぐため、この文書は物理削除しない。検索条件には `erased: false` を含める。
 - 開発用の[検索イメージ](../infra/opensearch/Dockerfile)では索引の暗黙作成を禁止する。`pnpm dev:verify` の[実機試験](../tools/opensearch.integration.ts)で、日本語検索、版をまたぐ誤一致、消去後の再送、複数索引への部分的な失敗、応答切断からの再試行を確認する。
 
-`pnpm dev:verify` では[隔離環境の試験](../tools/indexing.integration.ts)で同時取得、期限切れ、版の整合性、添付確定・消去と編集中の競合を検証する。
+[停止・強制終了・定義の不一致をはさんだ反映](../features/search/delivery.feature)は[使い捨ての環境](../features/AGENTS.md)で確認する。`pnpm dev:verify` では[隔離環境の試験](../tools/indexing.integration.ts)で同時取得、期限切れ、版の整合性、添付確定・消去と編集中の競合を検証する。
 
 ## 変更と検証
 

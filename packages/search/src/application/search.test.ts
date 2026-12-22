@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import * as search from "../index.js";
 
 const query: search.ResolvedSearchQuery = {
@@ -273,3 +273,91 @@ it("展開範囲が増えても続きは短く、同じ範囲を照合する", a
   expect(first.nextCursor.length).toBeLessThan(2048);
   expect((await service.page(all, first.nextCursor)).ok).toBe(true);
 });
+it("版履歴は正規表現を含む検索でのみ正本から取得する", async () => {
+  const { ports } = prepare();
+  const calls: (boolean | undefined)[] = [];
+  const original = ports.posts;
+  ports.posts = async (ids, includeVersions) => {
+    calls.push(includeVersions);
+    return original(ids, includeVersions);
+  };
+  const service = search.createSearch(ports, { pageSize: 2 });
+  await service.page(criteria);
+  expect(calls.every((value) => value === false)).toBe(true);
+  calls.length = 0;
+  await service.page({
+    ...criteria,
+    condition: { type: "not", clause: { type: "regex", value: "学祭" } },
+  });
+  expect(calls.length).toBeGreaterThan(0);
+  expect(calls.every((value) => value === true)).toBe(true);
+});
+it("正本の正規表現照合が共有期限を超えたらpageとlistで時間切れを返す", async () => {
+  const at = new Date("2026-01-01T00:00:00Z");
+  let now = 0;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+  try {
+    const { ports } = prepare();
+    const original = ports.posts;
+    ports.posts = async (ids, includeVersions) => {
+      const rows = await original(ids, includeVersions);
+      now = 1000;
+      return rows.map((row) => ({
+        ...row,
+        source: {
+          id: row.id,
+          guildId: row.guildId,
+          channelId: row.channelId,
+          author: row.author,
+          createdAt: at,
+          deletedAt: null,
+          current: 1,
+          versions: [{ revision: 1, at, content: "学祭", files: [] }],
+        },
+      }));
+    };
+    const service = search.createSearch(ports, { pageSize: 2 });
+    const condition = { type: "regex" as const, value: "学祭" };
+    expect(await service.page({ ...criteria, condition })).toEqual({ ok: false, code: "timeout" });
+    now = 0;
+    const listed = await service.list({ ...query, condition });
+    if (!listed.ok) throw Error("一覧の開始に失敗しました");
+    await expect(listed.ids[Symbol.asyncIterator]().next()).rejects.toMatchObject({
+      code: "timeout",
+    });
+  } finally {
+    clock.mockRestore();
+  }
+});
+it.each(["empty", "erased"] as const)(
+  "期限を超えた正本取得が%sでもpageとlistを完了させない",
+  async (kind) => {
+    let now = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const { ports } = prepare();
+      const original = ports.posts;
+      ports.posts = async (ids, includeVersions) => {
+        const rows = await original(ids, includeVersions);
+        now = 1000;
+        return kind === "empty"
+          ? []
+          : rows.map((row) => ({ ...row, source: { id: row.id, erased: true as const } }));
+      };
+      const service = search.createSearch(ports, { pageSize: 2 });
+      const condition = { type: "regex" as const, value: "学祭" };
+      expect(await service.page({ ...criteria, condition })).toEqual({
+        ok: false,
+        code: "timeout",
+      });
+      now = 0;
+      const result = await service.list({ ...query, condition });
+      if (!result.ok) throw Error("一覧の開始に失敗しました");
+      await expect(result.ids[Symbol.asyncIterator]().next()).rejects.toMatchObject({
+        code: "timeout",
+      });
+    } finally {
+      clock.mockRestore();
+    }
+  },
+);

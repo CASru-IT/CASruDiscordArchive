@@ -19,6 +19,8 @@ export const definition = {
       createdAt: date,
       deletedAt: date,
       current: { type: "integer" },
+      contentPattern: { type: "wildcard", doc_values: false },
+      contentPatternUnsafe: boolean,
       versions: {
         type: "nested",
         dynamic: "strict",
@@ -32,6 +34,9 @@ export const definition = {
           deleted: boolean,
           at: date,
           content: text,
+          contentExact: keyword,
+          contentLong: boolean,
+          contentFingerprint: keyword,
           files: {
             type: "nested",
             dynamic: "strict",

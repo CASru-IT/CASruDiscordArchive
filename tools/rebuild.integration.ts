@@ -36,7 +36,14 @@ try {
   const rows = await sql`select id from messages`;
   assert(rows.length >= 2);
   for (const key of [id, ...rows.map((row) => row.id)]) {
-    const response = await fetch(base + "/" + name + "/_doc/" + key);
+    const response = await fetch(
+      base +
+        "/" +
+        name +
+        "/_doc/" +
+        key +
+        "?_source_excludes=contentPattern,contentPatternUnsafe,versions.contentExact,versions.contentLong,versions.contentFingerprint",
+    );
     assert(response.ok);
     assert.deepEqual((await response.json())._source, project(await readForIndex(db, key)));
   }
@@ -152,7 +159,11 @@ try {
   };
   const indexedFiles: { name: string; extensions: string[] }[] = [];
   for (const row of rows) {
-    const liveDoc = await (await fetch(`${base}/${migrated}/_doc/${row.id}`)).json();
+    const liveDoc = await (
+      await fetch(
+        `${base}/${migrated}/_doc/${row.id}?_source_excludes=contentPattern,contentPatternUnsafe,versions.contentExact,versions.contentLong,versions.contentFingerprint`,
+      )
+    ).json();
     assert.deepEqual(liveDoc._source, project(await readForIndex(db, row.id)));
     const versions = liveDoc._source.versions as IndexedVersion[];
     assert.equal(versions.filter((v) => v.current).length, 1);

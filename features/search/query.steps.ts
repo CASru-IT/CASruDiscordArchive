@@ -309,3 +309,211 @@ When("空の検索範囲で検索する", ({ search: key }) => {
 Then("該当なしになり全件検索へ広がらない", ({ search: key }) => {
   expect(stateOf(key).results.empty).toEqual(hits());
 });
+
+When("正規表現と添付を組み合わせて通常検索と履歴検索を実行する", ({ search: key }) => {
+  const s = stateOf(key);
+  const pair = (file: string) =>
+    ({
+      type: "and",
+      clauses: [
+        { type: "regex", value: "図書館.*集合" },
+        { type: "attachmentName", value: file },
+      ],
+    }) as unknown as search.SearchCondition;
+  s.results.regexLatest = run(s, pair("地図.png"));
+  s.results.regexHistory = run(s, pair("地図.png"), true);
+  s.results.regexCross = run(s, pair("案内.pdf"), true);
+});
+
+Then("同じ版の条件だけが一致し履歴の一致は投稿ごとに1件返る", ({ search: key }) => {
+  const s = stateOf(key);
+  expect(s.results.regexLatest).toEqual(hits());
+  expect(s.results.regexHistory).toEqual(hits(["3001", "1", "11"]));
+  expect(s.results.regexCross).toEqual(hits());
+});
+
+When("正規表現の構文不正と長さと個数の超過を検証する", ({ search: key }) => {
+  const s = stateOf(key);
+  const regex = (value: string) => ({ type: "regex", value }) as unknown as search.SearchCondition;
+  s.validations.invalid_regex = search.validateSearchCondition(regex("["));
+  s.validations.regex_too_long = search.validateSearchCondition(regex("あ".repeat(129)));
+  s.validations.too_many_regex = search.validateSearchCondition({
+    type: "and",
+    clauses: [regex("a"), regex("b")],
+  });
+});
+
+Then("正規表現の拒否理由がそれぞれ返る", ({ search: key }) => {
+  const s = stateOf(key);
+  for (const code of ["invalid_regex", "regex_too_long", "too_many_regex"]) {
+    expect(s.validations[code], code).toMatchObject({
+      ok: false,
+      issues: [expect.objectContaining({ code })],
+    });
+  }
+});
+
+When("正規表現の複雑さの上限と上限超過を検証する", ({ search: key }) => {
+  const s = stateOf(key);
+  const regex = (value: string) => ({ type: "regex", value }) as unknown as search.SearchCondition;
+  s.validations.complexBoundary = search.validateSearchCondition(regex("a......b"));
+  s.validations.complexOver = search.validateSearchCondition(regex("a.......b"));
+});
+
+Then("上限は受け付けられ超過は複雑さの理由で拒否される", ({ search: key }) => {
+  const s = stateOf(key);
+  expect(s.validations.complexBoundary).toMatchObject({ ok: true });
+  expect(s.validations.complexOver).toMatchObject({
+    ok: false,
+    issues: [expect.objectContaining({ code: "regex_too_complex" })],
+  });
+});
+
+When(/^空文字に一致する「\(a\?\)\{257\}」の構造上限を検証する$/, ({ search: key }) => {
+  stateOf(key).validations.structureOver = search.validateSearchCondition({
+    type: "regex",
+    value: "(a?){257}",
+  });
+});
+
+Then("展開前の位置上限超過を複雑さの理由で拒否する", ({ search: key }) => {
+  expect(stateOf(key).validations.structureOver).toMatchObject({
+    ok: false,
+    issues: [expect.objectContaining({ code: "regex_too_complex" })],
+  });
+});
+
+When("許容構文と未対応構文を検証する", ({ search: key }) => {
+  const s = stateOf(key);
+  const regex = (value: string) => ({ type: "regex", value }) as unknown as search.SearchCondition;
+  s.validations.allowedSyntax = search.validateSearchCondition(regex(String.raw`^a\d{1,2}$`));
+  s.validations.unsupportedSyntax = search.validateSearchCondition(regex("a^b"));
+});
+
+Then("許容構文は受け付けられ未対応構文は理由付きで拒否される", ({ search: key }) => {
+  const s = stateOf(key);
+  expect(s.validations.allowedSyntax).toMatchObject({ ok: true });
+  expect(s.validations.unsupportedSyntax).toMatchObject({
+    ok: false,
+    issues: [expect.objectContaining({ code: "unsupported_regex" })],
+  });
+});
+
+Given("長い本文の末尾に印がある複数の版、空本文、管理消去済みの投稿がある", ({ search: key }) => {
+  const long = "a".repeat(17000) + "末尾印";
+  init(
+    key,
+    [
+      doc("201", [
+        { content: long, files: ["same.pdf"] },
+        { content: long, files: ["same.pdf"] },
+      ]),
+      doc("202", [
+        { content: long, files: ["old.pdf"] },
+        { content: "別の本文", files: ["new.pdf"] },
+      ]),
+      doc("203", [{ content: "" }]),
+      { id: "204", erased: true },
+    ],
+    [{ guildId: "1", channelId: "11" }],
+  );
+});
+
+When("末尾の正規表現と否定や添付を通常検索と履歴検索で調べる", ({ search: key }) => {
+  const s = stateOf(key);
+  const tail = { type: "regex", value: "末尾印$" } as unknown as search.SearchCondition;
+  const empty = { type: "regex", value: "^$" } as unknown as search.SearchCondition;
+  const pair = (name: string): search.SearchCondition => ({
+    type: "and",
+    clauses: [tail, { type: "attachmentName", value: name }],
+  });
+  s.results.tailLatest = run(s, tail);
+  s.results.tailHistory = run(s, tail, true);
+  s.results.notLatest = run(s, { type: "not", clause: tail });
+  s.results.notHistory = run(s, { type: "not", clause: tail }, true);
+  s.results.empty = run(s, empty, true);
+  s.results.or = run(s, { type: "or", clauses: [tail, { type: "text", value: "別の本文" }] }, true);
+  s.results.same = run(s, pair("old.pdf"), true);
+  s.results.cross = run(s, pair("new.pdf"), true);
+});
+
+Then("本文全体を同じ版で照合し管理消去済みを除き投稿ごとに1件返る", ({ search: key }) => {
+  const s = stateOf(key);
+  const h = (...ids: string[]) =>
+    hits(...ids.map((id): [string, string, string] => [id, "1", "11"]));
+  expect(s.results.tailLatest).toEqual(h("201"));
+  expect(s.results.tailHistory).toEqual(h("201", "202"));
+  expect(s.results.notLatest).toEqual(h("202", "203"));
+  expect(s.results.notHistory).toEqual(h("202", "203"));
+  expect(s.results.empty).toEqual(h("203"));
+  expect(s.results.or).toEqual(h("201", "202"));
+  expect(s.results.same).toEqual(h("202"));
+  expect(s.results.cross).toEqual(h());
+});
+
+Given("保存済み投稿に130版あり130版目だけが語句に一致する", ({ search: key }) => {
+  init(
+    key,
+    [
+      doc(
+        "1300",
+        Array.from({ length: 130 }, (_, index) => ({
+          content: index === 129 ? "図書館で集合 regex印" : "別の語 regex印",
+        })),
+      ),
+    ],
+    defaultPlaces,
+  );
+});
+When("正規表現と語句で編集履歴を検索する", ({ search: key }) => {
+  const s = stateOf(key);
+  s.results.manyVersions = run(
+    s,
+    {
+      type: "and",
+      clauses: [
+        { type: "regex", value: "regex印" },
+        { type: "text", value: "図書館で集合" },
+      ],
+    },
+    true,
+  );
+});
+Then("130版目の一致を投稿1件として返す", ({ search: key }) => {
+  expect(stateOf(key).results.manyVersions).toEqual(hits(["1300", "1", "11"]));
+});
+Given("Unicodeを含む保存済み投稿がある", ({ search: key }) => {
+  init(key, [doc("1400", [{ content: "合成😀" }])], defaultPlaces);
+});
+When("すべてのUnicodeを除く文字クラスで検索する", ({ search: key }) => {
+  const s = stateOf(key);
+  s.results.emptyUnicode = run(s, { type: "regex", value: `[^\u0000-\u{10ffff}]` });
+});
+Then("候補があっても正本では一致しない", ({ search: key }) => {
+  expect(stateOf(key).results.emptyUnicode).toEqual(hits());
+});
+
+When("正規表現のプラスを12層に入れ子にする", ({ search: key }) => {
+  const value = `${"(".repeat(12)}a${")+".repeat(12)}`;
+  stateOf(key).validations.nfaOver = search.validateSearchCondition({ type: "regex", value });
+});
+Then("NFA構築量の超過を複雑さの理由で拒否する", ({ search: key }) => {
+  expect(stateOf(key).validations.nfaOver).toMatchObject({
+    ok: false,
+    issues: [expect.objectContaining({ code: "regex_too_complex" })],
+  });
+});
+
+When("グループ化後だけNFAの構築上限内となる選択式を検証する", ({ search: key }) => {
+  const value = "((((((((a)+)+)+)+)+)+)+)+|((((((((a{0})+)+)+)+)+)+)+)+a{124}";
+  stateOf(key).validations.originalNfaOver = search.validateSearchCondition({
+    type: "regex",
+    value,
+  });
+});
+Then("グループ化前の構築量も調べ複雑さの理由で拒否する", ({ search: key }) => {
+  expect(stateOf(key).validations.originalNfaOver).toMatchObject({
+    ok: false,
+    issues: [expect.objectContaining({ code: "regex_too_complex" })],
+  });
+});

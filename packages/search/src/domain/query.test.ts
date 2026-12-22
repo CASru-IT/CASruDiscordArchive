@@ -263,3 +263,141 @@ describe("同一版照合の境界", () => {
     ).toEqual(["11"]);
   });
 });
+
+describe("本文の正規表現", () => {
+  it("最新版の一致と複数版の一致を投稿ごとに返し、ORとNOTも同じ版で判定する", () => {
+    const docs = [
+      post("91", [{ content: "学祭の予定" }, { content: "学祭の案内" }]),
+      post("92", [{ content: "体育館" }, { content: "学祭の中止" }]),
+      post("93", [{ content: "別件" }, { content: "体育館" }]),
+    ];
+    const regex = { type: "regex", value: "学祭" } as unknown as search.SearchCondition;
+    expect(ids(run(docs, regex))).toEqual(["91", "92"]);
+    expect(ids(run(docs, regex, true))).toEqual(["91", "92"]);
+    const condition: search.SearchCondition = {
+      type: "and",
+      clauses: [
+        { type: "or", clauses: [regex, { type: "text", value: "体育館" }] },
+        { type: "not", clause: { type: "text", value: "中止" } },
+      ],
+    };
+    expect(ids(run(docs, condition))).toEqual(["91", "93"]);
+    expect(ids(run(docs, condition, true))).toEqual(["91", "92", "93"]);
+  });
+
+  it("正規表現と添付を同じ版で照合し、履歴では一致した投稿を1件返す", () => {
+    const docs = [
+      post("90", [
+        { content: "図書館で集合", files: [{ name: "地図.png", extensions: ["png"] }] },
+        { content: "体育館で集合", files: [{ name: "案内.pdf", extensions: ["pdf"] }] },
+      ]),
+    ];
+    const condition = (name: string) =>
+      ({
+        type: "and",
+        clauses: [
+          { type: "regex", value: "図書館.*集合" },
+          { type: "attachmentName", value: name },
+        ],
+      }) as unknown as search.SearchCondition;
+    expect(ids(run(docs, condition("地図"), true))).toEqual(["90"]);
+    expect(ids(run(docs, condition("地図"), false))).toEqual([]);
+    expect(ids(run(docs, condition("案内"), true))).toEqual([]);
+  });
+
+  it("構文エラーを該当なしと区別する", () => {
+    expect(search.validateSearchCondition({ type: "regex", value: "[" })).toMatchObject({
+      ok: false,
+      issues: [expect.objectContaining({ code: "invalid_regex" })],
+    });
+  });
+});
+
+describe("正規表現の入力境界", () => {
+  const regex = (value: string) => ({ type: "regex", value }) as unknown as search.SearchCondition;
+  it("128コードポイントを許可し129を拒否する", () => {
+    expect(search.validateSearchCondition(regex("あ".repeat(128))).ok).toBe(true);
+    expect(search.validateSearchCondition(regex("あ".repeat(129)))).toMatchObject({
+      ok: false,
+      issues: [expect.objectContaining({ code: "regex_too_long" })],
+    });
+  });
+  it("許容する構文と未対応の構文を区別する", () => {
+    for (const pattern of [
+      String.raw`^a\d{1,2}$`,
+      String.raw`[\w-]+`,
+      String.raw`a\.b`,
+      String.raw`a\nb`,
+      "(a|b)?",
+    ]) {
+      expect(search.validateSearchCondition(regex(pattern)).ok, pattern).toBe(true);
+    }
+    for (const pattern of [String.raw`\b`, "a^b", "(a$)", "a*?", "(?=a)"]) {
+      expect(search.validateSearchCondition(regex(pattern)), pattern).toMatchObject({
+        ok: false,
+        issues: [expect.objectContaining({ code: "unsupported_regex" })],
+      });
+    }
+    for (const pattern of ["[", "a{2,1}", "a|", "*a"]) {
+      expect(search.validateSearchCondition(regex(pattern)), pattern).toMatchObject({
+        ok: false,
+        issues: [expect.objectContaining({ code: "invalid_regex" })],
+      });
+    }
+  });
+  it("正規表現2個を拒否する", () => {
+    expect(
+      search.validateSearchCondition({ type: "or", clauses: [regex("a"), regex("b")] }),
+    ).toMatchObject({
+      ok: false,
+      issues: [expect.objectContaining({ code: "too_many_regex" })],
+    });
+  });
+  it("後方参照を構文不正とは区別する", () => {
+    expect(search.validateSearchCondition(regex("(a)\\1"))).toMatchObject({
+      ok: false,
+      issues: [expect.objectContaining({ code: "unsupported_regex" })],
+    });
+  });
+});
+
+it("正規表現の複雑さは256状態まで受け付け、超過を区別する", () => {
+  const regex = (value: string) => ({ type: "regex", value }) as unknown as search.SearchCondition;
+  expect(search.validateSearchCondition(regex("a......b")).ok).toBe(true);
+  expect(search.validateSearchCondition(regex("a.......b"))).toMatchObject({
+    ok: false,
+    issues: [expect.objectContaining({ code: "regex_too_complex" })],
+  });
+});
+
+it("巨大な数量はNFAを展開する前に複雑さの上限超過として拒否する", () => {
+  for (const value of ["a{1000000000}", "((a{1000000}){1000000}){1000000}"]) {
+    expect(
+      search.validateSearchCondition({ type: "regex", value } as unknown as search.SearchCondition),
+    ).toMatchObject({
+      ok: false,
+      issues: [expect.objectContaining({ code: "regex_too_complex" })],
+    });
+  }
+});
+
+it("改行、本文全体のアンカー、エスケープを一致に反映する", () => {
+  const docs = [
+    post("1", [{ content: "a\nb" }]),
+    post("2", [{ content: "axb" }]),
+    post("3", [{ content: "x\na\nb" }]),
+    post("4", [{ content: "a.b" }]),
+  ];
+  const match = (value: string) =>
+    ids(run(docs, { type: "regex", value } as unknown as search.SearchCondition));
+  expect(match("^a.b$")).toEqual(["2", "4"]);
+  expect(match(String.raw`^a\nb$`)).toEqual(["1"]);
+  expect(match(String.raw`a\.b`)).toEqual(["4"]);
+  expect(match("^b$")).toEqual([]);
+});
+it("展開前の文字位置も256を上限とする", () => {
+  expect(search.validateSearchCondition({ type: "regex", value: "(a?){257}" })).toMatchObject({
+    ok: false,
+    issues: [expect.objectContaining({ code: "regex_too_complex" })],
+  });
+});

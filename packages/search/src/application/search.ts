@@ -1,11 +1,15 @@
 import { createHash } from "node:crypto";
 import { type Guild, type Selection, searchScope } from "@casru/scope";
+import type { Snapshot } from "../domain/document.js";
 import type {
   ResolvedSearchQuery,
   SearchCondition,
   SearchValidationIssue,
 } from "../domain/query.js";
-import { validateSearchCondition } from "./query.js";
+import { parse, RegexTimeoutError, test as regexTest } from "../domain/regex.js";
+import { project } from "./project.js";
+import { matchPosts, validateSearchCondition } from "./query.js";
+import { versionFingerprint } from "./version-fingerprint.js";
 
 export class SearchError extends Error {
   readonly code: "timeout" | "unavailable" | "expired";
@@ -23,6 +27,7 @@ export type SearchPost = {
   createdAt: Date;
   deletedAt: Date | null;
   edited: boolean;
+  source?: Snapshot;
 };
 export type SearchScope = { selection: Selection[]; includeThreads?: boolean };
 export type SearchCriteria = {
@@ -32,19 +37,33 @@ export type SearchCriteria = {
 };
 type Position = readonly [number, string];
 export type SearchIndex = {
-  open(): Promise<string>;
+  open(regex?: boolean): Promise<string>;
   read(
     snapshot: string,
     query: ResolvedSearchQuery,
     after: Position | null,
     size: number,
+    deadline?: number,
   ): Promise<{ snapshot: string; candidates: { id: string; position: Position }[] }>;
+  verifyVersions?(
+    snapshot: string,
+    query: ResolvedSearchQuery,
+    versions: {
+      id: string;
+      revision: number;
+      regexValue: boolean;
+      fingerprint?: string;
+      known?: Readonly<Record<string, boolean>>;
+    }[],
+    deadline?: number,
+  ): Promise<{ snapshot: string; results: { exists: boolean; matches: boolean }[] }>;
+
   close(snapshot: string): Promise<void>;
 };
 export type SearchPorts = {
   guilds(): Promise<Guild[]>;
   pending(): Promise<boolean>;
-  posts(ids: string[]): Promise<SearchPost[]>;
+  posts(ids: string[], includeVersions?: boolean): Promise<SearchPost[]>;
   index: SearchIndex;
 };
 export type SearchFailure =
@@ -64,11 +83,20 @@ type Cursor = {
   places: string;
   pending: boolean;
 };
+const usesRegex = (condition: SearchCondition): boolean =>
+  condition.type === "regex" ||
+  (condition.type === "not" && usesRegex(condition.clause)) ||
+  ((condition.type === "and" || condition.type === "or") && condition.clauses.some(usesRegex));
 const fingerprint = (value: unknown) =>
-  createHash("sha256").update(JSON.stringify(value)).digest("base64url");
+  createHash("sha256").update("search-v2:").update(JSON.stringify(value)).digest("base64url");
 const failure = (error: unknown): SearchFailure => ({
   ok: false,
-  code: error instanceof SearchError ? error.code : "unavailable",
+  code:
+    error instanceof RegexTimeoutError
+      ? "timeout"
+      : error instanceof SearchError
+        ? error.code
+        : "unavailable",
 });
 function decode(value: string): Cursor | undefined {
   try {
@@ -103,21 +131,144 @@ export function createSearch(ports: SearchPorts, { pageSize = 100 }: { pageSize?
       ? undefined
       : { ok: false as const, code: "invalid_condition" as const, issues: result.issues };
   };
-  async function read(snapshot: string, query: ResolvedSearchQuery, after: Position | null) {
-    const result = await ports.index.read(snapshot, query, after, pageSize);
+  async function read(
+    snapshot: string,
+    query: ResolvedSearchQuery,
+    after: Position | null,
+    deadline?: number,
+  ) {
+    const result = await ports.index.read(snapshot, query, after, pageSize, deadline);
     return result;
   }
-  async function posts(ids: string[], query: ResolvedSearchQuery) {
-    const rows = await ports.posts(ids);
-    const byId = new Map(
-      rows
-        .filter((p) =>
-          query.places.some(
-            (place) => place.guildId === p.guildId && place.channelId === p.channelId,
-          ),
+  async function posts(
+    ids: string[],
+    query: ResolvedSearchQuery,
+    getSnapshot: () => string,
+    setSnapshot: (value: string) => void,
+    deadline?: number,
+  ) {
+    const regex = (c: SearchCondition): string | undefined =>
+      c.type === "regex"
+        ? c.value
+        : c.type === "not"
+          ? regex(c.clause)
+          : c.type === "and" || c.type === "or"
+            ? c.clauses.map(regex).find((x) => x !== undefined)
+            : undefined;
+    const analyzed = (c: SearchCondition): boolean =>
+      c.type === "text" ||
+      c.type === "attachmentName" ||
+      (c.type === "not" && analyzed(c.clause)) ||
+      ((c.type === "and" || c.type === "or") && c.clauses.some(analyzed));
+    const pattern = regex(query.condition);
+    const rows = await ports.posts(ids, pattern !== undefined);
+    if (deadline !== undefined && Date.now() >= deadline) throw new SearchError("timeout");
+    const byId = new Map<string, SearchPost>();
+    const pending: {
+      id: string;
+      revision: number;
+      regexValue: boolean;
+      fingerprint: string;
+      known: Record<string, boolean>;
+    }[] = [];
+    const awaiting = new Map<string, SearchPost>();
+    const compiled = pattern ? parse(pattern) : undefined;
+    for (const p of rows) {
+      if (
+        !query.places.some(
+          (place) => place.guildId === p.guildId && place.channelId === p.channelId,
         )
-        .map((p) => [p.id, p]),
-    );
+      )
+        continue;
+      const { source, ...post } = p;
+      if (!compiled || !source) {
+        byId.set(p.id, post);
+        continue;
+      }
+      const document = project(source);
+      if (document.erased) continue;
+      if (analyzed(query.condition) && ports.index.verifyVersions) {
+        const undecided: typeof pending = [];
+        let found = false;
+        for (const version of document.versions) {
+          if (!query.includeHistory && !version.current) continue;
+          const regexValue = regexTest(
+            compiled,
+            version.content,
+            deadline === undefined ? undefined : { deadline },
+          );
+          const known: Record<string, boolean> = {};
+          const evaluate = (condition: SearchCondition): boolean | undefined => {
+            if (condition.type === "text" || condition.type === "attachmentName") return undefined;
+            if (condition.type === "not") {
+              const value = evaluate(condition.clause);
+              return value === undefined ? undefined : !value;
+            }
+            if (condition.type === "and" || condition.type === "or") {
+              const values = condition.clauses.map(evaluate);
+              if (condition.type === "and" && values.includes(false)) return false;
+              if (condition.type === "or" && values.includes(true)) return true;
+              return values.includes(undefined) ? undefined : condition.type === "and";
+            }
+            const result = matchPosts(
+              [{ ...document, versions: [version] }],
+              {
+                ...query,
+                condition,
+                includeHistory: true,
+              },
+              deadline === undefined ? undefined : { deadline },
+            );
+            const value = result.ok && result.hits.length > 0;
+            if (condition.type !== "regex") {
+              const normalized = validateSearchCondition(condition);
+              if (normalized.ok) known[JSON.stringify(normalized.condition)] = value;
+            }
+            return value;
+          };
+          const value = evaluate(query.condition);
+          if (value === true) {
+            found = true;
+            break;
+          }
+          if (value === undefined)
+            undecided.push({
+              id: p.id,
+              revision: version.revision,
+              regexValue,
+              fingerprint: versionFingerprint(version),
+              known,
+            });
+        }
+        if (found) byId.set(p.id, post);
+        else if (undecided.length) {
+          awaiting.set(p.id, post);
+          pending.push(...undecided);
+        }
+      } else {
+        const result = matchPosts(
+          [document],
+          query,
+          deadline === undefined ? undefined : { deadline },
+        );
+        if (result.ok && result.hits.length) byId.set(p.id, post);
+      }
+    }
+    if (pending.length && ports.index.verifyVersions) {
+      const result = await ports.index.verifyVersions(getSnapshot(), query, pending, deadline);
+      setSnapshot(result.snapshot);
+      const missing = new Set<string>();
+      for (let i = 0; i < pending.length; i++) {
+        const item = result.results[i];
+        const id = pending[i]!.id;
+        if (!item?.exists) missing.add(id);
+        if (item?.exists && item.matches) {
+          const post = awaiting.get(id);
+          if (post) byId.set(id, post);
+        }
+      }
+      if ([...missing].some((id) => !byId.has(id))) throw new SearchError("unavailable");
+    }
     return ids.flatMap((id) => {
       const post = byId.get(id);
       byId.delete(id);
@@ -133,6 +284,7 @@ export function createSearch(ports: SearchPorts, { pageSize = 100 }: { pageSize?
       if (invalid) return invalid;
       const saved = cursor == null ? undefined : decode(cursor);
       if (cursor != null && !saved) return { ok: false, code: "invalid_cursor" };
+      const deadline = usesRegex(criteria.condition) ? Date.now() + 1000 : undefined;
       const key = fingerprint(criteria);
       if (saved && saved.criteria !== key) return { ok: false, code: "invalid_cursor" };
       let snapshot: string | undefined = saved?.snapshot;
@@ -163,11 +315,11 @@ export function createSearch(ports: SearchPorts, { pageSize = 100 }: { pageSize?
           includeHistory: criteria.includeHistory ?? false,
         };
         const pending = saved?.pending ?? (await ports.pending());
-        snapshot ??= await ports.index.open();
+        snapshot ??= await ports.index.open(usesRegex(query.condition));
         let after: Position | null = saved?.after ?? null;
         const hits: SearchPost[] = [];
         while (hits.length < pageSize) {
-          const result = await read(snapshot, query, after);
+          const result = await read(snapshot, query, after, deadline);
           snapshot = result.snapshot;
           const candidates = result.candidates;
           if (!candidates.length) {
@@ -182,6 +334,11 @@ export function createSearch(ports: SearchPorts, { pageSize = 100 }: { pageSize?
             ...(await posts(
               selected.map((c) => c.id),
               query,
+              () => snapshot!,
+              (value) => {
+                snapshot = value;
+              },
+              deadline,
             )),
           );
           after = selected[selected.length - 1]!.position;
@@ -212,7 +369,7 @@ export function createSearch(ports: SearchPorts, { pageSize = 100 }: { pageSize?
       let pending: boolean;
       try {
         pending = await ports.pending();
-        snapshot = await ports.index.open();
+        snapshot = await ports.index.open(usesRegex(query.condition));
       } catch (error) {
         return failure(error);
       }
@@ -227,19 +384,29 @@ export function createSearch(ports: SearchPorts, { pageSize = 100 }: { pageSize?
         let after: Position | null = null;
         try {
           while (true) {
-            const result = await read(snapshot, query, after);
+            const deadline = usesRegex(query.condition) ? Date.now() + 1000 : undefined;
+            const result = await read(snapshot, query, after, deadline);
             snapshot = result.snapshot;
             if (!result.candidates.length) return;
             const rows = await posts(
               result.candidates.map((c) => c.id),
               query,
+              () => snapshot,
+              (value) => {
+                snapshot = value;
+              },
+              deadline,
             );
             for (const row of rows) yield row.id;
             after = result.candidates[result.candidates.length - 1]!.position;
             if (result.candidates.length < pageSize) return;
           }
         } catch (error) {
-          throw error instanceof SearchError ? error : new SearchError("unavailable");
+          throw error instanceof RegexTimeoutError
+            ? new SearchError("timeout")
+            : error instanceof SearchError
+              ? error
+              : new SearchError("unavailable");
         } finally {
           await closeOnce();
         }

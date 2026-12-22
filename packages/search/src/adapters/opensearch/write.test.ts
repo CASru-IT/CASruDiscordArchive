@@ -51,3 +51,82 @@ it("破損した成功応答を受理しない", async () => {
   const write = writer(url, ["a"], { request: async () => new Response("{"), report: () => {} });
   await expect(write(doc, 1n)).rejects.toThrow();
 });
+it("旧索引向けの投影には新しい候補フィールドを含めない", async () => {
+  const { project } = await import("../../application/project.js");
+  const at = new Date("2026-01-01T00:00:00Z");
+  const document = project({
+    id: "1",
+    guildId: "2",
+    channelId: "3",
+    author: "4",
+    createdAt: at,
+    deletedAt: null,
+    current: 1,
+    versions: [{ revision: 1, at, content: "合成", files: [] }],
+  });
+  let written: unknown;
+  const write = writer(url, ["a"], {
+    legacy: true,
+    request: async (_url, init) => {
+      written = JSON.parse(String(init?.body));
+      return Response.json({ result: "created" });
+    },
+  });
+  await write(document, 1n);
+  expect(written).toEqual(document);
+});
+it("版属性導入前の索引には、その索引が受理する版情報だけを書く", async () => {
+  const { project } = await import("../../application/project.js");
+  const at = new Date("2026-01-01T00:00:00Z");
+  const document = project({
+    id: "1",
+    guildId: "2",
+    channelId: "3",
+    author: "4",
+    createdAt: at,
+    deletedAt: null,
+    current: 1,
+    versions: [{ revision: 1, at, content: "合成", files: [{ id: "5", name: "x.txt", size: 1 }] }],
+  });
+  let written: any;
+  const write = writer(url, ["a"], {
+    legacy: "oldest",
+    request: async (_url, init) => {
+      written = JSON.parse(String(init?.body));
+      return Response.json({ result: "created" });
+    },
+  });
+  await write(document, 1n);
+  expect(written.versions).toEqual([
+    {
+      revision: 1,
+      at: at.toISOString(),
+      content: "合成",
+      files: [{ id: "5", name: "x.txt", size: 1 }],
+    },
+  ]);
+});
+it("索引向けの投影は書き込み本文と一致し版ごとの補助項目を検証できる", async () => {
+  const { project } = await import("../../application/project.js");
+  const { indexDocument } = await import("./index.js");
+  const at = new Date("2026-01-01T00:00:00Z");
+  const document = project({
+    id: "1",
+    guildId: "2",
+    channelId: "3",
+    author: "4",
+    createdAt: at,
+    deletedAt: null,
+    current: 1,
+    versions: [{ revision: 1, at, content: "合成", files: [] }],
+  });
+  let written: unknown;
+  await writer(url, ["a"], {
+    request: async (_url, init) => {
+      written = JSON.parse(String(init?.body));
+      return Response.json({ result: "created" });
+    },
+  })(document, 1n);
+  expect(indexDocument(document, "current")).toEqual(written);
+  expect(indexDocument(document, "legacy")).toEqual(document);
+});

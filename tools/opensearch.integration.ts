@@ -44,7 +44,15 @@ const snapshot = {
 } satisfies Snapshot;
 const post = project(snapshot);
 const write = writer(base, [name]);
-const source = async (id: string) => (await request(name + "/_doc/" + id))._source;
+const source = async (id: string) =>
+  (
+    await request(
+      name +
+        "/_doc/" +
+        id +
+        "?_source_excludes=contentPattern,contentPatternUnsafe,versions.contentExact,versions.contentLong,versions.contentFingerprint",
+    )
+  )._source;
 async function count(must: unknown[]) {
   const query = { nested: { path: "versions", query: { bool: { must } } } };
   return (await request(name + "/_count", "POST", { query })).count;
@@ -199,6 +207,116 @@ assert.deepEqual(excessive.ok ? "accepted" : excessive.issues.map((issue) => iss
   "max_total_text_exceeded",
 ]);
 console.log("OK: conditions match within one version and return each post once");
+// #85: run against the real OpenSearch after regex search is implemented.
+const regex = (value: string) => ({ type: "regex", value }) as unknown as SearchCondition;
+const longBody = "a".repeat(17000) + "末尾印";
+for (const [id, versions] of [
+  [
+    "201",
+    [
+      { content: longBody, files: ["same.pdf"] },
+      { content: longBody, files: ["same.pdf"] },
+    ],
+  ],
+  [
+    "202",
+    [
+      { content: longBody, files: ["old.pdf"] },
+      { content: "別の本文", files: ["new.pdf"] },
+    ],
+  ],
+  ["203", [{ content: "", files: [] }]],
+  ["205", [{ content: "a\nb", files: [] }]],
+  ["206", [{ content: "axb", files: [] }]],
+  ["207", [{ content: "x\na\nb", files: [] }]],
+  ["208", [{ content: "a.b", files: [] }]],
+] as const) {
+  await write(
+    project({
+      ...snapshot,
+      id,
+      current: versions.length,
+      versions: versions.map((v, i) => ({
+        revision: i + 1,
+        at: editedAt,
+        content: v.content,
+        files: v.files.map((name, j) => ({ id: `${id}${i}${j}`, name, size: 1 })),
+      })),
+    }),
+    high,
+  );
+}
+await write({ id: "204", erased: true }, high);
+await request(name + "/_refresh", "POST");
+const inCases = (condition: SearchCondition): SearchCondition =>
+  all(
+    {
+      type: "or",
+      clauses: ["201", "202", "203", "204"].map((value) => ({ type: "messageId", value })),
+    },
+    condition,
+  );
+const tail = regex("末尾印$");
+assert.deepEqual(await search(inCases(tail)), ["201"]);
+assert.deepEqual(await search(inCases(tail), true), ["201", "202"]);
+assert.deepEqual(await search(inCases(not(tail))), ["202", "203"]);
+assert.deepEqual(await search(inCases(not(tail)), true), ["202", "203"]);
+assert.deepEqual(await search(inCases(regex("^$")), true), ["203"]);
+assert.deepEqual(await search(inCases({ type: "or", clauses: [tail, text("別の本文")] }), true), [
+  "201",
+  "202",
+]);
+assert.deepEqual(
+  await search(inCases(all(tail, { type: "attachmentName", value: "old.pdf" })), true),
+  ["202"],
+);
+assert.deepEqual(
+  await search(inCases(all(tail, { type: "attachmentName", value: "new.pdf" })), true),
+  [],
+);
+
+// Synthetic cases check the same semantics against OpenSearch as the domain matcher.
+const syntaxCases = (condition: SearchCondition) =>
+  all(
+    {
+      type: "or",
+      clauses: ["205", "206", "207", "208"].map((value) => ({ type: "messageId", value })),
+    },
+    condition,
+  );
+assert.deepEqual(await search(syntaxCases(regex("^a.b$"))), ["206", "208"]);
+assert.deepEqual(await search(syntaxCases(regex(String.raw`^a\nb$`))), ["205"]);
+assert.deepEqual(await search(syntaxCases(regex(String.raw`a\.b`))), ["208"]);
+assert.deepEqual(await search(syntaxCases(regex("^b$"))), []);
+
+// The engine's determinization limit is independent of the documented 256-state validator.
+// limit.log measured a.{12}b failing at OpenSearch's default boundary.
+const engineLimit = await fetch(base + "/" + name + "/_search", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({
+    query: {
+      nested: {
+        path: "versions",
+        query: {
+          regexp: {
+            "versions.content.raw": {
+              value: ".*a.{12}b.*",
+              flags: "NONE",
+              max_determinized_states: 10000,
+            },
+          },
+        },
+      },
+    },
+  }),
+});
+assert.equal(engineLimit.status, 400);
+const engineError = await engineLimit.json();
+// limit.log records query_shard_exception and "Determinizing automaton".
+assert.match(JSON.stringify(engineError.error), /query_shard_exception/);
+assert.match(JSON.stringify(engineError.error), /Determinizing automaton/);
+
 // OpenSearch rejects older versions only until it forgets a deletion. See that happen to a later one.
 async function forgetDeletions(probe: string) {
   const put = (version: number) =>

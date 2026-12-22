@@ -275,6 +275,66 @@ export function createSearch(ports: SearchPorts, { pageSize = 100 }: { pageSize?
       return post ? [post] : [];
     });
   }
+  async function scan(
+    query: ResolvedSearchQuery,
+    canonical: boolean,
+  ): Promise<{ ok: true; ids: AsyncIterable<string>; indexPending: boolean } | SearchFailure> {
+    const invalid = valid(query.condition);
+    if (invalid) return invalid;
+    let snapshot: string;
+    let pending: boolean;
+    try {
+      pending = await ports.pending();
+      snapshot = await ports.index.open(usesRegex(query.condition));
+    } catch (error) {
+      return failure(error);
+    }
+    let closed = false;
+    const closeOnce = async () => {
+      if (!closed) {
+        closed = true;
+        await close(snapshot);
+      }
+    };
+    const ids = async function* () {
+      let after: Position | null = null;
+      try {
+        while (true) {
+          const deadline = usesRegex(query.condition) ? Date.now() + 1000 : undefined;
+          const result = await read(snapshot, query, after, deadline);
+          snapshot = result.snapshot;
+          if (!result.candidates.length) return;
+          const candidateIds = result.candidates.map((c) => c.id);
+          const ids = canonical
+            ? (await posts(candidateIds, query, () => snapshot, (value) => { snapshot = value; }, deadline)).map((row) => row.id)
+            : candidateIds;
+          for (const id of ids) yield id;
+          after = result.candidates[result.candidates.length - 1]!.position;
+          if (result.candidates.length < pageSize) return;
+        }
+      } catch (error) {
+        throw error instanceof RegexTimeoutError ? new SearchError("timeout") : error instanceof SearchError ? error : new SearchError("unavailable");
+      } finally {
+        await closeOnce();
+      }
+    };
+    const iterator = ids();
+    const iterable: AsyncIterable<string> = {
+      [Symbol.asyncIterator]() {
+        return {
+          next: () => iterator.next(),
+          async return() {
+            try {
+              return await iterator.return(undefined);
+            } finally {
+              await closeOnce();
+            }
+          },
+        };
+      },
+    };
+    return { ok: true, ids: iterable, indexPending: pending };
+  }
   return {
     async page(
       criteria: SearchCriteria,
@@ -360,74 +420,8 @@ export function createSearch(ports: SearchPorts, { pageSize = 100 }: { pageSize?
         return failure(error);
       }
     },
-    async list(
-      query: ResolvedSearchQuery,
-    ): Promise<{ ok: true; ids: AsyncIterable<string>; indexPending: boolean } | SearchFailure> {
-      const invalid = valid(query.condition);
-      if (invalid) return invalid;
-      let snapshot: string;
-      let pending: boolean;
-      try {
-        pending = await ports.pending();
-        snapshot = await ports.index.open(usesRegex(query.condition));
-      } catch (error) {
-        return failure(error);
-      }
-      let closed = false;
-      const closeOnce = async () => {
-        if (!closed) {
-          closed = true;
-          await close(snapshot);
-        }
-      };
-      const ids = async function* () {
-        let after: Position | null = null;
-        try {
-          while (true) {
-            const deadline = usesRegex(query.condition) ? Date.now() + 1000 : undefined;
-            const result = await read(snapshot, query, after, deadline);
-            snapshot = result.snapshot;
-            if (!result.candidates.length) return;
-            const rows = await posts(
-              result.candidates.map((c) => c.id),
-              query,
-              () => snapshot,
-              (value) => {
-                snapshot = value;
-              },
-              deadline,
-            );
-            for (const row of rows) yield row.id;
-            after = result.candidates[result.candidates.length - 1]!.position;
-            if (result.candidates.length < pageSize) return;
-          }
-        } catch (error) {
-          throw error instanceof RegexTimeoutError
-            ? new SearchError("timeout")
-            : error instanceof SearchError
-              ? error
-              : new SearchError("unavailable");
-        } finally {
-          await closeOnce();
-        }
-      };
-      const iterator = ids();
-      const iterable: AsyncIterable<string> = {
-        [Symbol.asyncIterator]() {
-          return {
-            next: () => iterator.next(),
-            async return() {
-              try {
-                return await iterator.return(undefined);
-              } finally {
-                await closeOnce();
-              }
-            },
-          };
-        },
-      };
-      return { ok: true, ids: iterable, indexPending: pending };
-    },
+    list: (query: ResolvedSearchQuery) => scan(query, true),
+    candidates: (query: ResolvedSearchQuery) => scan(query, false),
   };
 }
 export type SearchService = ReturnType<typeof createSearch>;

@@ -222,11 +222,17 @@ When("「{word}」の条件で通常検索と検索ZIPを要求する", async ({
     archiveExport.apiStatus = zip.statusCode;
     expect(zip.statusCode).toBe(list.statusCode);
     expect(zip.json()).toEqual(list.json());
+    expect(zip.headers["content-type"]).toMatch(/^application\/json/);
+    const responses = app.swagger().paths?.["/api/exports"]?.post?.responses as Record<
+      string,
+      { content: Record<string, unknown> }
+    >;
+    expect(Object.keys(responses[zip.statusCode]!.content)).toEqual(["application/json"]);
   } finally {
     await app.close();
   }
 });
 
-Then("両方が{int}と同じ失敗理由を返す", ({ archiveExport }, status: number) => {
+Then("両方が{int}と同じ失敗理由を返し、ZIP出力の失敗はJSONと定義される", ({ archiveExport }, status: number) => {
   expect(archiveExport.apiStatus).toBe(status);
 });

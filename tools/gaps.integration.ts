@@ -53,6 +53,7 @@ export async function verifyGaps(
   const post = (path: string, body?: unknown) =>
     fetch(url + "/api/" + path, {
       method: "POST",
+      signal: AbortSignal.timeout(35000),
       headers: {
         origin: url,
         cookie,

@@ -281,6 +281,16 @@ try {
     await searchAuthors(db, [{ guildId: otherGuild, channelId: otherChannel }], "佐藤"),
     [],
   );
+  // 上限をまたいでも同名候補の所属を途中で切り捨てない。
+  await sql`INSERT INTO messages (id, guild_id, channel_id, author, created_at)
+    SELECT 'candidate-' || n, 'candidate-guild-' || n, 'candidate-channel-' || n, '同名候補', now() FROM generate_series(1,205) AS n`;
+  const manyPlaces = Array.from({ length: 205 }, (_, index) => ({
+    guildId: `candidate-guild-${index + 1}`,
+    channelId: `candidate-channel-${index + 1}`,
+  }));
+  const manyAuthors = await searchAuthors(db, manyPlaces, "同名候補");
+  assert.equal(manyAuthors.length, 1);
+  assert.equal(manyAuthors[0]?.guildIds.length, 205);
 } finally {
   await sql.end();
 }

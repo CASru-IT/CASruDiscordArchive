@@ -37,13 +37,14 @@ export type SearchCriteria = {
 };
 type Position = readonly [number, string];
 export type SearchIndex = {
-  open(regex?: boolean): Promise<string>;
+  open(regex?: boolean, signal?: AbortSignal): Promise<string>;
   read(
     snapshot: string,
     query: ResolvedSearchQuery,
     after: Position | null,
     size: number,
     deadline?: number,
+    signal?: AbortSignal,
   ): Promise<{ snapshot: string; candidates: { id: string; position: Position }[] }>;
   verifyVersions?(
     snapshot: string,
@@ -136,8 +137,9 @@ export function createSearch(ports: SearchPorts, { pageSize = 100 }: { pageSize?
     query: ResolvedSearchQuery,
     after: Position | null,
     deadline?: number,
+    signal?: AbortSignal,
   ) {
-    const result = await ports.index.read(snapshot, query, after, pageSize, deadline);
+    const result = await ports.index.read(snapshot, query, after, pageSize, deadline, signal);
     return result;
   }
   async function posts(
@@ -278,6 +280,7 @@ export function createSearch(ports: SearchPorts, { pageSize = 100 }: { pageSize?
   async function scan(
     query: ResolvedSearchQuery,
     canonical: boolean,
+    signal?: AbortSignal,
   ): Promise<{ ok: true; ids: AsyncIterable<string>; indexPending: boolean } | SearchFailure> {
     const invalid = valid(query.condition);
     if (invalid) return invalid;
@@ -285,7 +288,12 @@ export function createSearch(ports: SearchPorts, { pageSize = 100 }: { pageSize?
     let pending: boolean;
     try {
       pending = await ports.pending();
-      snapshot = await ports.index.open(usesRegex(query.condition));
+      if (signal?.aborted) throw new SearchError("timeout");
+      snapshot = await ports.index.open(usesRegex(query.condition), signal);
+      if (signal?.aborted) {
+        await close(snapshot);
+        throw new SearchError("timeout");
+      }
     } catch (error) {
       return failure(error);
     }
@@ -300,9 +308,11 @@ export function createSearch(ports: SearchPorts, { pageSize = 100 }: { pageSize?
       let after: Position | null = null;
       try {
         while (true) {
+          if (signal?.aborted) throw new SearchError("timeout");
           const deadline = usesRegex(query.condition) ? Date.now() + 1000 : undefined;
-          const result = await read(snapshot, query, after, deadline);
+          const result = await read(snapshot, query, after, deadline, signal);
           snapshot = result.snapshot;
+          if (signal?.aborted) throw new SearchError("timeout");
           if (!result.candidates.length) return;
           const candidateIds = result.candidates.map((c) => c.id);
           const ids = canonical
@@ -421,7 +431,7 @@ export function createSearch(ports: SearchPorts, { pageSize = 100 }: { pageSize?
       }
     },
     list: (query: ResolvedSearchQuery) => scan(query, true),
-    candidates: (query: ResolvedSearchQuery) => scan(query, false),
+    candidates: (query: ResolvedSearchQuery, signal?: AbortSignal) => scan(query, false, signal),
   };
 }
 export type SearchService = ReturnType<typeof createSearch>;

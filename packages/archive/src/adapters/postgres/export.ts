@@ -107,7 +107,7 @@ export async function prepareExportGuard(
     await connection`insert into export_snapshot (id, generation, place_order, created_at)
       select m.id, m.generation, p.ordinality, m.created_at from messages m
       join jsonb_array_elements(${JSON.stringify(places)}::jsonb) with ordinality as p(value, ordinality)
-        on m.guild_id = p.value->>'guildId' and m.channel_id = p.value->>'channelId' 
+        on m.guild_id = p.value->>'guildId' and m.channel_id = p.value->>'channelId'
       where not exists (select 1 from blocked_messages b where b.message_id = m.id and b.guild_id = m.guild_id)
       on conflict (id) do nothing`.signal(signal);
     await connection`create index on export_snapshot (place_order, created_at, (length(id)), id)`.signal(

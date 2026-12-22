@@ -53,6 +53,7 @@ export type ExportPort = {
 // reject, not return no candidates, when the conditions are refused or time out.
 export type ExportSearch = (
   places: CapturePlace[],
+  signal?: AbortSignal,
 ) => Promise<{ indexPending: boolean; ids: AsyncIterable<string>; candidates?: boolean }>;
 export type ExportRequest = { selection: Selection[]; includeThreads?: boolean } & (
   | { mode: "hierarchy" }
@@ -239,49 +240,82 @@ export async function exportArchive(
   if (!selection.length) throw new ExportScopeError("empty");
   const { places, unknown } = searchScope(await port.listGuilds(), selection, { includeThreads });
   if (unknown.length) throw new ExportScopeError("unknown", unknown);
-  // No places never means "everywhere".
+  if (request.mode === "search" && !places.length) throw new ExportScopeError("empty");
+  if (signal?.aborted) throw new ExportAbortedError("cancelled");
+  type Guard = Awaited<ReturnType<NonNullable<ExportPort["prepareErasureGuard"]>>>;
+  let earlyGuard: Guard | undefined;
   let found: { indexPending: boolean; ids: AsyncIterable<string>; candidates?: boolean } = {
     indexPending: false,
     ids: nothing(),
   };
-  if (places.length)
-    found =
-      request.mode === "search"
-        ? await request.search(places)
-        : { indexPending: false, ids: port.listPlaceMessageIds(places) };
+  try {
+    if (request.mode === "search" && places.length) {
+      // The DB generation snapshot precedes PIT creation: an erasure in between cannot be lost.
+      earlyGuard = await port.prepareErasureGuard?.(places, signal);
+      if (signal?.aborted) throw new ExportAbortedError("cancelled");
+      found = await request.search(places, signal);
+    } else if (places.length) {
+      found = { indexPending: false, ids: port.listPlaceMessageIds(places) };
+    }
+  } catch (error) {
+    await earlyGuard?.close();
+    throw error;
+  }
   const { ids, indexPending } = found;
   const closeCandidates = async () => {
     if (found.candidates) await ids[Symbol.asyncIterator]().return?.();
   };
+  let unusedRelease: Promise<void> | undefined;
+  const releaseUnused = () => {
+    unusedRelease ??= (async () => {
+      try {
+        await closeCandidates();
+      } finally {
+        await earlyGuard?.close();
+      }
+    })();
+    return unusedRelease;
+  };
   if (signal?.aborted) {
-    await closeCandidates();
+    await releaseUnused();
     throw new ExportAbortedError("cancelled");
   }
   const abandonCandidates = () => {
-    void closeCandidates().catch(() => {});
+    void releaseUnused().catch(() => {});
   };
-  if (found.candidates) signal?.addEventListener("abort", abandonCandidates, { once: true });
+  if (found.candidates || earlyGuard)
+    signal?.addEventListener("abort", abandonCandidates, { once: true });
 
   async function* output() {
     signal?.removeEventListener("abort", abandonCandidates);
-    let guard: Awaited<ReturnType<NonNullable<ExportPort["prepareErasureGuard"]>>> | undefined;
+    if (signal?.aborted) {
+      await releaseUnused();
+      throw new ExportAbortedError("cancelled");
+    }
+    let guard: Guard | undefined = earlyGuard;
     try {
-      guard = await port.prepareErasureGuard?.(places, signal);
+      guard ??= await port.prepareErasureGuard?.(places, signal);
       if (found.candidates) {
         if (!guard?.select || !guard.ids) throw new Error("検索対象の照合がありません");
         await guard.select(ids);
         if (await guard.check()) throw new ExportAbortedError("erased");
       }
     } catch (error) {
-      await closeCandidates();
-      await guard?.close();
+      try {
+        await closeCandidates();
+      } finally {
+        await guard?.close();
+      }
       throw error instanceof ExportAbortedError
         ? error
         : new ExportAbortedError(signal?.aborted ? "cancelled" : "failed");
     }
     if (signal?.aborted) {
-      await closeCandidates();
-      await guard?.close();
+      try {
+        await closeCandidates();
+      } finally {
+        await guard?.close();
+      }
       throw new ExportAbortedError("cancelled");
     }
     const abandoned = new AbortController();

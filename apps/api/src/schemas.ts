@@ -23,6 +23,7 @@ export const exportRequest = t.Union([
     {
       mode: t.Literal("search"),
       ...exportScope,
+      selection: t.Array(jobRequest.properties.selection.items),
       condition: t.Any(),
       includeHistory: t.Optional(t.Boolean()),
     },

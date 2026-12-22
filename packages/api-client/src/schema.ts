@@ -1479,12 +1479,51 @@ export interface paths {
                     };
                 };
                 /** @description Default Response */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/zip": {
+                            /** @enum {boolean} */
+                            ok: false;
+                            /** @enum {string} */
+                            code: "expired";
+                        };
+                    };
+                };
+                /** @description Default Response */
                 422: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
                         "application/zip": {
+                            /** @enum {boolean} */
+                            ok: false;
+                            /** @enum {string} */
+                            code: "invalid_cursor";
+                        } | {
+                            /** @enum {boolean} */
+                            ok: false;
+                            /** @enum {string} */
+                            code: "invalid_condition";
+                            issues: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        } | {
+                            /** @enum {boolean} */
+                            ok: false;
+                            /** @enum {string} */
+                            code: "invalid_scope";
+                            reason: "empty" | "unknown";
+                            unknown: {
+                                guildId: string;
+                                nodeId: string | null;
+                            }[];
+                        } | {
                             ok: boolean;
                         };
                     };
@@ -1496,6 +1535,11 @@ export interface paths {
                     };
                     content: {
                         "application/zip": {
+                            /** @enum {boolean} */
+                            ok: false;
+                            /** @enum {string} */
+                            code: "unavailable";
+                        } | {
                             ok: boolean;
                         };
                     };
@@ -1507,6 +1551,11 @@ export interface paths {
                     };
                     content: {
                         "application/zip": {
+                            /** @enum {boolean} */
+                            ok: false;
+                            /** @enum {string} */
+                            code: "timeout";
+                        } | {
                             ok: boolean;
                         };
                     };

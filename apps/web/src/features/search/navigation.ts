@@ -117,11 +117,20 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
   const removedIds = new Set<string>();
   let sequence = 0;
   let request: SearchRequest | null = null;
+  let submittedDraft: SearchDraft | null = null;
+  const updateDraft = (patch: Partial<SearchDraft>) => {
+    state.draft = { ...state.draft, ...patch };
+    if (patch.query !== undefined) {
+      const parsed = patch.query ? parseSearchInput(patch.query) : null;
+      state.validationError = parsed && !parsed.ok ? parsed.message : null;
+    }
+  };
   const reset = (endSession = false) => {
     authors = [];
     if (endSession) removedIds.clear();
     sequence++;
     request = null;
+    submittedDraft = null;
     state = {
       ...state,
       mode: "conversation",
@@ -189,13 +198,7 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
       if (guildId !== current.guildId || nodeId !== current.nodeId) state.mode = "conversation";
       current = { guildId, nodeId };
     },
-    updateDraft: (patch) => {
-      state.draft = { ...state.draft, ...patch };
-      if (patch.query !== undefined) {
-        const parsed = patch.query ? parseSearchInput(patch.query) : null;
-        state.validationError = parsed && !parsed.ok ? parsed.message : null;
-      }
-    },
+    updateDraft,
     setAuthors: (values) => {
       authors = values.map((value) =>
         typeof value === "string" ? { name: value, guildIds: [] } : value,
@@ -241,7 +244,9 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
       const c = state.candidates.items[state.candidates.activeIndex];
       if (c?.kind === "place") {
         const fragment = lastFragment(state.draft.query);
-        state.draft.query = state.draft.query.slice(0, state.draft.query.length - fragment.length);
+        updateDraft({
+          query: state.draft.query.slice(0, state.draft.query.length - fragment.length),
+        });
         const roots = state.draft.roots ?? [{ guildId: current.guildId, nodeId: current.nodeId }];
         state.draft.roots = roots.some(
           (r) => r.guildId === c.selection.guildId && r.nodeId === c.selection.nodeId,
@@ -254,9 +259,9 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
         const prefix = state.draft.query.slice(0, state.draft.query.length - fragment.length);
         const value =
           c.kind === "author"
-            ? `from:${/\s/.test(c.label) ? `"${c.label}"` : c.label} `
+            ? `from:${/[\s()"\\]/.test(c.label) ? JSON.stringify(c.label) : c.label} `
             : `${c.label}${c.label.endsWith(":") ? "" : " "}`;
-        state.draft.query = prefix + value;
+        updateDraft({ query: prefix + value });
       }
       state.candidates.open = false;
     },
@@ -289,6 +294,7 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
       if (error) return false;
       draft.roots = structuredClone(roots);
       state.draft.roots = structuredClone(roots);
+      submittedDraft = structuredClone(state.draft);
       request = { draft, places: scope.places, cursor: null };
       state.exportScope = null;
       state.result = { kind: "idle" };
@@ -319,7 +325,10 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
     returnToResults: () => {
       if (!state.canReturn) return null;
       state.mode = "results";
-      if (request) state.draft = structuredClone(request.draft);
+      if (submittedDraft) {
+        state.draft = structuredClone(submittedDraft);
+        updateDraft({ query: state.draft.query });
+      }
       return { scrollTop: state.scrollTop, focusedHitId: state.focusedHitId };
     },
     removeMessage: (id) => {

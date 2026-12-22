@@ -849,3 +849,72 @@ it("検索範囲の展開結果が空なら検索を始めず空範囲を返す"
   ).rejects.toMatchObject({ name: "ExportScopeError", code: "empty" });
   expect(search).not.toHaveBeenCalled();
 });
+
+it("検索結果を返した直後の切断では候補とDBを一度だけ閉じ、選択を始めない", async () => {
+  const controller = new AbortController();
+  let release!: () => void;
+  let started!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const closing = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const closePit = vi.fn(async () => {
+    started();
+    await gate;
+    return { done: true as const, value: undefined };
+  });
+  const closeDb = vi.fn(async () => {});
+  const select = vi.fn(async () => {});
+  const { output } = await exportArchive()(
+    {
+      listGuilds: async () => [sampleGuild],
+      async *listPlaceMessageIds() {},
+      readMessage: async () => undefined,
+      exists: async () => true,
+      prepareErasureGuard: async () => ({
+        select,
+        async *ids() {},
+        check: async () => false,
+        close: closeDb,
+      }),
+      openFile: async () => undefined,
+      zipper: {
+        open() {
+          throw Error("ZIP must not start");
+        },
+      },
+    },
+    {
+      mode: "search",
+      selection: [{ guildId: "1", nodeId: "11" }],
+      search: async () => ({
+        candidates: true,
+        indexPending: false,
+        ids: {
+          [Symbol.asyncIterator]() {
+            return {
+              next: async () => ({ done: true as const, value: undefined }),
+              return: closePit,
+            };
+          },
+        },
+      }),
+    },
+    { signal: controller.signal },
+  );
+  controller.abort();
+  await closing;
+  const pending = (async () => {
+    for await (const _ of output) {
+    }
+  })();
+  void pending.catch(() => {});
+  await Promise.resolve();
+  expect(select).not.toHaveBeenCalled();
+  release();
+  await expect(pending).rejects.toMatchObject({ name: "ExportAbortedError", reason: "cancelled" });
+  expect(closePit).toHaveBeenCalledOnce();
+  expect(closeDb).toHaveBeenCalledOnce();
+});

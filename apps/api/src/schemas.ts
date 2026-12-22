@@ -56,6 +56,9 @@ export const jobProgress = t.Array(
 );
 export const guildPath = t.Object({ guildId: id });
 export const nodePath = t.Object({ guildId: id, channelId: id });
+export const gapList = t.Array(
+  t.Object({ from: t.String(), to: t.String(), places: t.Array(nodePath) }),
+);
 export const messagePath = t.Object({ guildId: id, channelId: id, messageId: id });
 export const attachmentPath = t.Object({
   guildId: id,

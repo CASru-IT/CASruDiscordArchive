@@ -3,6 +3,10 @@ import { and, asc, eq } from "drizzle-orm";
 import { type Guild, type Rule, reopenedIds, type SourceChange } from "../../domain/selection.js";
 import { channels, guilds, rules } from "./schema.js";
 
+export { listGaps } from "./gaps.js";
+
+import { checkpoint } from "./gaps.js";
+
 function identity(guildId: string, id: string) {
   return and(eq(channels.guildId, guildId), eq(channels.id, id));
 }
@@ -39,15 +43,19 @@ export async function readGuild(
   };
 }
 export function listGuilds(db: Database) {
-  return db.transaction(async (tx) => {
-    const rows = await tx.select({ id: guilds.id }).from(guilds).orderBy(asc(guilds.id));
-    const result: Guild[] = [];
-    for (const { id } of rows) {
-      const guild = await readGuild(tx, id);
-      if (guild) result.push(guild);
-    }
-    return result;
-  });
+  return db.transaction(readGuilds);
+}
+export function captureCheckpoint(db: Database, interrupted: boolean) {
+  return db.transaction(async (tx) => checkpoint(tx, await readGuilds(tx), interrupted));
+}
+async function readGuilds(tx: Transaction) {
+  const rows = await tx.select({ id: guilds.id }).from(guilds).orderBy(asc(guilds.id));
+  const result: Guild[] = [];
+  for (const { id } of rows) {
+    const guild = await readGuild(tx, id);
+    if (guild) result.push(guild);
+  }
+  return result;
 }
 
 async function markReopened(tx: Transaction, before: Guild) {

@@ -27,13 +27,17 @@ export function Timeline({ guild, node, open, toggle, fail }: Props) {
   const { rows, pending, simulate, remove } = useConversation(guild.id, node, fail);
   const list = useMessageList(rows?.at(-1)?.id, rows?.length);
   const conversation = useRef<HTMLDivElement>(null);
+  const restoreFocus = useRef(false);
   function removed(id: string, result: Erasure | null) {
+    restoreFocus.current = true;
     remove(id, result);
-    const viewport = conversation.current;
-    requestAnimationFrame(() => {
-      if (viewport?.isConnected) viewport.focus({ preventScroll: true });
-    });
   }
+  // The row and its modal must have left the DOM before the list can take focus.
+  useLayoutEffect(() => {
+    if (!restoreFocus.current) return;
+    restoreFocus.current = false;
+    if (rows) conversation.current?.focus({ preventScroll: true });
+  }, [rows]);
   const summary =
     node.kind === "category"
       ? "カテゴリの保存設定は、配下のチャンネルに引き継がれます。"

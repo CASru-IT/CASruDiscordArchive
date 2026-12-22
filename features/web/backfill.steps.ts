@@ -1,0 +1,124 @@
+import { expect, type Page } from "@playwright/test";
+import type { environment } from "../../tools/environment.ts";
+import { Then, test, When } from "../fixtures.ts";
+import { button, expectReducedMotion } from "./interaction.ts";
+import { choose, settings } from "./settings.steps.ts";
+
+const toggle = (page: Page) => page.getByRole("switch", { name: "新着を保存" });
+const check = (page: Page, name: string) =>
+  page.getByRole("checkbox", { name: name + "を取得", exact: true });
+const manual = (page: Page) => button(page, "手動取得");
+const submit = (page: Page) => button(page, "取得を開始");
+const query = (env: ReturnType<typeof environment>, sql: string) =>
+  env.compose(
+    "exec",
+    "-T",
+    "db",
+    "psql",
+    "-U",
+    "archive",
+    "-d",
+    "archive",
+    "-At",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-c",
+    sql,
+  );
+When("2つのサーバーを有効にして手動取得で別の場所を選びながら閲覧する", async ({ page }) => {
+  test.setTimeout(120000);
+  const enable = async () => {
+    await toggle(page).click();
+    await expect(toggle(page)).toBeChecked();
+    await expect(toggle(page)).toBeEnabled();
+  };
+  await enable();
+  await button(page, "学祭準備室").click();
+  await enable();
+  await expect(manual(page)).toBeVisible({ timeout: 5000 });
+  await manual(page).click();
+  await check(page, "春の展示会").check();
+  await button(page, "CASる").click();
+  await check(page, "議事録").check();
+  await expect(check(page, "春の展示会")).toBeChecked();
+  await check(page, "会計").check();
+  await choose(page, "作品共有");
+  await expect(check(page, "議事録")).toBeChecked();
+  await expect(settings(page)).toContainText("4か所");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    ),
+  ).toBe(true);
+});
+When(
+  "正の整数にならない件数を訂正して各2件の依頼を送信し通信を再試行する",
+  async ({ page, demo }) => {
+    await settings(page).getByText("件数指定", { exact: true }).click();
+    await expect(page.getByRole("radio", { name: /件数指定/ })).toBeChecked();
+    const field = page.getByRole("textbox", { name: "各対象の新規件数" });
+    for (const value of ["0", "-3", "1.5", ""]) {
+      await field.fill(value);
+      await expect(field).toHaveAttribute("aria-invalid", "true");
+      await expect(submit(page)).toBeDisabled();
+    }
+    await field.fill("2");
+    await expect(field).toBeFocused();
+    await expect(submit(page)).toBeEnabled();
+    demo.env.compose("stop", "bot");
+    const ids: string[] = [];
+    await page.route("**/api/backup-jobs", async (route) => {
+      const request = route.request();
+      if (request.method() !== "POST") return route.continue();
+      ids.push(request.postDataJSON().requestId);
+      if (ids.length === 1) {
+        const response = await route.fetch();
+        expect(response.status()).toBe(202);
+        return route.abort();
+      }
+      return route.continue();
+    });
+    await submit(page).click();
+    await button(page, "再送する").click();
+    await expect.poll(() => ids.length).toBe(2);
+    expect(ids[0]).toEqual(ids[1]);
+    await expect(settings(page)).toContainText("待機中");
+  },
+);
+Then("依頼は1件でチャンネルと配下のスレッドの重複はない", async ({ demo }) => {
+  expect(query(demo.env, "select count(*),max(message_limit) from backup_jobs")).toBe("1|2");
+  expect(
+    query(demo.env, "select guild_id,channel_id from backup_job_targets order by channel_id"),
+  ).toBe("1|111\n1|112\n1|114\n2|212");
+});
+When("実行中のBotが止まり管理画面を開き直す", async ({ page, demo }) => {
+  query(
+    demo.env,
+    "update backup_job_targets set state='running' where channel_id='111';update backup_jobs set generation=1,lease_until=clock_timestamp()-interval '1 second'",
+  );
+  demo.env.compose("up", "--no-deps", "--wait", "bot");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.reload();
+  await manual(page).click();
+  await expect(settings(page)).toContainText("中断");
+  await expectReducedMotion(settings(page));
+});
+Then("中断した依頼を手動で再開でき、場所ごとに走査数、追加数と理由が分かる", async ({ page }) => {
+  await button(page, "再開する").click();
+  await expect(settings(page)).toContainText("部分完了", { timeout: 20000 });
+  const report = settings(page).getByRole("region", { name: "対象別の進捗" });
+  await expect(report).toContainText(/議事録.*2件走査.*2件追加/s);
+  await expect(report).toContainText(/春の展示会.*1件走査.*1件追加.*終端/s);
+  await expect(report).toContainText(/会計.*権限不足/s);
+});
+Then(
+  "取得したスレッドを開いても進捗が消えず、取得モードを閉じて通常の管理に戻れる",
+  async ({ page }) => {
+    await choose(page, "春の展示会");
+    await expect(page.getByRole("article")).toHaveCount(1);
+    await expect(settings(page)).toContainText("部分完了");
+    await button(page, "保存設定").click();
+    await expect(toggle(page)).toBeChecked();
+    await expect(check(page, "議事録")).toHaveCount(0);
+  },
+);

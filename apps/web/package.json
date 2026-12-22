@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@casru/api-client": "workspace:*",
+    "@casru/backfill": "workspace:*",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "lucide-react": "1.94.0",

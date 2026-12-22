@@ -1,5 +1,14 @@
-import { boolean, foreignKey, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
-import type { Guild, Node, Rule } from "../../domain/selection.js";
+import {
+  boolean,
+  foreignKey,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
+import type { CapturePlace, Guild, Node, Rule } from "../../domain/selection.js";
 export const guilds = pgTable("guilds", {
   id: text().primaryKey(),
   name: text().notNull(),
@@ -34,3 +43,15 @@ export const rules = pgTable(
     foreignKey({ columns: [t.guildId, t.id], foreignColumns: [channels.guildId, channels.id] }),
   ],
 );
+
+export const checkpoints = pgTable("capture_checkpoints", {
+  id: text().primaryKey(),
+  at: timestamp({ withTimezone: true }).notNull(),
+  places: jsonb().$type<CapturePlace[]>().notNull(),
+});
+export const gaps = pgTable("capture_gaps", {
+  id: uuid().primaryKey().defaultRandom(),
+  from: timestamp("started_at", { withTimezone: true }).notNull(),
+  to: timestamp("recovered_at", { withTimezone: true }).notNull(),
+  places: jsonb().$type<CapturePlace[]>().notNull(),
+});

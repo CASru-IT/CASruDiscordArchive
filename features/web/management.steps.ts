@@ -1,10 +1,21 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page } from "@playwright/test";
 import { Then, When } from "../fixtures.ts";
-import { button, modal as dialog, expectReducedMotion } from "./interaction.ts";
+import {
+  button,
+  modal as dialog,
+  expectReducedMotion,
+  holdResponse,
+  releaseBeforeDialogUpdate,
+} from "./interaction.ts";
 import { choose } from "./settings.steps.ts";
 
 const article = (page: Page) => page.getByRole("article");
+async function expectRemoved(page: Page) {
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(article(page)).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "メッセージ一覧" })).toBeFocused();
+}
 async function submit(page: Page, name: string) {
   await choose(page, name);
   const toggle = page.getByRole("switch", { name: "新着を保存" });
@@ -104,9 +115,7 @@ When("「{word}」で削除を確定する", async ({ page }, mode: string) => {
 Then(
   "表示と履歴から消え、再取得禁止の記録は{int}件になる",
   async ({ page, demo }, count: number) => {
-    await expect(dialog(page)).toHaveCount(0);
-    await expect(article(page)).toHaveCount(0);
-    await expect(page.getByRole("region", { name: "メッセージ一覧" })).toBeFocused();
+    await expectRemoved(page);
     const response = await page.request.get(
       `${demo.url}/api/guilds/1/channels/111/messages/${demo.messageId}`,
     );
@@ -130,6 +139,36 @@ Then(
     await expect(article(page)).toHaveCount(0);
   },
 );
+When("動きを減らす設定で「削除して再取得禁止」を選ぶ", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await selectMode(page, "削除して再取得禁止");
+  await expectReducedMotion(dialog(page));
+});
+When("一覧の更新より先に描画の機会が来る状態で削除を確定する", async ({ page }) => {
+  const held = await holdResponse(page, "**/messages/*/erasure");
+  await button(page, "削除して再取得を禁止する").click();
+  await held.ready;
+  await releaseBeforeDialogUpdate(page, held);
+});
+Then("削除を反映したあとにメッセージ一覧にフォーカスが戻る", async ({ page }) => {
+  await expectRemoved(page);
+});
+Then("その後の新着で一覧が更新されても移動先のフォーカスを保つ", async ({ page }) => {
+  const held = await holdResponse(page, "**/channels/111/messages");
+  const target = button(page, "保存設定を切り替える");
+  await button(page, "模擬投稿を送る").click();
+  await held.ready;
+  try {
+    await target.focus();
+  } finally {
+    await held.release();
+  }
+  await expect(article(page)).toHaveCount(1);
+  // Include focus changes scheduled for the first paint of the updated conversation.
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  await expect(target).toBeFocused();
+});
+
 When("その投稿への返信も表示してから別の管理者が元の投稿を削除する", async ({ page, demo }) => {
   const id = demo.messageId;
   if (!id || !/^\d+$/.test(id)) throw Error("検証用の投稿IDが必要です");

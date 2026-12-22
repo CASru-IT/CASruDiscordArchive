@@ -3,7 +3,13 @@ import { completeFiles, persist, recoverFiles } from "@casru/archive/postgres";
 import { volume } from "@casru/archive/volume";
 import { runNext, type Services } from "@casru/backfill/postgres";
 import { connect } from "@casru/db";
-import { addThreads, discover, listGuilds, readGuild } from "@casru/scope/postgres";
+import {
+  addThreads,
+  captureCheckpoint,
+  discover,
+  listGuilds,
+  readGuild,
+} from "@casru/scope/postgres";
 import { listenMock } from "@casru/simulator";
 import { PermissionFlagsBits } from "discord.js";
 import { receive } from "./gateway/dispatch.js";
@@ -75,6 +81,17 @@ await listenMock(sql, async (guildId, channelId) => {
   if (node.kind === "thread") await receive(save, "delete", current, permissions, true);
   return true;
 });
+async function monitor(interrupted: boolean) {
+  let failed = false;
+  try {
+    await captureCheckpoint(db, interrupted);
+  } catch {
+    failed = true;
+    console.error("新着の記録先への接続を再確認します");
+  }
+  if (!stopping) setTimeout(() => monitor(failed), 3000).unref();
+}
+await monitor(true);
 writeFileSync("/tmp/bot.ready", "mock");
 console.log("模擬Gatewayを開始しました");
 process.once("SIGTERM", async () => {

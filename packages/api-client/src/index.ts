@@ -15,3 +15,9 @@ export type AttachmentPolicy =
   paths["/api/attachment-policy"]["get"]["responses"][200]["content"]["application/json"];
 export type Cleanup =
   paths["/api/attachment-cleanup"]["get"]["responses"][200]["content"]["application/json"];
+
+type JobRoute = paths["/api/backup-jobs"];
+export type JobRequest = JobRoute["post"]["requestBody"]["content"]["application/json"];
+export type Job = JobRoute["get"]["responses"][200]["content"]["application/json"][number];
+export type CaptureGap =
+  paths["/api/capture-gaps"]["get"]["responses"][200]["content"]["application/json"][number];

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { verifyAuth } from "./auth.integration.ts";
 import { verifyJobRequest } from "./backfill.integration.ts";
 import { environment, sessionId } from "./environment.ts";
+import { verifyGaps } from "./gaps.integration.ts";
 import { verifyHistory } from "./history.integration.ts";
 import { verifyResume } from "./resume.integration.ts";
 
@@ -76,6 +77,7 @@ export async function verify() {
       query(second, sql),
     );
     await verifyResume(second, secondUrl, (sql) => query(second, sql));
+    await verifyGaps(second, secondUrl, (sql) => query(second, sql));
     assert.ok(readFileSync(first.adminSecret, "utf8") !== readFileSync(second.adminSecret, "utf8"));
     assert.notEqual(readFileSync(first.secret, "utf8"), readFileSync(second.secret, "utf8"));
     assert.equal(query(second, "SELECT to_regclass('public.test_probe')"), "");

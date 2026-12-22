@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { CrossfadeText } from "../components/CrossfadeText";
+import { TargetCheck } from "./backfill/TargetCheck";
 
 export function Servers({
   guilds,
@@ -72,22 +73,24 @@ export function Channels({
   function row(node: Channel) {
     const Icon = node.kind === "thread" ? MessagesSquare : Hash;
     return (
-      <button
-        type="button"
-        key={node.id}
-        className={`tree-row ${node.kind}`}
-        onClick={() => select(node)}
-        aria-current={node.id === selected.id}
-        aria-label={node.name}
-      >
-        <Icon size={17} />
-        <span className="truncate">{node.name}</span>
-        {!node.accessible ? (
-          <LockKeyhole size={13} aria-label="権限なし" />
-        ) : (
-          <RuleMark rule={node.rule} />
-        )}
-      </button>
+      <div className="target-row" key={node.id}>
+        <button
+          type="button"
+          className={`tree-row ${node.kind}`}
+          onClick={() => select(node)}
+          aria-current={node.id === selected.id}
+          aria-label={node.name}
+        >
+          <Icon size={17} />
+          <span className="truncate">{node.name}</span>
+          {!node.accessible ? (
+            <LockKeyhole size={13} aria-label="権限なし" />
+          ) : (
+            <RuleMark rule={node.rule} />
+          )}
+        </button>
+        <TargetCheck guild={guild} node={node} />
+      </div>
     );
   }
   const children = (id: string | null) => guild.nodes.filter((node) => node.parentId === id);
@@ -106,6 +109,7 @@ export function Channels({
           <CrossfadeText>{guild.name}</CrossfadeText>
         </h1>
         <span className="local">LOCAL</span>
+        <TargetCheck guild={guild} />
       </header>
       <nav className="scroll" aria-label="チャンネル">
         {children(null).map((node) => {
@@ -133,6 +137,7 @@ export function Channels({
                   {node.name}
                   <RuleMark rule={node.rule} />
                 </button>
+                <TargetCheck guild={guild} node={node} />
               </div>
               <div className="fold" aria-hidden={!open} inert={!open}>
                 <div>{children(node.id).map(branch)}</div>

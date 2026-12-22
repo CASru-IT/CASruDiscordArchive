@@ -440,6 +440,8 @@ When("検索の応答が「{word}」で返る", async ({ search }, kind: string)
       nextCursor: null,
       indexLag: true,
     },
+    "0件反映待ち": { status: "ok", hits: [], nextCursor: null, indexLag: true },
+    空ページ続き: { status: "ok", hits: [], nextCursor: "next", indexLag: false },
     条件拒否: { status: "rejected", reason: "検索条件が上限を超えています" },
     時間切れ: { status: "timeout", reason: "検索が時間内に完了しませんでした" },
     通信障害: { status: "unavailable", reason: "検索サービスに接続できません" },
@@ -461,6 +463,10 @@ Then(
       expect(view.result).toMatchObject({ kind: "ok", empty: true, indexLag: false });
     } else if (expected === "結果と反映待ち") {
       expect(view.result).toMatchObject({ kind: "ok", empty: false, indexLag: true });
+    } else if (expected === "反映待ち") {
+      expect(view.result).toMatchObject({ kind: "ok", hits: [], empty: false, indexLag: true });
+    } else if (expected === "続きを取得") {
+      expect(view.result).toMatchObject({ kind: "ok", hits: [], empty: false, nextCursor: "next" });
     } else if (expected === "拒否エラー") {
       expect(view.result.kind).toBe("rejected");
     } else if (expected === "時間切れエラー") {

@@ -150,15 +150,7 @@ export function parseSearchInput(input: string): ParsedInput {
       } else if (node.type === "or") node.clauses.forEach(checkRanges);
       else if (node.type === "not") checkRanges(node.clause);
     };
-    const maskRegex = (node: InputCondition): unknown =>
-      node.type === "regex"
-        ? { type: "text", value: "正規表現" }
-        : node.type === "and" || node.type === "or"
-          ? { ...node, clauses: node.clauses.map(maskRegex) }
-          : node.type === "not"
-            ? { ...node, clause: maskRegex(node.clause) }
-            : node;
-    const validation = validateSearchCondition(maskRegex(condition));
+    const validation = validateSearchCondition(condition);
     if (!validation.ok)
       throw Error(validation.issues[0]?.message ?? "検索条件を確認してください。");
     checkRanges(condition);

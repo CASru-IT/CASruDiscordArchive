@@ -67,7 +67,8 @@ export function Login({
           ログイン <ArrowRight />
         </button>
         <div role="alert" className="error">
-          <CrossfadeText>{logoutError || error}</CrossfadeText>
+          <CrossfadeText>{logoutError}</CrossfadeText>
+          <CrossfadeText>{error}</CrossfadeText>
         </div>
         {logoutError && (
           <button type="button" disabled={loggingOut} onClick={() => void retryLogout()}>

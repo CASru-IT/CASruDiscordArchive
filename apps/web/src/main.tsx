@@ -18,6 +18,7 @@ function App() {
   const [open, setOpen] = useState(true);
   const [busy, setBusy] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
   const [error, setError] = useState("");
   const [session] = useState(createRequestScope);
   const [guildRequests] = useState(createRequestScope);
@@ -44,7 +45,10 @@ function App() {
     setError("");
     try {
       const data = await api.guilds();
-      if (active() && latest()) setGuilds(data);
+      if (active() && latest()) {
+        setGuilds(data);
+        setLogoutError("");
+      }
     } catch (error) {
       if (active() && latest()) throw error;
     }
@@ -72,7 +76,12 @@ function App() {
     );
   if (guilds === null)
     return (
-      <Login refresh={refresh} loggingOut={loggingOut} logoutError={error} retryLogout={logout} />
+      <Login
+        refresh={refresh}
+        loggingOut={loggingOut}
+        logoutError={logoutError}
+        retryLogout={logout}
+      />
     );
   const { guild, node } = selectLocation(guilds ?? [], selected);
   async function logout() {
@@ -80,9 +89,11 @@ function App() {
     endSession();
     try {
       await api.logout();
+      setLogoutError("");
     } catch (error) {
-      if (!(error instanceof ApiError && error.status === 401))
-        setError(
+      if (error instanceof ApiError && error.status === 401) setLogoutError("");
+      else
+        setLogoutError(
           "ログアウトに失敗しました。セッションが有効な可能性があります。再試行してください。",
         );
     } finally {

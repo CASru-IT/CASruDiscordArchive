@@ -781,3 +781,54 @@ Then("入力位置が飛ばず、範囲と戻る導線が途中も滑らかに�
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expectReducedMotion(back);
 });
+
+When(
+  "投稿の会話を開き、戻る導線のアニメーション途中を確認して範囲を外す",
+  async ({ page, demo }) => {
+    await sendPost(page, "議事録");
+    await waitForSearchIndex(demo);
+    const term = await displayedTerm(page);
+    await search(page, term);
+    await page.evaluate(() => {
+      const element = document.querySelector<HTMLElement>(".search-return");
+      if (!element) throw Error("戻る導線がありません");
+      const state = window as unknown as { returnMotion?: { middle: number; end: number } };
+      new MutationObserver(() => {
+        if (element.dataset.visible !== "true") return;
+        requestAnimationFrame(() => {
+          const animation = element
+            .getAnimations()
+            .find((a) => a.effect?.getTiming().duration !== 0);
+          if (!animation) return;
+          animation.pause();
+          const duration = Number(animation.effect?.getTiming().duration);
+          animation.currentTime = duration / 2;
+          const middle = element.getBoundingClientRect().height;
+          animation.finish();
+          const end = element.getBoundingClientRect().height;
+          state.returnMotion = { middle, end };
+        });
+      }).observe(element, { attributes: true, attributeFilter: ["data-visible"] });
+    });
+    await hit(page, term).click();
+    await expect(highlighted(page)).toContainText(term);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            (window as unknown as { returnMotion?: { middle: number; end: number } })
+              .returnMotion ?? null,
+        ),
+      )
+      .not.toBeNull();
+    const motion = await page.evaluate(
+      () => (window as unknown as { returnMotion: { middle: number; end: number } }).returnMotion,
+    );
+    expect(motion.middle).toBeGreaterThan(0);
+    expect(motion.middle).toBeLessThan(motion.end);
+    await page.getByRole("region", { name: "検索範囲" }).getByRole("button").first().click();
+  },
+);
+Then("戻る導線が滑らかに現れ、入力欄へフォーカスが戻る", async ({ page }) => {
+  await expect(searchBar(page)).toBeFocused();
+});

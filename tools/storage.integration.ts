@@ -151,26 +151,6 @@ try {
   assert.equal(await save({ ...firstPost, id: "9108", createdAt }), "skipped");
   assert.equal(await save({ ...event, id: "9106", createdAt }), "skipped");
   assert.equal(await save({ ...event, id: "9106" }, "manual"), "new");
-  // 100件より古い合成投稿を中心に、その前後を読み直す。
-  for (let i = 0; i < 120; i++) {
-    assert.equal(
-      await save({ ...event, id: String(980000 + i), createdAt: after(i * 1000) }, "manual"),
-      "new",
-    );
-  }
-  const latest = await timeline(db, guildId, channelId);
-  assert.equal(latest?.length, 100);
-  assert.equal(
-    latest?.some((row) => row.id === "980005"),
-    false,
-  );
-  const around = await timeline(db, guildId, channelId, "980005");
-  assert.ok(around?.some((row) => row.id === "980005"));
-  assert.ok(around?.some((row) => row.id === "980004"));
-  assert.ok(around?.some((row) => row.id === "980006"));
-  assert.equal(await timeline(db, guildId, "999999", "980005"), null);
-  await sql`DELETE FROM messages WHERE id = ${"980005"}`;
-  assert.equal(await timeline(db, guildId, channelId, "980005"), null);
   for (const state of ["unavailable", "left", "removed"] as const) {
     await markSource(db, { guildId, channelId, state });
     const guild = await db.transaction((tx) => readGuild(tx, guildId));
@@ -186,6 +166,43 @@ try {
     assert.equal((await history(db, guildId, channelId, event.id)).length, 3);
     assert.equal(await save({ ...event, id: "9120" }, "manual"), "skipped");
   }
+  // 100件より古い合成投稿を中心に、その前後を読み直す。
+  const aroundGuild = "9890",
+    aroundChannel = "9891";
+  await discover(db, {
+    id: aroundGuild,
+    name: "合成",
+    nodes: [{ id: aroundChannel, name: "合成", kind: "channel", parentId: null, accessible: true }],
+  });
+  await enable(db, aroundGuild, true);
+  for (let i = 0; i < 120; i++) {
+    assert.equal(
+      await save(
+        {
+          ...event,
+          guildId: aroundGuild,
+          channelId: aroundChannel,
+          id: String(980000 + i),
+          createdAt: after(i * 1000),
+        },
+        "manual",
+      ),
+      "new",
+    );
+  }
+  const latest = await timeline(db, aroundGuild, aroundChannel);
+  assert.equal(latest?.length, 100);
+  assert.equal(
+    latest?.some((row) => row.id === "980005"),
+    false,
+  );
+  const around = await timeline(db, aroundGuild, aroundChannel, "980005");
+  assert.ok(around?.some((row) => row.id === "980005"));
+  assert.ok(around?.some((row) => row.id === "980004"));
+  assert.ok(around?.some((row) => row.id === "980006"));
+  assert.equal(await timeline(db, aroundGuild, "999999", "980005"), null);
+  await sql`DELETE FROM messages WHERE id = ${"980005"}`;
+  assert.equal(await timeline(db, aroundGuild, aroundChannel, "980005"), null);
 } finally {
   await sql.end();
 }

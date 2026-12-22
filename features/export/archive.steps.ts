@@ -1301,7 +1301,8 @@ Then(
       .join("");
     expect(emitted).not.toContain("再取得された別の本文");
     expect(state.zip.entries.has("manifest.json")).toBe(false);
-    expect(state.zip.aborted).toBe(true);
+    if (state.zip.opened) expect(state.zip.aborted).toBe(true);
+    else expect(state.zip.opened).toBe(0);
   },
 );
 

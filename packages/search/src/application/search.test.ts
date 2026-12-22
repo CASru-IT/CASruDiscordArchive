@@ -10,30 +10,35 @@ const criteria: search.SearchCriteria = {
   scope: { selection: [{ guildId: "1", nodeId: "11" }] },
   condition: query.condition,
 };
-function prepare(change: Partial<search.SearchIndex> = {}, broken?: { posts: Error }) {
+type Fault = "guilds" | "pending" | "posts";
+function prepare(change: Partial<search.SearchIndex> = {}, broken?: Fault | "second read") {
+  const check = (name: Fault) => {
+    if (name === broken) throw Error("DBに接続できません");
+  };
+  let issued = 0;
   const open = new Set<string>();
   const queries: search.ResolvedSearchQuery[] = [];
   // Newest first. The archive says that post 3 belongs to another channel.
   const ids = ["5", "4", "3", "2", "1"];
   const ports: search.SearchPorts = {
-    guilds: async () => [
-      {
-        id: "1",
-        name: "合成",
-        enabledSince: null,
-        nodes: ["11", "12"].map((id) => ({
-          id,
-          name: "雑談",
-          kind: "channel" as const,
-          parentId: null,
-          rule: "inherit" as const,
-          accessible: true,
-        })),
-      },
-    ],
-    pending: async () => false,
+    guilds: async () => {
+      check("guilds");
+      const nodes = ["11", "12"].map((id) => ({
+        id,
+        name: "雑談",
+        kind: "channel" as const,
+        parentId: null,
+        rule: "inherit" as const,
+        accessible: true,
+      }));
+      return [{ id: "1", name: "合成", enabledSince: null, nodes }];
+    },
+    pending: async () => {
+      check("pending");
+      return false;
+    },
     posts: async (wanted) => {
-      if (broken) throw broken.posts;
+      check("posts");
       return wanted.map((id) => ({
         id,
         guildId: "1",
@@ -47,17 +52,22 @@ function prepare(change: Partial<search.SearchIndex> = {}, broken?: { posts: Err
     },
     index: {
       open: async () => {
-        const snapshot = `snapshot-${open.size}`;
+        const snapshot = `snapshot-${++issued}`;
         open.add(snapshot);
         return snapshot;
       },
       read: async (snapshot, asked, after, size) => {
         queries.push(asked);
+        if (after && broken === "second read") throw new search.SearchError("unavailable");
+        // As OpenSearch may do, name the snapshot anew. Only the newest name can be read or closed.
+        if (!open.delete(snapshot)) throw new search.SearchError("expired");
+        const latest = `snapshot-${++issued}`;
+        open.add(latest);
         const from = after ? ids.indexOf(after[1]) + 1 : 0;
         const candidates = ids
           .slice(from, from + size)
           .map((id) => ({ id, position: [Number(id), id] as const }));
-        return { snapshot, candidates };
+        return { snapshot: latest, candidates };
       },
       close: async (snapshot) => {
         open.delete(snapshot);
@@ -142,9 +152,45 @@ it("読み取り位置を解放できなくても、見つかった投稿を失�
   expect(ids).toEqual(["5", "4", "2", "1"]);
 });
 
-it("正本を読めないときは、該当なしにも検索側の障害にも見せない", async () => {
-  const error = Error("DBに接続できません");
-  const { service, open } = prepare({}, { posts: error });
-  await expect(service.page(criteria)).rejects.toBe(error);
+it("全件の列挙を始められないときは、1件も読まずに失敗を値で返す", async () => {
+  for (const code of ["timeout", "unavailable"] as const) {
+    const { service, queries } = prepare({ open: failed(code) });
+    expect(await service.list(query)).toEqual({ ok: false, code });
+    expect(queries).toEqual([]);
+  }
+});
+
+it("1ページ分を渡した後の失敗は例外で知らせ、最新の読み取り位置を解放する", async () => {
+  const { service, open } = prepare({}, "second read");
+  const ids: string[] = [];
+  const reading = (async () => {
+    for await (const id of await listed(service)) ids.push(id);
+  })();
+  await expect(reading).rejects.toBeInstanceOf(search.SearchError);
+  await expect(reading).rejects.toMatchObject({ code: "unavailable" });
+  expect(ids).toEqual(["5", "4"]);
+  expect(open.size).toBe(0);
+});
+
+it.each<Fault>(["guilds", "pending", "posts"])(
+  "正本の%sを読めないときは、該当なしにせず障害と知らせる",
+  async (fault) => {
+    const { service, open } = prepare({}, fault);
+    expect(await service.page(criteria)).toEqual({ ok: false, code: "unavailable" });
+    expect(open.size).toBe(0);
+  },
+);
+
+it("全件の列挙でも、正本の障害を開始前は値、開始後は例外で知らせる", async () => {
+  expect(await prepare({}, "pending").service.list(query)).toEqual({
+    ok: false,
+    code: "unavailable",
+  });
+  const { service, open } = prepare({}, "posts");
+  const error: unknown = await (async () => {
+    for await (const _ of await listed(service)) throw Error("結果はないはず");
+  })().catch((reason: unknown) => reason);
+  expect(error).toBeInstanceOf(search.SearchError);
+  expect(error).toMatchObject({ code: "unavailable" });
   expect(open.size).toBe(0);
 });

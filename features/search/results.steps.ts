@@ -4,7 +4,13 @@ import * as search from "../../packages/search/src/index.js";
 import { Given, Then, When } from "../fixtures.ts";
 
 const pageSize = 2;
-type Doc = { id: string; place: search.SearchPlace; at: number; content: string };
+type Doc = {
+  id: string;
+  place: search.SearchPlace;
+  at: number;
+  content: string;
+  past?: string;
+};
 type Failure = "timeout" | "unavailable" | "expired";
 type State = ReturnType<typeof setup>;
 const states = new WeakMap<object, State>();
@@ -79,12 +85,13 @@ function setup() {
     firstPage: undefined as search.SearchPage | undefined,
     pages: [] as (search.SearchPage | search.SearchFailure)[],
     listed: undefined as
-      | { ids: string[]; indexPending: boolean | undefined; error: unknown }
+      | { started: boolean; ids: string[]; indexPending: boolean | undefined; error: unknown }
       | undefined,
     ports: undefined as unknown as search.SearchPorts,
     service: undefined as search.SearchService | undefined,
   };
   const reads = new Map<string, number>();
+  let issued = 0;
   state.ports = {
     guilds: async () => guilds,
     pending: async () => waiting.size > 0,
@@ -97,6 +104,7 @@ function setup() {
     index: {
       async open() {
         state.calls++;
+        if (state.failAt?.read === 0) throw new search.SearchError(state.failAt.code);
         const snapshot = `snapshot-${++opened}`;
         snapshots.set(snapshot, [...index.values()]);
         state.onOpened();
@@ -110,17 +118,26 @@ function setup() {
           throw new search.SearchError(state.failAt.code);
         const docs = snapshots.get(snapshot);
         if (!docs) throw new search.SearchError("expired");
-        const { condition, places } = query;
+        const { condition, places, includeHistory } = query;
         if (condition.type !== "text") throw Error("合成の索引は本文だけを照合する");
         const matched = docs
-          .filter((doc) => doc.content.includes(condition.value))
+          .filter((doc) =>
+            [doc.content, includeHistory ? doc.past : undefined].some((version) =>
+              version?.includes(condition.value),
+            ),
+          )
           .filter((doc) => places.some((p) => p.channelId === doc.place.channelId))
           .sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
         const from = after
           ? matched.findIndex((doc) => doc.at === after[0] && doc.id === after[1]) + 1
           : 0;
+        // Every answer names the snapshot to use next. The previous name stops working.
+        const latest = `${snapshot}-${++issued}`;
+        snapshots.delete(snapshot);
+        snapshots.set(latest, docs);
+        reads.set(latest, count);
         return {
-          snapshot,
+          snapshot: latest,
           candidates: matched
             .slice(from, from + size)
             .map((doc) => ({ id: doc.id, position: [doc.at, doc.id] as const })),
@@ -185,11 +202,11 @@ async function follow(s: State, request: search.SearchCriteria, cursor: string |
   } while (next !== null);
 }
 // The same places the page search resolves, as the ZIP export passes them.
-async function list(s: State, places: search.SearchPlace[], value: string) {
+async function list(s: State, places: search.SearchPlace[], value: string, includeHistory = false) {
   const ids: string[] = [];
-  const result = await service(s).list({ places, condition: text(value), includeHistory: false });
+  const result = await service(s).list({ places, condition: text(value), includeHistory });
   if (!result.ok) {
-    s.listed = { ids, indexPending: undefined, error: result };
+    s.listed = { started: false, ids, indexPending: undefined, error: result };
     return;
   }
   let error: unknown;
@@ -198,7 +215,7 @@ async function list(s: State, places: search.SearchPlace[], value: string) {
   } catch (reason) {
     error = reason;
   }
-  s.listed = { ids, indexPending: result.indexPending, error };
+  s.listed = { started: true, ids, indexPending: result.indexPending, error };
 }
 const everyPlace = (s: State) =>
   s.guilds.flatMap((g) =>
@@ -245,7 +262,7 @@ Then("「{}」が重複なくそろい、ZIP用の全件とも一致する", ({ 
   const s = stateOf(key);
   const ids = shown(s).map((post) => post.id);
   expect(ids.map((id) => s.labels.get(id)).sort()).toEqual(expected.split(",").sort());
-  expect(s.listed).toEqual({ ids, indexPending: false, error: undefined });
+  expect(s.listed).toEqual({ started: true, ids, indexPending: false, error: undefined });
 });
 
 Given("「学祭」の1ページ目を開いている", async ({ search: key }) => {
@@ -302,7 +319,7 @@ Then(
     const ids = shown(s).map((post) => post.id);
     expect(s.pages[0]).toMatchObject({ ok: true, hits: [{}, {}] });
     expect([...ids].sort()).toEqual(["9", "10", "100", "11"].sort());
-    expect(s.listed).toEqual({ ids, indexPending: true, error: undefined });
+    expect(s.listed).toEqual({ started: true, ids, indexPending: true, error: undefined });
   },
 );
 
@@ -338,42 +355,146 @@ Then(
     const ids = shown(s).map((post) => post.id);
     expect(ids).toHaveLength(count);
     for (const page of s.pages) expect(page).toMatchObject({ ok: true, indexPending });
-    expect(s.listed).toEqual({ ids, indexPending, error: undefined });
+    expect(s.listed).toEqual({ started: true, ids, indexPending, error: undefined });
   },
 );
 
-Given("反映待ちの投稿があり、検索を始めた直後に反映が終わる", ({ search: key }) => {
-  const s = stateOf(key);
-  const doc = archivePost(s, "3000", "A雑談", 40, "学祭の反映待ち");
-  s.waiting.add(doc.id);
-  s.onOpened = () => s.waiting.delete(doc.id);
-});
+// Its place is on the second page, so a page that reads a newer index would show it.
+const late = "5000";
+When(
+  "画面とZIPがそれぞれ「{word}」の検索を始めた直後に、反映待ちだった投稿が索引に入る",
+  async ({ search: key }, value: string) => {
+    const s = stateOf(key);
+    const doc = archivePost(s, late, "A雑談", 0, "学祭の反映待ち");
+    s.onOpened = () => {
+      s.index.set(doc.id, doc);
+      s.waiting.delete(doc.id);
+    };
+    const queue = () => {
+      s.index.delete(doc.id);
+      s.waiting.add(doc.id);
+    };
+    queue();
+    await follow(s, everywhere(value));
+    expect(s.index.has(doc.id)).toBe(true);
+    queue();
+    await list(s, everyPlace(s), value);
+    expect(s.index.has(doc.id)).toBe(true);
+    s.onOpened = () => undefined;
+  },
+);
 Then(
-  "反映前の投稿は結果に入らず、最後のページまで反映待ちが「あり」と分かる",
+  "画面の全ページとZIP用の全件のどちらにもその投稿は入らず、最後まで反映待ちが「あり」と分かる",
   ({ search: key }) => {
     const s = stateOf(key);
-    expect(shown(s).map((post) => post.id)).not.toContain("3000");
-    expect(s.pages.length).toBeGreaterThan(1);
+    const ids = shown(s).map((post) => post.id);
+    expect([...ids].sort()).toEqual(["9", "10", "100", "11", "8", "1000000000000000001"].sort());
     for (const page of s.pages) expect(page).toMatchObject({ ok: true, indexPending: true });
-    expect(s.waiting.size).toBe(0);
+    expect(s.listed).toEqual({ started: true, ids, indexPending: true, error: undefined });
+  },
+);
+When("反映が終わってから「{word}」を検索し直す", async ({ search: key }, value: string) => {
+  const s = stateOf(key);
+  s.pages = [];
+  await follow(s, everywhere(value));
+  await list(s, everyPlace(s), value);
+});
+Then(
+  "画面の全ページとZIP用の全件の両方にその投稿が入り、反映待ちは「なし」と分かる",
+  ({ search: key }) => {
+    const s = stateOf(key);
+    const ids = shown(s).map((post) => post.id);
+    expect(ids).toHaveLength(7);
+    expect(ids).toContain(late);
+    for (const page of s.pages) expect(page).toMatchObject({ ok: true, indexPending: false });
+    expect(s.listed).toEqual({ started: true, ids, indexPending: false, error: undefined });
   },
 );
 
+Given("「A雑談」の投稿の過去の版だけに「花見」がある", ({ search: key }) => {
+  const s = stateOf(key);
+  const doc = s.index.get("9");
+  if (!doc) throw Error("対象の投稿がありません");
+  s.index.set("9", { ...doc, past: "花見の集合場所" });
+});
+When(
+  "全サーバーから履歴を「{word}」で「{word}」を最後のページまで検索する",
+  async ({ search: key }, history: string, value: string) => {
+    const s = stateOf(key);
+    const includeHistory = history === "含める";
+    await follow(s, { ...everywhere(value), includeHistory });
+    await list(s, everyPlace(s), value, includeHistory);
+  },
+);
+Then(
+  "画面の全ページとZIP用の全件に「{}」がそろい、本文は最新版で返る",
+  ({ search: key }, label: string) => {
+    const s = stateOf(key);
+    const posts = shown(s);
+    expect(posts.map((post) => [s.labels.get(post.id), post.content])).toEqual(
+      label ? [[label, "学祭の集合場所"]] : [],
+    );
+    const ids = posts.map((post) => post.id);
+    expect(s.listed).toEqual({ started: true, ids, indexPending: false, error: undefined });
+  },
+);
+
+const moments = ["開始", "1ページ目", "次のページ"];
 Given(
-  /^検索の(1ページ目|次のページ)で「(.+)」が起きる$/,
+  /^検索の(開始|1ページ目|次のページ)で「(.+)」が起きる$/,
   ({ search: key }, moment: string, failure: string) => {
     const code = failures[failure];
     if (!code) throw Error(`不明な失敗: ${failure}`);
-    stateOf(key).failAt = { read: moment === "1ページ目" ? 1 : 2, code };
+    stateOf(key).failAt = { read: moments.indexOf(moment), code };
   },
 );
 Then(
-  "画面の検索は「{word}」で終わり、ZIP用の全件も途中までの結果で完了しない",
-  ({ search: key }, failure: string) => {
+  /^画面の検索は「(.+)」で終わり、ZIP用の全件は(始まる前に失敗を返す|1件も渡さずに中断する|1ページ分を渡した後に中断する)$/,
+  ({ search: key }, failure: string, notice: string) => {
     const s = stateOf(key);
-    const code = failures[failure];
-    expect(s.pages.at(-1)).toEqual({ ok: false, code });
-    expect(s.listed?.error).toMatchObject({ code });
+    const outcome = { ok: false, code: failures[failure] };
+    const firstPage = notice.startsWith("1ページ分") ? ["1000000000000000001", "8"] : [];
+    expect(s.pages.at(-1)).toEqual(outcome);
+    expect(s.pages).toHaveLength(firstPage.length ? 2 : 1);
+    expect(s.listed?.ids).toEqual(firstPage);
+    if (notice.startsWith("始まる前")) {
+      expect(s.listed).toMatchObject({ started: false, error: outcome });
+      return;
+    }
+    expect(s.listed?.started).toBe(true);
+    expect(s.listed?.error).toBeInstanceOf(search.SearchError);
+    expect(s.listed?.error).toMatchObject({ code: outcome.code });
+  },
+);
+
+const invalid: Record<string, search.SearchCondition> = {
+  本文が空: text("  "),
+  // Each phrase is within its own limit. Only the sum is one character too long.
+  本文と添付名の語句が合計で801文字: {
+    type: "or",
+    clauses: [
+      ...Array.from({ length: 3 }, () => text("鬱".repeat(200))),
+      { type: "attachmentName", value: "鬱".repeat(200) },
+      text("鬱"),
+    ],
+  },
+};
+When("「{}」で画面とZIPからそれぞれ検索する", async ({ search: key }, name: string) => {
+  const s = stateOf(key);
+  const condition = invalid[name];
+  if (!condition) throw Error(`不明な条件: ${name}`);
+  s.pages.push(await service(s).page({ ...everywhere("学祭"), condition }));
+  const query = { places: everyPlace(s), condition, includeHistory: false };
+  s.pages.push((await service(s).list(query)) as search.SearchFailure);
+});
+Then(
+  "どちらも条件全体への「{word}」と分かり、索引には問い合わせない",
+  ({ search: key }, code: string) => {
+    const s = stateOf(key);
+    const issue = { code, path: "condition", message: expect.stringMatching(/\S/) };
+    const refused = { ok: false, code: "invalid_condition", issues: [issue] };
+    expect(s.pages).toEqual([refused, refused]);
+    expect(s.calls).toBe(0);
   },
 );
 
@@ -393,7 +514,6 @@ When("「{}」という検索を依頼する", async ({ search: key }, request: 
       ...valid,
       scope: { selection: [select("A雑談"), { guildId: "1", nodeId: "99" }] },
     },
-    本文が空の条件: everywhere("  "),
     別の条件で開いたページの続き: everywhere("会議"),
   };
   const target = requests[request];
@@ -410,11 +530,6 @@ Then("「{word}」と分かり、索引には問い合わせない", ({ search: 
       code: "invalid_scope",
       reason: "unknown",
       unknown: [{ guildId: "1", nodeId: "99" }],
-    },
-    条件が不正: {
-      ok: false,
-      code: "invalid_condition",
-      issues: [expect.objectContaining({ code: "empty_value", message: expect.any(String) })],
     },
     続きが無効: { ok: false, code: "invalid_cursor" },
   };

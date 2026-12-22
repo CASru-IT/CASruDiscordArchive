@@ -20,6 +20,8 @@ export const SEARCH_LIMITS = {
   maxDepth: 8,
   maxNodes: 32,
   maxTextLength: 200,
+  // OpenSearch allows 1,024 clauses per query, and Kuromoji can make one from every character.
+  maxTotalTextLength: 800,
   maxAuthorLength: 100,
   maxExtensionLength: 50,
 } as const;
@@ -36,6 +38,7 @@ const messages = {
   invalid_extension: "拡張子が不正です",
   max_depth_exceeded: "条件の入れ子が深すぎます",
   max_nodes_exceeded: "条件の数が多すぎます",
+  max_total_text_exceeded: "本文と添付名の語句が合計で長すぎます",
 };
 export type SearchValidationCode = keyof typeof messages;
 export type SearchValidationIssue = { code: SearchValidationCode; path: string; message: string };
@@ -68,6 +71,7 @@ export function parseCondition(
 ): SearchValidationResult {
   const issues: SearchValidationIssue[] = [];
   let nodes = 0;
+  let totalText = 0;
 
   function visit(node: unknown, path: string, depth: number): SearchCondition | undefined {
     const reject = (code: SearchValidationCode) => {
@@ -104,6 +108,7 @@ export function parseCondition(
         const trimmed = value.trim();
         if (!trimmed) return reject("empty_value");
         if (trimmed.length > lengths[type]) return reject("value_too_long");
+        if (type === "text" || type === "attachmentName") totalText += trimmed.length;
         if (type === "messageId" && !/^[1-9]\d{0,19}$/.test(trimmed))
           return reject("invalid_message_id");
         if (type !== "attachmentExtension") return { type, value: trimmed };
@@ -134,6 +139,10 @@ export function parseCondition(
   }
 
   const condition = visit(input, "condition", 1);
+  if (totalText > SEARCH_LIMITS.maxTotalTextLength) {
+    const code = "max_total_text_exceeded";
+    issues.push({ code, path: "condition", message: messages[code] });
+  }
   return condition && !issues.length ? { ok: true, condition } : { ok: false, issues };
 }
 

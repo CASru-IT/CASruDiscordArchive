@@ -46,3 +46,5 @@ When("管理者が見つからない投稿の前後を取得する", async ({ ar
 Then("投稿が見つからないと返る", ({ archive }) => {
   expect(replies.get(archive)?.status).toBe(404);
 });
+
+When("前後の会話の取得中に指定した投稿が消去される", async ({ archive }) => get(archive, false));

@@ -246,7 +246,7 @@ export function Search({
   const run = async () => {
     pendingRestore.current = null;
     const task = nav.submit();
-    if (!nav.snapshot().validationError) clearHighlight();
+
     refresh();
     await task;
     refresh();
@@ -402,7 +402,6 @@ export function Search({
         </div>
       </form>
       <div className="search-tools">
-        <span className="scope-caption">検索範囲</span>
         <section ref={scopeList} className="search-scopes" aria-label="検索範囲">
           {scopes.map(({ root, leaving, slot }, position) => {
             const g = guilds.find((item) => item.id === root.guildId);
@@ -503,7 +502,7 @@ export function Search({
         onTransitionEnd={(event) => {
           if (
             event.target === event.currentTarget &&
-            event.propertyName === "max-height" &&
+            event.propertyName === "opacity" &&
             view.mode === "results" &&
             pendingRestore.current
           ) {
@@ -530,7 +529,12 @@ export function Search({
             <X size={16} />
           </button>
         </div>
-        <p className="search-status" role={searchError ? "alert" : "status"} aria-atomic="true">
+        <p
+          className="search-status"
+          data-visible={!!searchStatus}
+          role={searchError ? "alert" : "status"}
+          aria-atomic="true"
+        >
           <CrossfadeText>{searchStatus}</CrossfadeText>
         </p>
         {view.result.kind === "ok" && (

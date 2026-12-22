@@ -51,73 +51,19 @@ export function Timeline({
   );
   const list = useMessageList(rows?.at(-1)?.id, rows?.length);
   const conversation = useRef<HTMLDivElement>(null);
-  const userMoved = useRef(false);
-  useLayoutEffect(() => {
-    if (target) userMoved.current = false;
-  }, [target]);
   const restoreFocus = useRef(false);
-  const centerTarget = useCallback(() => {
-    if (!userMoved.current && highlight && rows?.some((row) => row.id === highlight))
+  useLayoutEffect(() => {
+    if (target && (target.guildId !== guild.id || target.channelId !== node.id)) {
+      setTarget(undefined);
+    }
+  }, [target, guild.id, node.id]);
+  useLayoutEffect(() => {
+    if (highlight && rows?.some((row) => row.id === highlight)) {
       conversation.current
         ?.querySelector(`[data-message-id="${CSS.escape(highlight)}"]`)
         ?.scrollIntoView({ block: "center" });
+    }
   }, [highlight, rows]);
-  useLayoutEffect(centerTarget, [centerTarget]);
-  const latestCenterTarget = useRef(centerTarget);
-  const latestShowResults = useRef(showResults);
-  useLayoutEffect(() => {
-    latestCenterTarget.current = centerTarget;
-    latestShowResults.current = showResults;
-  }, [centerTarget, showResults]);
-  useLayoutEffect(() => {
-    const element = conversation.current;
-    if (!element) return;
-    let expanding = false;
-    const observer = new ResizeObserver(() => {
-      if (expanding) latestCenterTarget.current();
-    });
-    const transitionRun = (event: TransitionEvent) => {
-      if (
-        event.target === element &&
-        event.propertyName === "flex-grow" &&
-        !latestShowResults.current
-      ) {
-        expanding = true;
-        latestCenterTarget.current();
-      }
-    };
-    const transitionStop = (event: TransitionEvent) => {
-      if (event.target === element && event.propertyName === "flex-grow") {
-        if (expanding) latestCenterTarget.current();
-        expanding = false;
-      }
-    };
-    const userInteraction = (event: Event) => {
-      // Only a loaded conversation has a position the user can override.
-      if (!event.isTrusted || !element.querySelector('[data-highlighted="true"]')) return;
-      if (event.type === "focusin" && event.target === element) return;
-      if (
-        event instanceof KeyboardEvent &&
-        !["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)
-      )
-        return;
-      userMoved.current = true;
-      expanding = false;
-    };
-    const interactions = ["wheel", "pointerdown", "touchstart", "keydown", "focusin"] as const;
-    for (const event of interactions) element.addEventListener(event, userInteraction, true);
-    observer.observe(element);
-    element.addEventListener("transitionrun", transitionRun);
-    element.addEventListener("transitionend", transitionStop);
-    element.addEventListener("transitioncancel", transitionStop);
-    return () => {
-      observer.disconnect();
-      for (const event of interactions) element.removeEventListener(event, userInteraction, true);
-      element.removeEventListener("transitionrun", transitionRun);
-      element.removeEventListener("transitionend", transitionStop);
-      element.removeEventListener("transitioncancel", transitionStop);
-    };
-  }, []);
   function removed(id: string, result: Erasure | null) {
     removeSearchHit(id);
     restoreFocus.current = true;

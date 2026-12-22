@@ -168,3 +168,5 @@ export async function removeIndex(base: string, name: string) {
   if (!res.ok || !((await res.json()) as { acknowledged?: boolean }).acknowledged)
     throw Error("旧索引を削除できません");
 }
+
+export { searchIndex } from "./search.js";

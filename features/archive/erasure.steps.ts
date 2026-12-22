@@ -1,5 +1,14 @@
 import { expect } from "@playwright/test";
-import { type Demo, fetchHistory, query, read, request, signIn } from "../deployment.ts";
+import {
+  type Demo,
+  fetchHistory,
+  inBot,
+  query,
+  read,
+  request,
+  signIn,
+  stopTransfer,
+} from "../deployment.ts";
 import { Given, Then, When } from "../fixtures.ts";
 
 const minutes = "111";
@@ -11,8 +20,6 @@ const target = (demo: Demo) => {
   if (!demo.messageId) throw Error("対象の投稿がありません");
   return demo.messageId;
 };
-const inBot = (demo: Demo, ...args: string[]) =>
-  demo.env.compose("exec", "-T", "-e", "APP_ENV=verify", "bot", ...args);
 const stored = (demo: Demo) =>
   inBot(demo, "node", "-p", "require('node:fs').readdirSync('/attachments').length");
 const marked = (demo: Demo, name: string) =>
@@ -125,8 +132,7 @@ Then("投稿も添付も開けず、本文も添付の本体も保存先に残�
   expect(stored(demo)).toBe("0");
 });
 When("転送が途切れた後に、管理者がその投稿を本人依頼で削除する", async ({ demo }) => {
-  const kill = "process.kill(Number(require('node:fs').readFileSync('/tmp/transfer.started')),9)";
-  inBot(demo, "node", "-e", kill);
+  stopTransfer(demo);
   expect((await erase(demo, "本人依頼")).status).toBe(200);
 });
 Then("投稿も添付も開けず、未完了の消去が1件と分かる", async ({ demo, archivedPosts }) => {

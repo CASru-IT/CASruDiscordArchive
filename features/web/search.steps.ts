@@ -894,10 +894,14 @@ When("遅延取得中の空の会話領域を操作する", async ({ page, demo 
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route("**/messages?around=*", async (route) => {
-    await gate;
-    await route.continue();
-  });
+  await page.route(
+    "**/messages?around=*",
+    async (route) => {
+      await gate;
+      await route.fulfill({ status: 503 });
+    },
+    { times: 1 },
+  );
   await hit(page, term).nth(13).click();
   await expect(page.getByRole("status").filter({ hasText: "投稿を読み込み中" })).toBeVisible();
   const conversation = page.locator(".conversation");
@@ -906,6 +910,7 @@ When("遅延取得中の空の会話領域を操作する", async ({ page, demo 
   await page.mouse.wheel(0, -500);
   await conversation.click({ position: { x: 10, y: 10 } });
   release();
+  await button(page, "再試行").click();
 });
 Then("取得後の対象投稿を確認できる", async ({ page }) => {
   await expect(highlighted(page)).toBeInViewport();

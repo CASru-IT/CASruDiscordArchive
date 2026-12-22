@@ -76,3 +76,17 @@ it("履歴とスレッド指定を否定やORの対象にせず、矛盾を拒�
     expect(parseSearchInput(input)).toMatchObject({ ok: false, message: expect.any(String) });
   }
 });
+it("検索欄の投稿IDと日時と逆転した日時を送信前に拒否する", () => {
+  for (const input of [
+    "id:abc",
+    "after:abc",
+    "after:2026-05-10T00:00:00Z before:2026-05-01T00:00:00Z",
+  ])
+    expect(parseSearchInput(input)).toMatchObject({ ok: false, message: expect.any(String) });
+});
+it("引用されたORを演算子ではなく本文として扱う", () => {
+  expect(parseSearchInput('"OR"')).toMatchObject({
+    ok: true,
+    condition: { type: "text", value: "OR" },
+  });
+});

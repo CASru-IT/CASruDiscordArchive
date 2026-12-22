@@ -503,3 +503,18 @@ it("スレッドの結果へ移って戻っても検索時の既定範囲を維�
   nav.returnToResults();
   expect(nav.snapshot().draft.roots).toEqual([{ guildId: "1", nodeId: "11" }]);
 });
+it("入力欄の誤りを編集中に示し、訂正したら消す", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const search = vi.fn();
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: { search },
+  });
+  nav.updateDraft({ query: "id:abc" });
+  expect(nav.snapshot().validationError).toMatch(/ID|数字/);
+  expect(await nav.submit()).toBe(false);
+  expect(search).not.toHaveBeenCalled();
+  nav.updateDraft({ query: "id:123" });
+  expect(nav.snapshot().validationError).toBeNull();
+});

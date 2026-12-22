@@ -1,5 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { type Demo, query } from "../deployment.ts";
 import { button } from "./interaction.ts";
@@ -41,14 +43,28 @@ function openArchive(file: string, sent: unknown): Archive {
 export const ids = (archive: Archive) => archive.messages.map((message) => message.id).sort();
 
 const archives = new WeakMap<Page, Archive>();
+export async function installSavePicker(page: Page) {
+  await page.evaluate(() => {
+    const state = { bytes: [] as number[], committed: false, aborted: false };
+    Object.assign(window, { __archivePicker: state, showSaveFilePicker: async () => ({
+      createWritable: async () => ({
+        write: async (chunk: Uint8Array) => { state.bytes.push(...chunk); },
+        close: async () => { state.committed = true; },
+        abort: async () => { state.bytes = []; state.aborted = true; },
+      }),
+      getFile: async () => new File([new Uint8Array(state.bytes)], "archive.zip", { type: "application/zip" }),
+    }) });
+  });
+}
 export async function saveArchive(page: Page) {
+  await installSavePicker(page);
   await expect(save(page)).toBeEnabled();
-  const [sent, download] = await Promise.all([
-    page.waitForRequest(exportRoute),
-    page.waitForEvent("download"),
-    save(page).click(),
-  ]);
-  const archive = openArchive(await download.path(), sent.postDataJSON());
+  const [sent] = await Promise.all([page.waitForRequest(exportRoute), save(page).click()]);
+  await expect.poll(() => page.evaluate(() => (window as any).__archivePicker.committed)).toBe(true);
+  const bytes = await page.evaluate(() => (window as any).__archivePicker.bytes as number[]);
+  const file = join(mkdtempSync(join(tmpdir(), "casru-export-")), "archive.zip");
+  writeFileSync(file, Buffer.from(bytes));
+  const archive = openArchive(file, sent.postDataJSON());
   archives.set(page, archive);
   return archive;
 }

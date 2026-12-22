@@ -7,8 +7,10 @@ import type {
 import { validateSearchCondition } from "./query.js";
 
 export class SearchError extends Error {
-  constructor(public readonly code: "timeout" | "unavailable" | "expired") {
+  readonly code: "timeout" | "unavailable" | "expired";
+  constructor(code: "timeout" | "unavailable" | "expired") {
     super(code);
+    this.code = code;
   }
 }
 export type SearchPost = {

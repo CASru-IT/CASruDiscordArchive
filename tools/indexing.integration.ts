@@ -72,7 +72,50 @@ async function snapshots() {
   await sql`delete from messages where id='9503'`;
   console.log("OK: revisions, attachments, deletion, erasure, missing version");
 }
+async function delivery() {
+  const sequence = 9007199254740993n;
+  const state = async () =>
+    (
+      await sql`select attempts, next_attempt::text as lease, last_failure as stage, next_attempt > now() as delayed from search_outbox where sequence=${sequence.toString()}`
+    )[0];
+  await sql`insert into search_outbox(sequence,message_id) values (${sequence.toString()},${id})`;
+  const claims = await Promise.all([archive.claimIndex(db), archive.claimIndex(db)]);
+  const old = claims.find(Boolean);
+  assert(old);
+  assert.equal(claims.filter(Boolean).length, 1);
+  assert.equal(old.sequence, sequence);
+  assert.equal(old.id, id);
+  assert.deepEqual(await state(), { attempts: 1, lease: old.lease, stage: null, delayed: true });
+  await sql`update search_outbox set next_attempt=now()-interval '1 second' where sequence=${sequence.toString()}`;
+  const current = await archive.claimIndex(db);
+  assert(current);
+  assert.notEqual(current.lease, old.lease);
+  await archive.retryIndex(db, old, "read");
+  assert.deepEqual(await state(), {
+    attempts: 2,
+    lease: current.lease,
+    stage: null,
+    delayed: true,
+  });
+  await archive.retryIndex(db, current, "write");
+  const failed = await state();
+  assert.equal(failed?.stage, "write");
+  assert(failed?.delayed);
+  assert.notEqual(failed.lease, current.lease);
+  assert.equal(await archive.claimIndex(db), undefined);
+  await sql`insert into search_outbox(message_id) values (${id})`;
+  await archive.completeIndex(db, sequence);
+  await archive.retryIndex(db, current, "read");
+  assert.equal(await state(), undefined);
+  const newer = await archive.claimIndex(db);
+  assert(newer);
+  assert.equal(newer.id, id);
+  assert.notEqual(newer.sequence, sequence);
+  await archive.completeIndex(db, newer.sequence);
+  console.log("OK: competing consumers, lease expiry, retry, bigint, successor");
+}
 try {
+  await delivery();
   await snapshots();
 } finally {
   await sql.end();

@@ -2,13 +2,13 @@ import { expect, it, vi } from "vitest";
 import * as search from "../index.js";
 
 const id = "1";
-const job = { id, sequence: 9007199254740993n };
+const job = { id, lease: "2026-04-01 01:02:03.123456+00", sequence: 9007199254740993n };
 const snapshot: search.Snapshot = { id, erased: true };
 function queue() {
   return {
     read: vi.fn(async (_id: string): Promise<search.Snapshot> => snapshot),
     complete: vi.fn(async (_sequence: bigint) => {}),
-    retry: vi.fn(async (_sequence: bigint) => {}),
+    retry: vi.fn(async (_job: search.Job) => {}),
   };
 }
 it("検索停止中の依頼を残し、復旧時に正本を読み直して該当の依頼だけ完了する", async () => {
@@ -17,7 +17,7 @@ it("検索停止中の依頼を残し、復旧時に正本を読み直して該�
     .fn(async (_doc: search.SearchDocument, _seq: bigint) => {})
     .mockRejectedValueOnce(new Error("offline"));
   expect(await search.sync(job, source, write)).toBe("retry");
-  expect(source.retry).toHaveBeenCalledWith(job.sequence, "write");
+  expect(source.retry).toHaveBeenCalledWith(job, "write");
   expect(source.complete).not.toHaveBeenCalled();
   expect(await search.sync(job, source, write)).toBe("done");
   expect(source.read.mock.calls).toEqual([[id], [id]]);
@@ -36,7 +36,7 @@ it("正本の取得エラーを消去と見なさない", async () => {
   const write = vi.fn();
   expect(await search.sync(job, source, write)).toBe("retry");
   expect(write).not.toHaveBeenCalled();
-  expect(source.retry).toHaveBeenCalledWith(job.sequence, "read");
+  expect(source.retry).toHaveBeenCalledWith(job, "read");
 });
 
 it("不正な日時による投影失敗は本文を含めず依頼番号と処理段階で区別する", async () => {
@@ -54,5 +54,5 @@ it("不正な日時による投影失敗は本文を含めず依頼番号と処�
   const write = vi.fn();
   expect(await search.sync(job, source, write)).toBe("retry");
   expect(write).not.toHaveBeenCalled();
-  expect(source.retry.mock.calls).toEqual([[job.sequence, "project"]]);
+  expect(source.retry.mock.calls).toEqual([[job, "project"]]);
 });

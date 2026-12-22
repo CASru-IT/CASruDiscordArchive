@@ -1,4 +1,5 @@
 import type { paths } from "@casru/api-client";
+import { ApiError } from "../../client";
 import { parseSearchInput } from "./query";
 import type { SearchOutcome, SearchRequest } from "./types";
 
@@ -75,4 +76,22 @@ export async function searchGateway(request: SearchRequest): Promise<SearchOutco
   } catch {
     return { status: "unavailable" };
   }
+}
+
+export async function searchAuthors(
+  selection: NonNullable<SearchRequest["draft"]["roots"]>,
+  includeThreads: boolean,
+  query: string,
+  signal?: AbortSignal,
+): Promise<{ name: string; guildIds: string[] }[]> {
+  const response = await fetch("/api/search/authors", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-casru": "1" },
+    body: JSON.stringify({ scope: { selection, includeThreads }, query }),
+    ...(signal ? { signal } : {}),
+  });
+  if (!response.ok) throw new ApiError(response.status);
+  const data =
+    (await response.json()) as paths["/api/search/authors"]["post"]["responses"][200]["content"]["application/json"];
+  return data.authors;
 }

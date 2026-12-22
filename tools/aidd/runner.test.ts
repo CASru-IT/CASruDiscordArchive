@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { exampleRequest, trial } from "../../features/workflow/harness-trial.ts";
+import { exampleRequest, timedTrial, trial } from "../../features/workflow/harness-trial.ts";
 
 for (const [harness, program] of [
   ["codex", "codex"],
@@ -135,17 +135,18 @@ it("候補が変わるたびに課金条件を確認する", () => {
 it.each(["auth", "billing", "incomplete", "changes"])(
   "タイムアウトの前に応答や失敗の記録があれば停止する %s",
   (event) => {
-    const t = trial([`claude/timeout-${event}`, "codex/other"], { timeoutSeconds: 1 });
+    const t = timedTrial([`claude/timeout-${event}`, "codex/other"], ["claude"]);
     expect(t.calls).toHaveLength(1);
     expect(t.last?.action).toBe("stop");
     expect(t.status).not.toBe(0);
   },
+  30_000,
 );
 it("何も返さなかった委任先のタイムアウト時だけ次の候補に進む", () => {
-  const t = trial(["claude/timeout-silent", "codex/other"], { timeoutSeconds: 1 });
+  const t = timedTrial(["claude/timeout-silent", "codex/settled"], ["claude", "codex"]);
   expect(t.calls).toHaveLength(2);
   expect(t.last?.action).toBe("finish");
-});
+}, 30_000);
 it.each(["month", "conflict", "long", "unknown-window", "past-edge"])(
   "長期または長さが分からない制限では次の候補に渡さない %s",
   (kind) => {

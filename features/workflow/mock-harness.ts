@@ -18,12 +18,21 @@ appendFileSync(
   })}\n`,
 );
 const log = (row: unknown) => console.log(JSON.stringify(row));
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+// Leave the caller time to read the output, so a mark proves it was sent well before the timeout.
+async function settle() {
+  await wait(300);
+  appendFileSync(join(import.meta.dirname, "..", "settled"), `${name}\n`);
+}
 if (model.startsWith("timeout-")) {
   if (model === "timeout-auth")
     log({ type: "result", is_error: true, result: "HTTP 401 Unauthorized" });
   if (model === "timeout-billing") console.error("billing limit exceeded");
   if (model === "timeout-incomplete") log({ type: "system", subtype: "init" });
-  if (model !== "timeout-changes") await new Promise((resolve) => setTimeout(resolve, 10000));
+  if (model !== "timeout-changes") {
+    await settle();
+    await wait(10000);
+  }
 }
 if (model.startsWith("nested-")) {
   if (name === "agy") {
@@ -116,4 +125,5 @@ if (name === "agy") {
     result: { status: model === "incomplete" ? "ERROR" : "SUCCESS", response: text },
   });
 }
-if (model === "timeout-changes") await new Promise((resolve) => setTimeout(resolve, 10000));
+if (model === "timeout-changes" || model === "settled") await settle();
+if (model === "timeout-changes") await wait(10000);

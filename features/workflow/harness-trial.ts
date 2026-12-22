@@ -25,6 +25,17 @@ type Options = {
   request?: Record<string, unknown>;
 };
 
+// The time limit includes process startup. Allow more time only when a mock was
+// stopped before it could send its output; the caller still checks the last outcome.
+export function timedTrial(order: string[], expected: string[]) {
+  let run = trial(order, { timeoutSeconds: 1 });
+  for (const timeoutSeconds of [3, 6]) {
+    if (expected.every((name) => run.settled.includes(name))) break;
+    run = trial(order, { timeoutSeconds });
+  }
+  return run;
+}
+
 export function trial(order: string[], options: Options = {}) {
   const cwd = mkdtempSync(join(tmpdir(), "casru-run-"));
   try {
@@ -79,6 +90,8 @@ export function trial(order: string[], options: Options = {}) {
           .split("\n")
           .map((l) => JSON.parse(l))
       : [];
+    const marks = join(cwd, "settled");
+    const settled = existsSync(marks) ? readFileSync(marks, "utf8").trim().split("\n") : [];
     const messages = result.stdout
       .trim()
       .split("\n")
@@ -88,6 +101,7 @@ export function trial(order: string[], options: Options = {}) {
       messages,
       last: messages.at(-1),
       calls,
+      settled,
       status: result.status,
       stderr: result.stderr,
       cwd,

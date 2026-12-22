@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import { Then, When } from "../fixtures.ts";
-import { trial } from "./harness-trial.ts";
+import { timedTrial, trial } from "./harness-trial.ts";
 
 When("Codexが一時停止し、Claude Codeで指摘が見つかる", async ({ delegation }) => {
   const run = trial(["codex/transient", "claude/changes", "antigravity/other"]);
@@ -40,7 +40,7 @@ Then("未承認のまま終了し次の候補を呼び出さない", async ({ de
 });
 
 When("指摘を返した委任先の終了を待つ間に制限時間を過ぎる", async ({ delegation }) => {
-  const run = trial(["claude/timeout-changes", "codex/other"], { timeoutSeconds: 1 });
+  const run = timedTrial(["claude/timeout-changes", "codex/other"], ["claude"]);
   expect(run.calls.map((c) => c.name)).toEqual(["claude"]);
   delegation.push(...run.messages);
 });

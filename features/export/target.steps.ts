@@ -67,7 +67,14 @@ const select = (guildId: string, nodeId: string | null): Selection => ({ guildId
 const condition = { synthetic: "学祭" };
 function search(roots: Selection[], includeThreads = true, indexPending = false) {
   const { places } = searchScope(guilds, roots, { includeThreads });
-  return { condition, places, includeThreads, includeHistory: true, indexPending };
+  return {
+    selection: roots,
+    condition,
+    places,
+    includeThreads,
+    includeHistory: true,
+    indexPending,
+  };
 }
 // Stands in for the server: resolves only what the screen handed over.
 function exported(request: ExportRequest) {

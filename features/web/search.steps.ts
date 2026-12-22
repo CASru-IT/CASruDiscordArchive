@@ -266,7 +266,9 @@ When("条件名と表示中の投稿者を候補から選んで論理式を検�
   await input.fill(`from:${author.split(/\s/)[0]}`);
   await expect(candidateList(page).getByRole("option").filter({ hasText: author })).toBeVisible();
   await input.press("Enter");
-  await input.fill(`from:${JSON.stringify(author)} ${term} OR id:123`);
+  const selected = /\s/.test(author) ? `from:${JSON.stringify(author)} ` : `from:${author} `;
+  await expect(input).toHaveValue(selected);
+  await input.pressSequentially(`${term} OR id:123`);
   await input.press("Escape");
   const response = page.waitForResponse(
     (r) => r.url().endsWith("/api/search") && r.request().method() === "POST",

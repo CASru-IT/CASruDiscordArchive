@@ -8,6 +8,7 @@ import type { environment } from "../tools/environment.ts";
 export type Demo = {
   env: ReturnType<typeof environment>;
   url: string;
+  image: string;
   cookie?: string;
   jobId?: string;
   messageId?: string | null;

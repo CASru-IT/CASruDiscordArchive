@@ -20,7 +20,19 @@ export const test = base.extend<
     policy: { errors: string[]; warnings: string[] };
     discord: { event?: unknown };
     healthUrl: string;
-    exchange: { response?: APIResponse; status?: number };
+    exchange: {
+      response?: APIResponse;
+      reply?: Response;
+      other?: string | undefined;
+      status?: number;
+    };
+    delivery: {
+      offline: boolean;
+      erased: boolean;
+      actions: string[];
+      written: unknown[];
+      send?: () => Promise<unknown>;
+    };
     archive: { blocked: Set<string>; calls: number; results: string[] };
     scope: { guild?: import("../packages/scope/src/index.js").Guild; selected?: string[] };
   },
@@ -49,7 +61,7 @@ export const test = base.extend<
     async ({ demoImage }, use) => {
       const env = environment(sessionId("verify"));
       try {
-        await use({ env, url: await env.up(demoImage, ["web"]) });
+        await use({ env, image: demoImage, url: await env.up(demoImage, ["web"]) });
       } finally {
         env.dispose();
       }
@@ -62,6 +74,7 @@ export const test = base.extend<
   policy: async ({}, use) => use({ errors: [], warnings: [] }),
   discord: async ({}, use) => use({}),
   exchange: async ({}, use) => use({}),
+  delivery: async ({}, use) => use({ offline: false, erased: false, actions: [], written: [] }),
   archive: async ({}, use) => use({ blocked: new Set<string>(), calls: 0, results: [] }),
   scope: async ({}, use) => use({}),
   healthUrl: async ({}, use) => {

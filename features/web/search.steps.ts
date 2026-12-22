@@ -152,7 +152,10 @@ When("保存済みの投稿を検索して結果一覧の途中から該当投�
   await fetchHistory(demo, "101", count);
   await open(page, () => page.reload());
   await choose(page, "雑談");
-  await expect(page.getByRole("article")).toHaveCount(100);
+  const posts = page.getByRole("article");
+  await expect(posts).toHaveCount(100);
+  await posts.first().scrollIntoViewIfNeeded();
+  await expect(posts).toHaveCount(count);
 
   await waitForSearchIndex(demo);
   const term = await displayedTerm(page);
@@ -162,7 +165,7 @@ When("保存済みの投稿を検索して結果一覧の途中から該当投�
     "100件を表示",
   );
 
-  await button(page, "続きを読み込む").click();
+  await hit(page, term).last().scrollIntoViewIfNeeded();
   await expect(hit(page, term)).toHaveCount(count);
   const target = hit(page, term).nth(Math.floor(count / 2));
   await target.scrollIntoViewIfNeeded();
@@ -611,10 +614,7 @@ When("0件で反映待ちの検索と、続きがある空ページを順に受�
   await expect(searchResults(page)).not.toContainText("該当する投稿はありません");
   await search(page, "検証");
 });
-Then("それぞれ反映待ちと続きを示し、最後まで取得したときだけ該当なしを示す", async ({ page }) => {
-  await expect(button(page, "続きを読み込む")).toBeVisible();
-  await expect(searchResults(page)).not.toContainText("該当する投稿はありません");
-  await button(page, "続きを読み込む").click();
+Then("反映待ちを区別し、空ページの続きまで自動で取得して該当なしを示す", async ({ page }) => {
   await expect(searchResults(page)).toContainText("該当する投稿はありません");
 });
 

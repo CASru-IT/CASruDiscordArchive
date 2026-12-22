@@ -362,13 +362,6 @@ Then(
     });
     let release!: () => void;
     let observed!: () => void;
-    const painted = () =>
-      page.evaluate(
-        () =>
-          new Promise<void>((done) =>
-            requestAnimationFrame(() => requestAnimationFrame(() => done())),
-          ),
-      );
     const started = new Promise<void>((resolve) => {
       observed = resolve;
     });
@@ -458,7 +451,6 @@ Then(
     release();
     await (await delayed).finished();
     await page.waitForFunction(() => (window as any).__delayedRead);
-    await painted();
     await expect(page.getByRole("alert").filter({ hasText: "検索" })).toBeVisible();
     await expect(exportButton).toHaveCount(0);
     await expect(save).toBeDisabled();
@@ -482,7 +474,6 @@ Then(
       await (window as any).__pickerRelease(false);
     });
     await expect(save).toBeEnabled();
-    await painted();
     expect(await page.evaluate(() => (window as any).__archivePicker.opened)).toBe(false);
     expect(exports).toEqual([]);
     await installSavePicker(page);
@@ -501,6 +492,14 @@ Then(
     await input.fill("雑談");
     await page.getByRole("option").filter({ hasText: "雑談" }).first().getByRole("button").click();
     await search("再選択");
+    await exportButton.click();
+    await holdSavePicker(page);
+    await save.click();
+    await expect.poll(() => page.evaluate(() => (window as any).__pickerRequests)).toBe(1);
+    await button(page, "検索を閉じる").click();
+    await page.evaluate(() => (window as any).__pickerRelease(false));
+    await expect(save).toBeDisabled();
+    await search("ログアウト前");
     await exportButton.click();
     await expect(save).toBeEnabled();
     await button(page, "ログアウト").click();

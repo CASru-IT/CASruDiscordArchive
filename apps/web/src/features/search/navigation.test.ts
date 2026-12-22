@@ -758,7 +758,7 @@ it("新しい検索中と失敗後には古い検索の書き出し範囲を使�
   const pending = deferred<SearchOutcome>();
   const search = vi
     .fn()
-    .mockResolvedValueOnce({ status: "ok", hits: [], nextCursor: null, indexLag: false })
+    .mockResolvedValueOnce({ status: "ok", hits: [], nextCursor: "next", indexLag: false })
     .mockReturnValueOnce(pending.promise);
   const nav = createSearchNavigation({
     guilds,
@@ -771,6 +771,8 @@ it("新しい検索中と失敗後には古い検索の書き出し範囲を使�
   nav.updateDraft({ query: "id:abc" });
   expect(await nav.submit()).toBe(false);
   expect(nav.snapshot().exportScope).toBeNull();
+  const result = nav.snapshot().result;
+  expect(result.kind === "ok" && result.nextCursor).toBeFalsy();
   nav.updateDraft({ query: "second" });
   const task = nav.submit();
   expect(nav.snapshot().exportScope).toBeNull();

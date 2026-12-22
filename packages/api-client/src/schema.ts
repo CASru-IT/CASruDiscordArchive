@@ -152,7 +152,7 @@ export interface paths {
                         };
                         condition: unknown;
                         includeHistory?: boolean;
-                        cursor?: string;
+                        cursor?: string | null;
                     };
                 };
             };

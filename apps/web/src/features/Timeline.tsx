@@ -100,7 +100,6 @@ export function Timeline({
       <Search
         onModeChange={setShowResults}
         clearHighlight={() => setTarget(undefined)}
-        authors={rows?.map((row) => row.author) ?? []}
         guilds={guilds}
         guild={guild}
         node={node}

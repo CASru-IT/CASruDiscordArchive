@@ -1,13 +1,14 @@
 import type { Channel, Guild } from "@casru/api-client";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ApiError } from "../../client";
+import { CrossfadeText } from "../../components/CrossfadeText";
 import { TextField } from "../../components/TextField";
-import { searchGateway } from "./gateway";
+import { searchAuthors, searchGateway } from "./gateway";
 import { createSearchNavigation } from "./navigation";
 import "./Search.css";
 
 type Props = {
   guilds: Guild[];
-  authors: string[];
   guild: Guild;
   node: Channel;
   select: (guild: Guild, node: Channel) => void;
@@ -19,7 +20,6 @@ type Props = {
 };
 export function Search({
   guilds,
-  authors,
   guild,
   node,
   select,
@@ -38,6 +38,7 @@ export function Search({
     }),
   );
   const [view, setView] = useState(nav.snapshot);
+  const [candidateError, setCandidateError] = useState("");
   const list = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const pendingRestore = useRef<{ scrollTop: number; focusedHitId: string | null } | null>(null);
@@ -55,9 +56,52 @@ export function Search({
   useLayoutEffect(() => {
     onModeChange(view.mode === "results");
   }, [onModeChange, view.mode]);
-  useEffect(() => {
-    nav.setAuthors(authors);
-  }, [nav, authors]);
+  const scopeKey = JSON.stringify({
+    selection: view.draft.roots ?? [{ guildId: guild.id, nodeId: node.id }],
+    includeThreads:
+      view.draft.includeThreads && !/(?:^|\s)threads:false(?:\s|$)/i.test(view.draft.query),
+  });
+  useLayoutEffect(() => {
+    const input = view.draft.query;
+    const match = /(?:^|[\s(])from:([^\s()]*)$/i.exec(input);
+    if (!view.candidates.open || !match) {
+      setCandidateError("");
+      return;
+    }
+    const controller = new AbortController();
+    nav.setAuthors([]);
+    nav.openCandidates(input);
+    setView(nav.snapshot());
+    setCandidateError("");
+    const scope = JSON.parse(scopeKey) as {
+      selection: NonNullable<typeof view.draft.roots>;
+      includeThreads: boolean;
+    };
+    const timer = window.setTimeout(() => {
+      void searchAuthors(scope.selection, scope.includeThreads, match[1] ?? "", controller.signal)
+        .then((authors) => {
+          if (controller.signal.aborted) return;
+          const current = nav.snapshot();
+          if (!current.candidates.open || current.draft.query !== input) return;
+          nav.setAuthors(authors);
+          nav.openCandidates(input);
+          setView(nav.snapshot());
+        })
+        .catch((error: unknown) => {
+          if (controller.signal.aborted) return;
+          if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+            nav.invalidateSession();
+            onUnauthorized();
+            return;
+          }
+          setCandidateError("投稿者候補を取得できません。入力して検索できます。");
+        });
+    }, 150);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [nav, onUnauthorized, scopeKey, view.candidates.open, view.draft.query]);
   useEffect(() => () => nav.invalidateSession(), [nav]);
   useLayoutEffect(() => {
     if (removedId) {
@@ -168,6 +212,9 @@ export function Search({
             </button>
           </div>
         ))}
+        <p role="status">
+          <CrossfadeText>{candidateError}</CrossfadeText>
+        </p>
       </div>
       <section className="search-scopes" aria-label="検索範囲">
         {(view.draft.roots ?? [{ guildId: guild.id, nodeId: node.id }]).map((root) => {

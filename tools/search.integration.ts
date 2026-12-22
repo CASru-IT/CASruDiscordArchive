@@ -1098,8 +1098,14 @@ try {
     });
     const lock = stage === "snapshot" ? await sql.reserve() : undefined;
     if (lock) {
-      await lock`begin`;
-      await lock`lock table revisions in access exclusive mode`;
+      try {
+        await lock`begin`;
+        await lock`lock table message_revisions in access exclusive mode`;
+      } catch (error) {
+        await lock`rollback`.catch(() => {});
+        lock.release();
+        throw error;
+      }
     }
     let latest = "";
     const closed: string[] = [];

@@ -278,3 +278,24 @@ it("親欠落スレッドの所属ラベルを壊さず解決し、最後の1件
   expect(nav.snapshot().focusedHitId).toBeNull();
   expect(nav.snapshot().highlighted).toBeNull();
 });
+
+it("検索結果を表示中に別の会話を選ぶと、検索結果を保持して会話へ移る", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: {
+      search: async () => ({ status: "ok", hits: [], nextCursor: null, indexLag: false }),
+    },
+  });
+  nav.updateDraft({ query: "学祭" });
+  await nav.submit();
+  nav.setCurrentLocation("2", "21");
+  expect(nav.snapshot()).toMatchObject({
+    mode: "conversation",
+    canReturn: true,
+    draft: { query: "学祭" },
+    result: { kind: "ok" },
+  });
+  expect(nav.returnToResults()).not.toBeNull();
+});

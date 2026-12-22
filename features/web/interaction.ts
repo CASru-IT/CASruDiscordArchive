@@ -59,7 +59,7 @@ export function recordNotices(page: Page) {
     const shown: string[] = [];
     Object.assign(window, { shownNotices: shown });
     new MutationObserver(() => {
-      const text = document.querySelector('[role="status"]')?.textContent ?? "";
+      const text = document.querySelector('.toast[role="status"]')?.textContent ?? "";
       if (text !== (shown.at(-1) ?? "")) shown.push(text);
     }).observe(document, { subtree: true, childList: true, characterData: true });
   });

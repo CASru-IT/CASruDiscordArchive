@@ -141,7 +141,7 @@ export async function timeline(db: Database, guildId: string, channelId: string,
       .limit(side === "latest" ? 100 : 50);
   if (!target) return read("latest");
   const [before, after] = await Promise.all([read("before"), read("after")]);
-  return [...after.reverse(), ...before];
+  return before.some((row) => row.id === target.id) ? [...after.reverse(), ...before] : null;
 }
 
 export async function findPosts(db: Database, ids: string[], includeVersions = false) {

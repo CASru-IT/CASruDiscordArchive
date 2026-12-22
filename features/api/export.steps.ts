@@ -103,3 +103,44 @@ Then("変更ヘッダーなしは403で未認証は401を返す", ({ archiveExpo
   expect(archiveExport.authStatuses).toEqual([403, 401]);
   expect(archiveExport.swaggerPath).toBeDefined();
 });
+
+When(
+  "管理者が検索条件とスレッド除外・履歴内検索を指定してZIP出力を要求する",
+  async ({ archiveExport }) => {
+    const payload = {
+      mode: "search",
+      selection: [{ guildId: "1", nodeId: "11" }],
+      includeThreads: false,
+      condition: { type: "text", value: "学祭" },
+      includeHistory: true,
+    };
+    let received: unknown;
+    const app = await asAdministrator({
+      exportArchive: async (input: unknown) => {
+        received = input;
+        return {
+          kind: "stream" as const,
+          output: (async function* () {
+            yield Buffer.from("PK");
+          })(),
+        };
+      },
+    });
+    try {
+      const response = await app.inject({
+        ...adminRequest,
+        method: "POST",
+        url: "/api/exports",
+        payload,
+      });
+      archiveExport.apiStatus = response.statusCode;
+      expect(received).toEqual(payload);
+    } finally {
+      await app.close();
+    }
+  },
+);
+
+Then("検索ZIPの要求条件がそのまま出力処理に渡される", ({ archiveExport }) => {
+  expect(archiveExport.apiStatus).toBe(200);
+});

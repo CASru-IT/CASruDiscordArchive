@@ -603,3 +603,94 @@ it("消去とセッション終了で保持した投稿者候補を取り除く"
     expect.objectContaining({ kind: "author" }),
   );
 });
+
+it("会話往復後に履歴とスレッド指定を解除して再検索できる", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const hit: SearchHit = {
+    id: "1",
+    guildId: "1",
+    channelId: "11",
+    author: "A",
+    snippet: "投稿",
+    createdAt: "2026-01-01T00:00:00Z",
+    edited: false,
+    deletedAt: null,
+  };
+  const search = vi
+    .fn()
+    .mockResolvedValue({ status: "ok", hits: [hit], nextCursor: null, indexLag: false });
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: { search },
+  });
+  nav.updateDraft({ query: "投稿 history:true threads:false" });
+  await nav.submit();
+  nav.openHit("1", 0);
+  nav.returnToResults();
+  nav.updateDraft({ query: "投稿 history:false threads:true" });
+  await nav.submit();
+  expect(search.mock.calls[1]?.[0].draft).toMatchObject({ history: false, includeThreads: true });
+  expect(search.mock.calls[1]?.[0].places.map((p: Place) => p.channelId)).toEqual(["11", "12"]);
+});
+
+it("特殊文字の投稿者候補を正しい名前の条件にし入力エラーを解消する", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  for (const author of ["A(B)", 'A"B', "A\\B"]) {
+    const nav = createSearchNavigation({
+      guilds,
+      current: { guildId: "1", nodeId: "11" },
+      gateway: { search: vi.fn() },
+    });
+    nav.setAuthors([author]);
+    nav.updateDraft({ query: "from:A" });
+    nav.openCandidates("from:A");
+    nav.selectCandidate();
+    const { parseSearchInput } = await import("./query");
+    expect(parseSearchInput(nav.snapshot().draft.query)).toMatchObject({
+      ok: true,
+      condition: { type: "author", value: author },
+    });
+    expect(nav.snapshot().validationError).toBeNull();
+  }
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: { search: vi.fn() },
+  });
+  nav.updateDraft({ query: "from:" });
+  expect(nav.snapshot().validationError).not.toBeNull();
+  nav.setAuthors(["佐藤"]);
+  nav.openCandidates("from:");
+  nav.selectCandidate();
+  expect(nav.snapshot().validationError).toBeNull();
+});
+
+it("検索後に誤入力しても結果への復帰で入力エラーを破棄する", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const hit: SearchHit = {
+    id: "1",
+    guildId: "1",
+    channelId: "11",
+    author: "A",
+    snippet: "投稿",
+    createdAt: "2026-01-01T00:00:00Z",
+    edited: false,
+    deletedAt: null,
+  };
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: {
+      search: async () => ({ status: "ok", hits: [hit], nextCursor: null, indexLag: false }),
+    },
+  });
+  nav.updateDraft({ query: "投稿" });
+  await nav.submit();
+  nav.openHit("1", 0);
+  nav.updateDraft({ query: "id:abc" });
+  expect(nav.snapshot().validationError).not.toBeNull();
+  nav.returnToResults();
+  expect(nav.snapshot().draft.query).toBe("投稿");
+  expect(nav.snapshot().validationError).toBeNull();
+});

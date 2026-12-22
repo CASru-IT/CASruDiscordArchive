@@ -1,8 +1,9 @@
 import { strict as assert } from "node:assert";
 import type { IncomingObservation as Observation } from "@casru/archive";
-import { erase, history, persist, searchAuthors, timeline } from "@casru/archive/postgres";
+import { history, persist, searchAuthors, timeline } from "@casru/archive/postgres";
 import { connect } from "@casru/db";
 import { discover, enable, markSource, readGuild, setRule } from "@casru/scope/postgres";
+import { eraseAfterTargetRead } from "../features/api/timeline-race-db.ts";
 
 if (process.env.APP_ENV !== "verify") throw Error("検証用の隔離環境でのみ実行できます");
 const { db, sql } = connect();
@@ -202,40 +203,7 @@ try {
   assert.ok(around?.some((row) => row.id === "980006"));
   assert.equal(await timeline(db, aroundGuild, "999999", "980005"), null);
   // Pause after the real target SELECT, erase on another connection, then resume.
-  const racing = Object.create(db) as typeof db;
-  racing.select = ((fields?: Record<string, unknown>) => {
-    const query = db.select(fields as never);
-    if (!fields || Object.keys(fields).sort().join(",") !== "createdAt,id") return query;
-    const from = query.from.bind(query);
-    query.from = ((...args: Parameters<typeof query.from>) => {
-      const source = from(...args);
-      const where = source.where.bind(source);
-      source.where = ((...conditions: Parameters<typeof source.where>) => {
-        const filtered = where(...conditions);
-        const limit = filtered.limit.bind(filtered);
-        filtered.limit = ((...limits: Parameters<typeof filtered.limit>) => {
-          const result = limit(...limits);
-          return Promise.resolve(result).then(async (rows) => {
-            assert.deepEqual(
-              await erase(
-                db,
-                { remove: async () => {} },
-                aroundGuild,
-                aroundChannel,
-                "980005",
-                true,
-              ),
-              { blocked: true, pending: 0 },
-            );
-            return rows;
-          }) as unknown as typeof result;
-        }) as typeof filtered.limit;
-        return filtered;
-      }) as typeof source.where;
-      return source;
-    }) as typeof query.from;
-    return query;
-  }) as typeof db.select;
+  const racing = eraseAfterTargetRead(db, aroundGuild, aroundChannel, "980005");
   const raced = await timeline(racing, aroundGuild, aroundChannel, "980005");
   assert.equal(raced, null);
   assert.equal(await timeline(db, aroundGuild, aroundChannel, "980005"), null);

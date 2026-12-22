@@ -405,6 +405,7 @@ When("不正なIDと日時を検索欄に入力してから有効なIDに直す"
   expect(requests).toBe(0);
   await input.fill("id:123");
   await expect(input).toHaveAttribute("aria-invalid", "false");
+  await expect(input).toHaveAttribute("aria-expanded", "false");
   const sent = page.waitForRequest(
     (request) => request.url().endsWith("/api/search") && request.method() === "POST",
   );

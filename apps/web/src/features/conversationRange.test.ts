@@ -26,3 +26,13 @@ it("手動取得で読んだ範囲の途中に補完された投稿も重複せ�
     expect(fresh.rows).toEqual(saved);
   }
 });
+
+it("大量の新着と途中補完が重なっても、閲覧中の投稿と補完分を一緒に読み直せる", async () => {
+  const saved = posts(1, 222);
+  const read = saved.slice(0, 122).filter((row) => row.id !== "8");
+  const fresh = await reloadBackfill(read, saved.slice(-100), undefined, async (id) => {
+    const index = saved.findIndex((row) => row.id === id);
+    return saved.slice(Math.max(0, index - 49), index + 51);
+  });
+  expect(fresh.rows.slice(0, 122)).toEqual(saved.slice(0, 122));
+});

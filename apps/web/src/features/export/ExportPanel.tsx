@@ -5,6 +5,7 @@ import type { ExportView } from "./contract";
 type Props = {
   view: ExportView;
   start: () => void;
+  active?: boolean;
 };
 
 function ClearSelection({ pending }: { pending: boolean }) {
@@ -12,9 +13,9 @@ function ClearSelection({ pending }: { pending: boolean }) {
   return <button type="button" disabled={pending} onClick={() => exporter.clearSelection()}>選択を解除</button>;
 }
 
-export function ExportPanel({ view, start }: Props) {
+export function ExportPanel({ view, start, active = true }: Props) {
   return (
-    <div className="scroll management-pane">
+    <div className="scroll management-pane export" inert={!active} aria-hidden={!active}>
       <section>
         <div className="target-summary">
           <strong>

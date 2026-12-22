@@ -34,7 +34,7 @@ export function Settings({ guild, node, open, busy, fail, close, enable, change 
   return (
     <aside className="settings" inert={!open} aria-label="保存設定">
       <header>
-        <div className="management-mode" data-manual={manual}>
+        <div className="management-mode" data-manual={manual} data-export={exportMode}>
           <button
             type="button"
             aria-pressed={!manual && !exportMode}
@@ -148,7 +148,7 @@ export function Settings({ guild, node, open, busy, fail, close, enable, change 
           <AttachmentSettings fail={fail} />
         </div>
         <ManualPanel />
-        {exportMode && <ExportPanel view={exporter.snapshot()} start={() => void startExport()} />}
+        <ExportPanel view={exporter.snapshot()} start={() => void startExport()} active={exportMode} />
       </div>
     </aside>
   );

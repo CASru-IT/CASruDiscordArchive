@@ -19,7 +19,10 @@
   border-radius: 7px;
   background: #202022;
   box-shadow: inset 0 0 0 1px #303033;
-  transition: transform var(--panel);
+  transition: transform var(--panel), opacity var(--motion);
+}
+.management-mode[data-export="true"]::before {
+  opacity: 0;
 }
 .management-mode[data-manual="true"]::before {
   transform: translateX(100%);
@@ -57,7 +60,8 @@
   transform: translateX(-100%);
   pointer-events: none;
 }
-.manual[aria-hidden="true"] {
+.manual[aria-hidden="true"],
+.export[aria-hidden="true"] {
   transform: translateX(100%);
 }
 .manual section {

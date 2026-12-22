@@ -31,7 +31,7 @@ const input = {
   condition: { type: "text", value: "学祭" },
 };
 
-it.each(["invalid", "empty", "db", "pending", "timeout"] as const)(
+it.each(["invalid", "empty", "no-selection", "db", "pending", "timeout"] as const)(
   "検索ZIPは実検索サービスと同じ失敗を返す: %s",
   async (failure) => {
     const guilds = async () => {
@@ -82,7 +82,9 @@ it.each(["invalid", "empty", "db", "pending", "timeout"] as const)(
         ? { ...input, condition: { type: "not-a-condition" } }
         : failure === "empty"
           ? { ...input, selection: [{ guildId: "1", nodeId: "10" }] }
-          : input;
+          : failure === "no-selection"
+            ? { ...input, selection: [] }
+            : input;
     const criteria = {
       scope: { selection: request.selection },
       condition: request.condition,

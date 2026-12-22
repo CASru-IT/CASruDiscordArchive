@@ -613,6 +613,7 @@ try {
   for (const [testScope, testCondition] of [
     [scope, { type: "not-a-condition" }],
     [{ selection: [{ guildId: a, nodeId: `${a}4` }], includeThreads: false }, condition],
+    [{ selection: [], includeThreads: false }, condition],
   ] as const) {
     const headers: Record<string, string> = {
       "content-type": "application/json",

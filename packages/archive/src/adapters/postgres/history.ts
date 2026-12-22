@@ -1,35 +1,15 @@
 import type { Database, Transaction } from "@casru/db";
-import { and, desc, eq, type SQL, sql } from "drizzle-orm";
-import type { ArchivedFile } from "../../domain/attachments.js";
+import { eq, type SQL } from "drizzle-orm";
 import { visible } from "./access.js";
-import { fileColumns, linkedFile } from "./files.js";
-import { files, links, messages, revisions } from "./schema.js";
+import { messages } from "./schema.js";
+import { readVersions } from "./version-rows.js";
 
 async function versionsOf(db: Database | Transaction, id: string, visibility?: SQL) {
-  const rows = await db
-    .select({
-      revision: revisions.revision,
-      content: revisions.content,
-      at: revisions.at,
-      current: sql<boolean>`${messages.current} = ${revisions.revision}`,
-      attachment: fileColumns,
-    })
-    .from(messages)
-    .innerJoin(revisions, eq(messages.id, revisions.id))
-    .leftJoin(links, and(eq(links.messageId, revisions.id), eq(links.revision, revisions.revision)))
-    .leftJoin(files, linkedFile)
-    .where(and(visibility, eq(messages.id, id)))
-    .orderBy(desc(revisions.at), desc(revisions.revision), files.id);
-  const result = new Map<
-    number,
-    { revision: number; content: string; at: Date; current: boolean; attachments: ArchivedFile[] }
-  >();
-  for (const { attachment, ...row } of rows) {
-    const version = result.get(row.revision) ?? { ...row, attachments: [] as ArchivedFile[] };
-    if (attachment) version.attachments.push(attachment);
-    result.set(row.revision, version);
-  }
-  return [...result.values()];
+  const record = await readVersions(db, id, visibility, "desc");
+  return (record?.versions ?? []).map(({ attachments, ...version }) => ({
+    ...version,
+    attachments: attachments.map(({ key: _key, ...file }) => file),
+  }));
 }
 
 export function history(db: Database, guildId: string, channelId: string, id: string) {

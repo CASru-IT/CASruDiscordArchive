@@ -15,12 +15,15 @@ export function searchIndex(
     body?: unknown,
     expired = false,
     timeout = 15000,
+    signal?: AbortSignal,
   ) {
     try {
       const response = await request(new URL(path, base), {
         method,
         redirect: "error",
-        signal: AbortSignal.timeout(timeout),
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(timeout)])
+          : AbortSignal.timeout(timeout),
         ...(body === undefined
           ? {}
           : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
@@ -68,7 +71,7 @@ export function searchIndex(
     } catch {}
   }
   return {
-    async open(regex = false) {
+    async open(regex = false, signal?: AbortSignal) {
       let index: string;
       try {
         index = await name();
@@ -77,9 +80,16 @@ export function searchIndex(
       } catch {
         throw new SearchError("unavailable");
       }
-      const refreshed = await call(`/${index}/_refresh`, "POST");
+      const refreshed = await call(`/${index}/_refresh`, "POST", undefined, false, 15000, signal);
       shards(refreshed);
-      const data = await call(`/${index}/_search/point_in_time?keep_alive=2m`, "POST");
+      const data = await call(
+        `/${index}/_search/point_in_time?keep_alive=2m`,
+        "POST",
+        undefined,
+        false,
+        15000,
+        signal,
+      );
       try {
         shards(data);
         if (typeof data.pit_id !== "string") throw new SearchError("unavailable");
@@ -95,6 +105,7 @@ export function searchIndex(
       after: Position | null,
       size: number,
       deadline?: number,
+      signal?: AbortSignal,
     ) {
       const built = buildVersionQuery(query, true);
       if (!built.ok) throw new SearchError("unavailable");
@@ -120,6 +131,7 @@ export function searchIndex(
         },
         true,
         regex ? (remaining ?? 1000) + 2000 : 15000,
+        signal,
       );
       try {
         if (data.timed_out === true || (deadline !== undefined && Date.now() >= deadline))
@@ -155,6 +167,7 @@ export function searchIndex(
         known?: Readonly<Record<string, boolean>>;
       }[],
       deadline?: number,
+      signal?: AbortSignal,
     ) {
       const results: { exists: boolean; matches: boolean }[] = [];
       const started = Date.now();
@@ -287,7 +300,9 @@ export function searchIndex(
             redirect: "error",
             headers: { "content-type": "application/x-ndjson" },
             body: lines.join("\n") + "\n",
-            signal: AbortSignal.timeout(remaining + 2000),
+            signal: signal
+              ? AbortSignal.any([signal, AbortSignal.timeout(remaining + 2000)])
+              : AbortSignal.timeout(remaining + 2000),
           });
           if (!response.ok) {
             const body = await response.json().catch(() => ({}));

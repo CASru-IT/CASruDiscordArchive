@@ -361,3 +361,167 @@ it.each(["empty", "erased"] as const)(
     }
   },
 );
+
+it("ZIPの対象固定には全ページの生候補を順序どおり渡し、正本照合は呼び出し側で行う", async () => {
+  const { service, open, ports } = prepare();
+  let reads = 0;
+  const wrapped = search.createSearch(
+    {
+      ...ports,
+      posts: async (ids) => {
+        reads++;
+        return ports.posts(ids);
+      },
+    },
+    { pageSize: 2 },
+  );
+  const candidates = (
+    wrapped as unknown as {
+      candidates?: (
+        query: search.ResolvedSearchQuery,
+      ) => Promise<{ ok: true; ids: AsyncIterable<string>; indexPending: boolean }>;
+    }
+  ).candidates;
+  expect(candidates).toEqual(expect.any(Function));
+  if (!candidates) throw Error("候補列挙がありません");
+  const result = await candidates(query);
+  expect(result.ok).toBe(true);
+  const ids: string[] = [];
+  for await (const id of result.ids) ids.push(id);
+  expect(ids).toEqual(["5", "4", "3", "2", "1"]);
+  expect(reads).toBe(0);
+  expect(open.size).toBe(0);
+  void service;
+});
+
+it("PIT取得中の切断を伝え、取得が完了したPITを閉じる", async () => {
+  const controller = new AbortController();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let started!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  let observed: AbortSignal | undefined;
+  const closed: string[] = [];
+  const { ports } = prepare();
+  const index = {
+    ...ports.index,
+    open: async (_regex?: boolean, signal?: AbortSignal) => {
+      observed = signal;
+      started();
+      await gate;
+      return "opened";
+    },
+    close: async (id: string) => {
+      closed.push(id);
+    },
+  };
+  const service = search.createSearch({ ...ports, index } as search.SearchPorts);
+  const candidates = (
+    service as unknown as {
+      candidates: (q: search.ResolvedSearchQuery, signal?: AbortSignal) => Promise<{ ok: boolean }>;
+    }
+  ).candidates;
+  const pending = candidates(query, controller.signal);
+  await waiting;
+  controller.abort();
+  release();
+  expect((await pending).ok).toBe(false);
+  expect(observed).toBe(controller.signal);
+  expect(closed).toEqual(["opened"]);
+});
+
+it("PITの次ページ待ちで切断されたら後続を読まず最新のPITを閉じる", async () => {
+  const controller = new AbortController();
+  let release!: () => void;
+  let started!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const waiting = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  let observed: AbortSignal | undefined;
+  const closed: string[] = [];
+  let reads = 0;
+  const { ports } = prepare();
+  const index = {
+    ...ports.index,
+    open: async () => "old",
+    read: async (
+      _snapshot: string,
+      _query: search.ResolvedSearchQuery,
+      _after: unknown,
+      _size: number,
+      _deadline?: number,
+      signal?: AbortSignal,
+    ) => {
+      reads++;
+      if (reads === 1)
+        return { snapshot: "latest", candidates: [{ id: "5", position: [5, "5"] as const }] };
+      observed = signal;
+      started();
+      await gate;
+      if (signal?.aborted) throw Error("cancelled");
+      return { snapshot: "later", candidates: [] };
+    },
+    close: async (id: string) => {
+      closed.push(id);
+    },
+  };
+  const service = search.createSearch({ ...ports, index } as search.SearchPorts, { pageSize: 1 });
+  const candidates = (
+    service as unknown as {
+      candidates: (
+        q: search.ResolvedSearchQuery,
+        signal?: AbortSignal,
+      ) => Promise<{ ok: true; ids: AsyncIterable<string> }>;
+    }
+  ).candidates;
+  const result = await candidates(query, controller.signal);
+  const iterator = result.ids[Symbol.asyncIterator]();
+  expect((await iterator.next()).value).toBe("5");
+  const pending = iterator.next();
+  await waiting;
+  controller.abort();
+  release();
+  await expect(pending).rejects.toBeInstanceOf(Error);
+  expect(observed).toBe(controller.signal);
+  expect(reads).toBe(2);
+  expect(closed).toEqual(["latest"]);
+});
+
+it("正規表現を含むZIP候補は通常検索と同じ正本版の条件に一致した投稿だけを返す", async () => {
+  const { ports } = prepare();
+  const original = ports.posts;
+  ports.posts = async (ids, includeVersions) => {
+    const rows = await original(ids, includeVersions);
+    return rows.map((row) => ({
+      ...row,
+      source: {
+        id: row.id,
+        guildId: row.guildId,
+        channelId: row.channelId,
+        author: row.author,
+        createdAt: row.createdAt,
+        deletedAt: null,
+        current: 1,
+        versions: [
+          { revision: 1, at: row.createdAt, content: row.id === "5" ? "学祭" : "合成", files: [] },
+        ],
+      },
+    }));
+  };
+  const service = search.createSearch(ports, { pageSize: 2 });
+  const result = await service.candidates({
+    ...query,
+    condition: { type: "regex", value: "学祭" },
+  });
+  if (!result.ok) throw Error(result.code);
+  const ids = [];
+  for await (const id of result.ids) ids.push(id);
+  expect(ids).toEqual(["5"]);
+});

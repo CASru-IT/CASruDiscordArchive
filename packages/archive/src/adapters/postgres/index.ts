@@ -11,6 +11,13 @@ import { appendVersion } from "./versions.js";
 
 export { indexCatalog } from "./catalog.js";
 export { erase, pendingRemovals, retryRemovals } from "./erase.js";
+export {
+  erasureGuard,
+  exportMessageExists,
+  listExportMessageIds,
+  prepareExportGuard,
+  readForExport,
+} from "./export.js";
 export { completeFiles, findFile, getPolicy, recoverFiles, setPolicy } from "./files.js";
 export { history, readForIndex } from "./history.js";
 export { claimIndex, completeIndex, retryIndex } from "./outbox.js";

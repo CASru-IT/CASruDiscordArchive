@@ -2,7 +2,7 @@ import { Readable } from "node:stream";
 import type { ArchivedFile, AttachmentPolicy, Bytes } from "@casru/archive";
 import type { JobProgress, JobRequest, Receipt, Resume } from "@casru/backfill";
 import type { Database } from "@casru/db";
-import { type CaptureGap, decide, type Guild, type Rule } from "@casru/scope";
+import { type CaptureGap, decide, type Guild, type Rule, type Selection } from "@casru/scope";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
@@ -10,7 +10,7 @@ import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 import { verify } from "@node-rs/argon2";
 import { eq, lte, sql } from "drizzle-orm";
 import Fastify from "fastify";
-import { Type as t } from "typebox";
+import { type Static, Type as t } from "typebox";
 import { sessions } from "./auth/schema.js";
 import {
   active,
@@ -26,6 +26,7 @@ import {
   attachmentPolicy,
   cleanupStatus,
   erased,
+  exportRequest,
   gapList,
   guildPath,
   guilds,
@@ -39,6 +40,8 @@ import {
   ok,
   rule,
 } from "./schemas.js";
+
+export { createExportService } from "./export-service.js";
 
 type Runtime = {
   searchPosts: import("@casru/search").SearchService["page"];
@@ -61,6 +64,15 @@ type Runtime = {
     message: string,
     file: string,
   ) => Promise<{ bytes: Bytes; name: string; size: number } | undefined>;
+  exportArchive: (
+    input: Static<typeof exportRequest>,
+    signal: AbortSignal,
+  ) => Promise<
+    | { kind: "stream"; output: Bytes }
+    | { kind: "unknown"; unknown: Selection[] }
+    | { kind: "error"; status: 422 | 503 | 504 }
+    | { kind: "search_error"; failure: import("@casru/search").SearchFailure }
+  >;
   simulate: import("@casru/simulator").Simulate;
   db: Database;
   passwordHash: string;
@@ -92,6 +104,37 @@ type Runtime = {
 };
 const writeHeaders = t.Object({ "x-casru": t.Literal("1") });
 const authErrors = { 401: ok, 403: ok };
+const invalidCursor = t.Object({ ok: t.Literal(false), code: t.Literal("invalid_cursor") });
+const invalidCondition = t.Object({
+  ok: t.Literal(false),
+  code: t.Literal("invalid_condition"),
+  issues: t.Array(t.Object({ code: t.String(), path: t.String(), message: t.String() })),
+});
+const invalidScope = t.Object({
+  ok: t.Literal(false),
+  code: t.Literal("invalid_scope"),
+  reason: t.Union([t.Literal("empty"), t.Literal("unknown")]),
+  unknown: t.Array(t.Object({ guildId: t.String(), nodeId: t.Union([t.String(), t.Null()]) })),
+});
+const expiredSearch = t.Object({ ok: t.Literal(false), code: t.Literal("expired") });
+const unavailableSearch = t.Object({ ok: t.Literal(false), code: t.Literal("unavailable") });
+const timeoutSearch = t.Object({ ok: t.Literal(false), code: t.Literal("timeout") });
+
+function searchFailureStatus(failure: import("@casru/search").SearchFailure) {
+  return failure.code === "expired"
+    ? 410
+    : failure.code === "unavailable"
+      ? 503
+      : failure.code === "timeout"
+        ? 504
+        : 422;
+}
+function searchFailureBody(failure: import("@casru/search").SearchFailure) {
+  return failure.code === "invalid_condition"
+    ? { ...failure, issues: [...failure.issues] }
+    : failure;
+}
+
 const cookieOptions = { httpOnly: true, sameSite: "strict", path: "/api" } as const;
 const nodeRoute = "/api/guilds/:guildId/channels/:channelId";
 const loginRoute = "/api/session";
@@ -213,27 +256,10 @@ export async function buildApp(runtime?: Runtime) {
           400: ok,
           401: ok,
           403: ok,
-          410: t.Object({ ok: t.Literal(false), code: t.Literal("expired") }),
-          422: t.Union([
-            t.Object({ ok: t.Literal(false), code: t.Literal("invalid_cursor") }),
-            t.Object({
-              ok: t.Literal(false),
-              code: t.Literal("invalid_condition"),
-              issues: t.Array(
-                t.Object({ code: t.String(), path: t.String(), message: t.String() }),
-              ),
-            }),
-            t.Object({
-              ok: t.Literal(false),
-              code: t.Literal("invalid_scope"),
-              reason: t.Union([t.Literal("empty"), t.Literal("unknown")]),
-              unknown: t.Array(
-                t.Object({ guildId: t.String(), nodeId: t.Union([t.String(), t.Null()]) }),
-              ),
-            }),
-          ]),
-          503: t.Object({ ok: t.Literal(false), code: t.Literal("unavailable") }),
-          504: t.Object({ ok: t.Literal(false), code: t.Literal("timeout") }),
+          410: expiredSearch,
+          422: t.Union([invalidCursor, invalidCondition, invalidScope]),
+          503: unavailableSearch,
+          504: timeoutSearch,
         },
       },
     },
@@ -241,19 +267,7 @@ export async function buildApp(runtime?: Runtime) {
       const { cursor, ...criteria } = req.body;
       const result = await getRuntime().searchPosts(criteria, cursor);
       if (result.ok) return result;
-      const status =
-        result.code === "expired"
-          ? 410
-          : result.code === "unavailable"
-            ? 503
-            : result.code === "timeout"
-              ? 504
-              : 422;
-      return reply
-        .code(status)
-        .send(
-          result.code === "invalid_condition" ? { ...result, issues: [...result.issues] } : result,
-        );
+      return reply.code(searchFailureStatus(result)).send(searchFailureBody(result));
     },
   );
   app.get("/api/capture-gaps", { schema: { response: { 200: gapList, ...authErrors } } }, () =>
@@ -433,6 +447,50 @@ export async function buildApp(runtime?: Runtime) {
         .header("Content-Length", file.size)
         .header("Content-Disposition", `attachment; filename*=UTF-8''${name}`)
         .send(Readable.from(file.bytes));
+    },
+  );
+  app.post(
+    "/api/exports",
+    {
+      bodyLimit: 1024 * 1024,
+      schema: {
+        headers: writeHeaders,
+        body: exportRequest,
+        response: {
+          200: t.Unsafe<Readable>({
+            content: { "application/zip": { schema: { type: "string", format: "binary" } } },
+          }),
+          400: ok,
+          410: expiredSearch,
+          422: t.Union([invalidCursor, invalidCondition, invalidScope, ok]),
+          503: t.Union([unavailableSearch, ok]),
+          504: t.Union([timeoutSearch, ok]),
+          ...authErrors,
+        },
+      },
+    },
+    async (req, reply) => {
+      const disconnected = new AbortController();
+      reply.raw.once("close", () => {
+        if (!reply.raw.writableFinished) disconnected.abort();
+      });
+      const result = await getRuntime().exportArchive(req.body, disconnected.signal);
+      if (result.kind === "unknown") return reply.code(422).send({ ok: false });
+      if (result.kind === "error") return reply.code(result.status).send({ ok: false });
+      if (result.kind === "search_error") {
+        return reply
+          .code(searchFailureStatus(result.failure))
+          .send(searchFailureBody(result.failure));
+      }
+      return (
+        reply
+          .type("application/zip")
+          .header("X-Content-Type-Options", "nosniff")
+          .header("Content-Disposition", 'attachment; filename="casru-export.zip"')
+          // Nginx would otherwise read ahead of a slow receiver into a temporary file.
+          .header("X-Accel-Buffering", "no")
+          .send(Readable.from(result.output, { objectMode: false }))
+      );
     },
   );
   app.post(

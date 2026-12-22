@@ -14,6 +14,23 @@ export const jobRequest = t.Object(
   },
   { additionalProperties: false },
 );
+const exportScope = {
+  selection: jobRequest.properties.selection,
+  includeThreads: t.Optional(t.Boolean()),
+};
+export const exportRequest = t.Union([
+  t.Object(
+    {
+      mode: t.Literal("search"),
+      ...exportScope,
+      selection: t.Array(jobRequest.properties.selection.items),
+      condition: t.Any(),
+      includeHistory: t.Optional(t.Boolean()),
+    },
+    { additionalProperties: false },
+  ),
+  t.Object({ mode: t.Literal("hierarchy"), ...exportScope }, { additionalProperties: false }),
+]);
 const count = t.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
 export const jobProgress = t.Array(
   t.Object({

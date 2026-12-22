@@ -5,7 +5,8 @@
   "exports": {
     ".": "./dist/index.js",
     "./volume": "./dist/adapters/volume/index.js",
-    "./postgres": "./dist/adapters/postgres/index.js"
+    "./postgres": "./dist/adapters/postgres/index.js",
+    "./zip": "./dist/adapters/zip/index.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -15,7 +16,8 @@
   "dependencies": {
     "drizzle-orm": "0.45.4",
     "@casru/db": "workspace:*",
-    "@casru/scope": "workspace:*"
+    "@casru/scope": "workspace:*",
+    "@casru/zipper": "workspace:*"
   },
   "devDependencies": {
     "@casru/tsconfig": "workspace:*",

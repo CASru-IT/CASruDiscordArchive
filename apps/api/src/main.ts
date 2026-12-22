@@ -1,18 +1,25 @@
 import { readFileSync } from "node:fs";
+import type { ExportPort } from "@casru/archive";
 import {
   erase,
+  erasureGuard,
+  exportMessageExists,
   findFile,
   findPosts,
   getPolicy,
   history,
   indexCatalog,
   indexPending,
+  listExportMessageIds,
   pendingRemovals,
+  prepareExportGuard,
+  readForExport,
   retryRemovals,
   setPolicy,
   timeline,
 } from "@casru/archive/postgres";
 import { volume } from "@casru/archive/volume";
+import { createZipper } from "@casru/archive/zip";
 import { listJobs, requestJob, resumeJob } from "@casru/backfill/postgres";
 import { connect } from "@casru/db";
 import { enable, listGaps, listGuilds, readGuild, setRule } from "@casru/scope/postgres";
@@ -21,6 +28,7 @@ import { ensureIndex, searchIndex } from "@casru/search/opensearch";
 import { openSimulator } from "@casru/simulator";
 import { hash } from "@node-rs/argon2";
 import { buildApp } from "./app.js";
+import { createExportService } from "./export-service.js";
 
 if (!["local", "verify"].includes(process.env.APP_ENV ?? "")) throw Error("模擬環境専用です");
 const { sql, db } = connect();
@@ -42,8 +50,41 @@ const search = createSearch({
     validateRegex: async (name) => ensureIndex(searchUrl, name, false),
   }),
 });
+const zipper = createZipper();
+const exportPort: ExportPort = {
+  listGuilds: () => listGuilds(db),
+  listPlaceMessageIds: (places) => listExportMessageIds(db, places),
+  readMessage: (id) => readForExport(db, id),
+  exists: (id) => exportMessageExists(db, id),
+  anyErased: erasureGuard(db),
+  prepareErasureGuard: async (places, signal, searchSnapshot) => {
+    const client = connect().sql;
+    try {
+      const guard = await prepareExportGuard(client, places, signal, searchSnapshot);
+      return {
+        check: guard.check,
+        ids: guard.ids,
+        select: guard.select,
+        snapshotRead: guard.snapshotRead,
+        close: async () => {
+          try {
+            await guard.close();
+          } finally {
+            await client.end();
+          }
+        },
+      };
+    } catch (error) {
+      await client.end();
+      throw error;
+    }
+  },
+  openFile: (key) => storage.read(key),
+  zipper,
+};
 const app = await buildApp({
   searchPosts: search.page,
+  exportArchive: createExportService({ port: exportPort, search }),
   listGaps: () => listGaps(db),
   listJobs: () => listJobs(db),
   resumeJob: (id) => resumeJob(db, id),

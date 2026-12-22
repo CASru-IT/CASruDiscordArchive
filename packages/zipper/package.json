@@ -1,0 +1,12 @@
+{
+  "name": "@casru/zipper",
+  "private": true,
+  "exports": {
+    "./binary": "./target/release/zipper"
+  },
+  "scripts": {
+    "native": "cargo build --release --locked",
+    "typecheck": "cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings",
+    "test": "cargo test --locked"
+  }
+}

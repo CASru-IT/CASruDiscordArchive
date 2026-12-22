@@ -2,7 +2,7 @@ import type { Database } from "@casru/db";
 import { and, count, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import type { Storage } from "../../application/transfer.js";
 import { lock } from "./access.js";
-import { blocked, cleanup, files, messages, outbox } from "./schema.js";
+import { blocked, cleanup, erasures, files, messages, outbox } from "./schema.js";
 
 type Remove = Pick<Storage, "remove">;
 export async function pendingRemovals(db: Database) {
@@ -85,6 +85,11 @@ export async function erase(
     const keys = tasks.map((task) => task.key);
     await tx.delete(messages).where(eq(messages.id, id));
     await tx.insert(outbox).values({ id });
+    // Last, because concurrent erasures wait here for each other until the commit.
+    await tx
+      .insert(erasures)
+      .values({ id: 1, count: 1n })
+      .onConflictDoUpdate({ target: erasures.id, set: { count: sql`${erasures.count}+1` } });
     return {
       blocked: prevent || !!prior,
       keys,

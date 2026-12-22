@@ -588,3 +588,71 @@ it("同一条件の多数版は100件未満ずつ集約し最後の版だけの�
   expect(result.results.every((item) => item.exists)).toBe(true);
   expect(result.results.flatMap((item, index) => (item.matches ? [index + 1] : []))).toEqual([130]);
 });
+
+it.each(["open", "read"] as const)("PITの%s通信へ呼び出し側の切断を伝える", async (operation) => {
+  const controller = new AbortController();
+  let started!: () => void;
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let actualSignal: AbortSignal | null | undefined;
+  const request: typeof fetch = async (_url, init) => {
+    if (operation === "open" && !actualSignal) {
+      actualSignal = init?.signal;
+      return Response.json({ _shards: shards });
+    }
+    actualSignal = init?.signal;
+    started();
+    await gate;
+    if (actualSignal?.aborted) throw new DOMException("aborted", "AbortError");
+    return Response.json(
+      operation === "open"
+        ? { pit_id: "pit-1", _shards: shards }
+        : { pit_id: "pit-2", timed_out: false, _shards: shards, hits: { hits: [] } },
+    );
+  };
+  const index = opensearch.searchIndex(base, async () => "posts-v2", { request });
+  const pending =
+    operation === "open"
+      ? index.open(false, controller.signal)
+      : index.read("pit-1", query, null, 2, undefined, controller.signal);
+  await waiting;
+  controller.abort();
+  release();
+  await expect(pending).rejects.toMatchObject({ code: "timeout" });
+  expect(actualSignal?.aborted).toBe(true);
+});
+
+it("正規表現と形態素の版照合中に切断したらmsearch通信を中断する", async () => {
+  const controller = new AbortController();
+  let started!: () => void;
+  const entered = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  let observed: AbortSignal | undefined;
+  const request: typeof fetch = async (_url, init) => {
+    observed = init?.signal ?? undefined;
+    started();
+    return new Promise<Response>((_, reject) =>
+      observed?.addEventListener("abort", () => reject(observed?.reason), { once: true }),
+    );
+  };
+  const index = opensearch.searchIndex(base, async () => "posts-v2", { request });
+  const verify = index.verifyVersions as unknown as (...args: unknown[]) => Promise<unknown>;
+  const pending = verify(
+    "pit-1",
+    regexQuery,
+    [{ id: "1", revision: 1, regexValue: true }],
+    undefined,
+    controller.signal,
+  );
+  void pending.catch(() => {});
+  await entered;
+  controller.abort();
+  expect(observed?.aborted).toBe(true);
+  await expect(pending).rejects.toBeDefined();
+});

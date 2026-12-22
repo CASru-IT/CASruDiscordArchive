@@ -397,6 +397,20 @@
 }
 /* Keep the outgoing list visible for a quick fetch. Slow requests reveal the loading state. */
 @media (prefers-reduced-motion: no-preference) {
+  /* Keep clicks off the conversation until the outgoing results have disappeared. */
+  .search-panel::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: auto;
+    visibility: hidden;
+    transition: visibility 0s linear 260ms;
+  }
+  .search-panel:has(.search-results[data-open="true"])::after {
+    visibility: visible;
+    pointer-events: none;
+    transition: none;
+  }
   .search-panel:has(.search-return[data-visible="true"]) .search-results[data-open="false"] {
     transition-delay: 100ms;
   }

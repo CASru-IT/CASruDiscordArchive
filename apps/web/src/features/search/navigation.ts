@@ -176,6 +176,14 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
   };
   return {
     snapshot: () => structuredClone(state),
+    setGuilds: (updated) => {
+      guilds = updated;
+      if (state.result.kind === "ok")
+        state.result.hits = state.result.hits.map((hit) => ({
+          ...hit,
+          place: describePlace(guilds, hit.guildId, hit.channelId),
+        }));
+    },
     setCurrentLocation: (guildId, nodeId) => {
       if (guildId !== current.guildId || nodeId !== current.nodeId) state.mode = "conversation";
       current = { guildId, nodeId };

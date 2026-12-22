@@ -105,6 +105,7 @@ export type SearchViewState = {
 
 export type SearchNavigation = {
   snapshot: () => SearchViewState;
+  setGuilds: (guilds: SearchGuild[]) => void;
   setCurrentLocation: (guildId: string, nodeId: string) => void;
   updateDraft: (patch: Partial<SearchDraft>) => void;
   setAuthors: (authors: (string | { name: string; guildIds: string[] })[]) => void;

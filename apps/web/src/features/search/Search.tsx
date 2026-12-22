@@ -41,6 +41,12 @@ export function Search({
   const pendingRestore = useRef<{ scrollTop: number; focusedHitId: string | null } | null>(null);
   const refresh = () => setView(nav.snapshot());
   useEffect(() => {
+    nav.setGuilds(guilds);
+    const current = nav.snapshot();
+    if (current.candidates.open) nav.openCandidates(current.draft.query);
+    setView(nav.snapshot());
+  }, [guilds, nav]);
+  useEffect(() => {
     nav.setCurrentLocation(guild.id, node.id);
     setView(nav.snapshot());
   }, [nav, guild.id, node.id]);

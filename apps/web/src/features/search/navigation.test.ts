@@ -518,3 +518,27 @@ it("入力欄の誤りを編集中に示し、訂正したら消す", async () =
   nav.updateDraft({ query: "id:123" });
   expect(nav.snapshot().validationError).toBeNull();
 });
+it("更新された階層を候補と範囲の解決に使う", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const search = vi
+    .fn()
+    .mockResolvedValue({ status: "ok", hits: [], nextCursor: null, indexLag: false });
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: { search },
+  });
+  nav.setGuilds([
+    {
+      ...guilds[0]!,
+      nodes: [...guilds[0]!.nodes, channel("13", "新しいスレッド", "thread", "11")],
+    },
+  ]);
+  nav.openCandidates("新しいスレッド");
+  expect(nav.snapshot().candidates.items).toContainEqual(
+    expect.objectContaining({ kind: "place", selection: { guildId: "1", nodeId: "13" } }),
+  );
+  nav.updateDraft({ query: "学祭" });
+  await nav.submit();
+  expect(search.mock.calls[0]?.[0].places).toContainEqual({ guildId: "1", channelId: "13" });
+});

@@ -1,10 +1,9 @@
 import type { Database, SqlClient } from "@casru/db";
 import type { CapturePlace } from "@casru/scope";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import type { ExportRecord } from "../../application/export.js";
 import { allowed, visible } from "./access.js";
-import { fileColumns, linkedFile } from "./files.js";
-import { files, links, messages, revisions } from "./schema.js";
+import { messages } from "./schema.js";
+import { readVersions } from "./version-rows.js";
 
 const pageSize = 1000;
 const checkSize = 5000;
@@ -33,42 +32,8 @@ export async function* listExportMessageIds(db: Database, places: CapturePlace[]
   }
 }
 
-// One statement sees one snapshot, so versions and attachments always match the post.
-export async function readForExport(db: Database, id: string): Promise<ExportRecord | undefined> {
-  const rows = await db
-    .select({
-      post: {
-        id: messages.id,
-        guildId: messages.guildId,
-        channelId: messages.channelId,
-        author: messages.author,
-        createdAt: messages.createdAt,
-        deletedAt: messages.deletedAt,
-        reference: messages.reference,
-      },
-      version: {
-        revision: revisions.revision,
-        at: revisions.at,
-        current: sql<boolean>`${messages.current} = ${revisions.revision}`,
-        content: revisions.content,
-      },
-      file: { ...fileColumns, key: files.key },
-    })
-    .from(messages)
-    .innerJoin(revisions, eq(messages.id, revisions.id))
-    .leftJoin(links, and(eq(links.messageId, revisions.id), eq(links.revision, revisions.revision)))
-    .leftJoin(files, linkedFile)
-    .where(and(eq(messages.id, id), allowed(db)))
-    .orderBy(asc(revisions.at), asc(revisions.revision), files.id);
-  const [first] = rows;
-  if (!first) return;
-  const versions = new Map<number, ExportRecord["versions"][number]>();
-  for (const { version, file } of rows) {
-    const entry = versions.get(version.revision) ?? { ...version, attachments: [] };
-    if (file) entry.attachments.push(file);
-    versions.set(version.revision, entry);
-  }
-  return { ...first.post, versions: [...versions.values()] };
+export function readForExport(db: Database, id: string) {
+  return readVersions(db, id, allowed(db));
 }
 
 export async function exportMessageExists(db: Database, id: string) {

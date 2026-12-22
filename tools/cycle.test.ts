@@ -113,6 +113,7 @@ it("資料だけの既存検証、試験削除と通常試験の取り残しを�
 it("既存の失敗を直す変更はテスト混在や未完了の先行試験と区別する", () => {
   const fix = { ...green, subject: "fix(existing): 例外処理を復旧する" };
   expect(errors([fix])).toEqual([]);
+  expect(errors([fix, tidy])).toEqual([]);
   expect(errors([red, fix])).not.toEqual([]);
   expect(errors([{ ...fix, files: [...green.files, ...red.files] }])).not.toEqual([]);
   expect(errors([fix, { ...green, sha: "f".repeat(40) }])).not.toEqual([]);
@@ -127,6 +128,7 @@ it("表示だけの調整には先行試験を求めず、業務処理の先行�
   };
   expect(errors([style])).toEqual([]);
   expect(errors([{ ...style, files: ["apps/web/index.html"] }])).toEqual([]);
+  expect(errors([{ ...style, files: ["apps/web/src/features/useConversation.ts"] }])).toEqual([]);
   expect(errors([red, style])).not.toEqual([]);
   expect(errors([style, { ...red, removed: red.files }])).not.toEqual([]);
   expect(errors([red, green, style])).toEqual([]);

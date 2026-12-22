@@ -113,9 +113,7 @@ export function Search({
               refresh();
             } else if (e.key === "Enter" && view.candidates.open) {
               e.preventDefault();
-              const choice = view.candidates.items[view.candidates.activeIndex];
               nav.selectCandidate();
-              if (choice?.kind === "place") nav.updateDraft({ query: "" });
               refresh();
             } else if (e.key === "Escape") {
               nav.closeCandidates();
@@ -125,36 +123,37 @@ export function Search({
         />
         <button type="submit">検索</button>
       </form>
-      {view.candidates.open && (
-        <div
-          id="search-candidates"
-          role="listbox"
-          aria-label="検索候補"
-          className="search-candidates enter"
-        >
-          {view.candidates.items.map((item, i) => (
-            <div
-              key={item.key}
-              id={`search-candidate-${i}`}
-              role="option"
-              tabIndex={-1}
-              aria-selected={i === view.candidates.activeIndex}
+      <div
+        id="search-candidates"
+        role="listbox"
+        aria-label="検索候補"
+        className="search-candidates"
+        data-open={view.candidates.open}
+        inert={!view.candidates.open}
+        aria-hidden={!view.candidates.open}
+      >
+        {view.candidates.items.map((item, i) => (
+          <div
+            key={item.key}
+            id={`search-candidate-${i}`}
+            role="option"
+            tabIndex={-1}
+            aria-selected={i === view.candidates.activeIndex}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                while (nav.snapshot().candidates.activeIndex !== i) nav.moveCandidate(1);
+                nav.selectCandidate();
+                refresh();
+              }}
             >
-              <button
-                type="button"
-                onClick={() => {
-                  while (nav.snapshot().candidates.activeIndex !== i) nav.moveCandidate(1);
-                  nav.selectCandidate();
-                  if (item.kind === "place") nav.updateDraft({ query: "" });
-                  refresh();
-                }}
-              >
-                {item.label} {item.kind === "place" && <small>{item.affiliation}</small>}
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
+              {item.label} {item.kind === "place" && <small>{item.affiliation}</small>}
+              {item.kind === "filter" && <small>{item.description}</small>}
+            </button>
+          </div>
+        ))}
+      </div>
       <section className="search-scopes" aria-label="検索範囲">
         {(view.draft.roots ?? [{ guildId: guild.id, nodeId: node.id }]).map((root) => {
           const g = guilds.find((item) => item.id === root.guildId);

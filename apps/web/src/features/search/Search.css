@@ -35,6 +35,29 @@
   border-radius: 8px;
   max-height: 180px;
   overflow-y: auto;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-4px);
+  transition:
+    opacity var(--motion),
+    transform var(--motion),
+    visibility 0s linear 160ms;
+}
+.search-candidates[data-open="true"] {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0);
+  transition:
+    opacity var(--motion),
+    transform var(--motion),
+    visibility 0s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .search-candidates {
+    transition: none;
+  }
 }
 .search-panel [aria-selected="true"] {
   background: #252525;

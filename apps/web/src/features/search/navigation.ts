@@ -210,6 +210,8 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
     selectCandidate: () => {
       const c = state.candidates.items[state.candidates.activeIndex];
       if (c?.kind === "place") {
+        const fragment = lastFragment(state.draft.query);
+        state.draft.query = state.draft.query.slice(0, state.draft.query.length - fragment.length);
         const roots = state.draft.roots ?? [];
         if (
           !roots.some((r) => r.guildId === c.selection.guildId && r.nodeId === c.selection.nodeId)

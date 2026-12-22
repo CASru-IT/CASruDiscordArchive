@@ -42,7 +42,7 @@ When("消去の反映後に編集後、初版、編集後の順に古い書込�
         ? { id, erased: true as const }
         : post({ id, versions: search.versions.slice(0, Number(sequence)) });
     const result = await index.sync(
-      { id, sequence },
+      { id, sequence, lease: "test" },
       {
         read: async () => snapshot,
         complete: async () => {},

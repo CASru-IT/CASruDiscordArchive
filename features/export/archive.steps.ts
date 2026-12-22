@@ -65,6 +65,11 @@ type ExportModule = {
       readMessage: (id: string) => Promise<FakeRecord | undefined>;
       exists: (id: string) => Promise<boolean>;
       anyErased?: (ids: ReadonlySet<string>) => Promise<boolean>;
+      prepareErasureGuard?: (places: CapturePlace[]) => Promise<{
+        ids: () => AsyncIterable<string>;
+        check: () => Promise<boolean>;
+        close: () => Promise<void>;
+      }>;
       openFile: (key: string) => Promise<AsyncIterable<Uint8Array> | undefined>;
       zipper: {
         open: (signal: AbortSignal) => {
@@ -263,6 +268,7 @@ async function runExport(
     onChunk?: (name: string, chunk: Buffer) => Promise<void> | void;
     onReadMessage?: (id: string) => Promise<void> | void;
     onOpenFile?: (key: string) => Promise<void> | void;
+    snapshot?: boolean;
   },
 ) {
   const exportArchive = requireExportArchive();
@@ -271,14 +277,24 @@ async function runExport(
       listGuilds: async () => state.guilds,
       async *listPlaceMessageIds(places) {
         const allow = new Set(places.map((p) => `${p.guildId}/${p.channelId}`));
-        const matched = [...state.records.values()]
-          .filter((r) => allow.has(`${r.guildId}/${r.channelId}`))
-          .sort(
-            (a, b) =>
-              a.createdAt.getTime() - b.createdAt.getTime() ||
-              (BigInt(a.id) < BigInt(b.id) ? -1 : BigInt(a.id) > BigInt(b.id) ? 1 : 0),
-          );
-        for (const r of matched) yield r.id;
+        const ordered = () =>
+          [...state.records.values()]
+            .filter((r) => allow.has(`${r.guildId}/${r.channelId}`))
+            .sort(
+              (a, b) =>
+                a.createdAt.getTime() - b.createdAt.getTime() ||
+                (BigInt(a.id) < BigInt(b.id) ? -1 : BigInt(a.id) > BigInt(b.id) ? 1 : 0),
+            );
+        if (options?.snapshot) {
+          const seen = new Set<string>();
+          for (;;) {
+            const next = ordered().find((record) => !seen.has(record.id));
+            if (!next) return;
+            seen.add(next.id);
+            yield next.id;
+          }
+        }
+        for (const r of ordered()) yield r.id;
       },
       readMessage: async (id) => {
         const rec = state.records.get(id);
@@ -287,6 +303,24 @@ async function runExport(
       },
       exists: async (id) => state.records.has(id),
       anyErased: async (ids) => [...ids].some((id) => !state.records.has(id)),
+      ...(options?.snapshot
+        ? {
+            prepareErasureGuard: async (places: CapturePlace[]) => {
+              const allow = new Set(places.map((p) => `${p.guildId}/${p.channelId}`));
+              const records = new Map(
+                [...state.records].filter(([, r]) => allow.has(`${r.guildId}/${r.channelId}`)),
+              );
+              return {
+                async *ids() {
+                  for (const id of records.keys()) yield id;
+                },
+                check: async () =>
+                  [...records].some(([id, record]) => state.records.get(id) !== record),
+                close: async () => {},
+              };
+            },
+          }
+        : {}),
       openFile: async (key) => {
         state.openedKeys.push(key);
         if (state.missingKeys.has(key)) {
@@ -1189,3 +1223,74 @@ Then("後続の読み出しを止めてZIP子プロセスと開いた添付ス�
   expect(childState.zip.finished).toBe(false);
   expect(childState.openStreams.size).toBe(0);
 });
+
+When("出力開始後に同じチャンネルで新しい投稿を取得する", async ({ archiveExport }) => {
+  const state = archiveExport.state as ExportContext;
+  await runExport(
+    state,
+    { mode: "hierarchy", selection: [{ guildId: "1", nodeId: "11" }] },
+    {
+      snapshot: true,
+      onReadMessage(id) {
+        if (id === "1040") {
+          const source = state.records.get("1040");
+          if (!source) throw Error("開始時の投稿がありません");
+          state.records.set("1043", { ...source, id: "1043", versions: [] });
+        }
+      },
+    },
+  );
+});
+
+Then("開始時の投稿だけが出力され新しい投稿は含まれない", ({ archiveExport }) => {
+  const state = archiveExport.state as ExportContext;
+  expect(state.result?.messages.map((record) => record.id)).toEqual(["1040", "1041"]);
+  expect(state.zip.finished).toBe(true);
+});
+
+When(
+  "1件目を読み出す間に未列挙の2件目が消去され同じIDで再取得される",
+  async ({ archiveExport }) => {
+    const state = archiveExport.state as ExportContext;
+    try {
+      await runExport(
+        state,
+        { mode: "hierarchy", selection: [{ guildId: "1", nodeId: "11" }] },
+        {
+          snapshot: true,
+          onReadMessage(id) {
+            if (id === "1040") {
+              const record = state.records.get("1041");
+              if (!record) throw Error("開始時の投稿がありません");
+              state.records.delete("1041");
+              state.records.set("1041", {
+                ...record,
+                versions: [
+                  { ...record.versions[0], content: "再取得された別の本文" },
+                ] as FakeRecord["versions"],
+              });
+            }
+          },
+        },
+      );
+    } catch (error) {
+      state.errors.push(error);
+    }
+  },
+);
+
+Then(
+  "出力は消去によって中断され再取得された内容や完了マニフェストは送られない",
+  ({ archiveExport }) => {
+    const state = archiveExport.state as ExportContext;
+    expect(state.errors).toHaveLength(1);
+    expect(state.errors[0]).toMatchObject({ name: "ExportAbortedError", reason: "erased" });
+    const emitted = [...state.zip.emittedChunks.values()]
+      .flat()
+      .map((chunk) => chunk.toString("utf8"))
+      .join("");
+    expect(emitted).not.toContain("再取得された別の本文");
+    expect(state.zip.entries.has("manifest.json")).toBe(false);
+    expect(state.zip.aborted).toBe(true);
+  },
+);

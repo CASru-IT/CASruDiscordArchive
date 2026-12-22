@@ -254,14 +254,17 @@ it("展開範囲が増えても続きは短く、同じ範囲を照合する", a
   ports.guilds = async () =>
     (await original()).map((g) => ({
       ...g,
-      nodes: Array.from({ length: 12000 }, (_, i) => ({
-        id: String(i + 100),
-        name: "合成",
-        kind: "channel" as const,
-        parentId: null,
-        rule: "inherit" as const,
-        accessible: true,
-      })),
+      nodes: [
+        ...g.nodes,
+        ...Array.from({ length: 12000 }, (_, i) => ({
+          id: String(i + 100),
+          name: "合成",
+          kind: "channel" as const,
+          parentId: null,
+          rule: "inherit" as const,
+          accessible: true,
+        })),
+      ],
     }));
   const service = search.createSearch(ports, { pageSize: 2 });
   const all = { ...criteria, scope: { selection: [{ guildId: "1", nodeId: null }] } };

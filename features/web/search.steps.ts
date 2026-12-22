@@ -296,3 +296,39 @@ Then("条件式が検索APIへ渡り、一致した投稿から会話へ移っ�
   await backToResults(page).click();
   await expect(target).toBeFocused();
 });
+
+const heldAround = new WeakMap<Page, () => void>();
+When("投稿位置の応答を保留して検索結果から会話を開く", async ({ page, demo }) => {
+  await sendPost(page, "議事録");
+  await expect
+    .poll(() =>
+      query(
+        demo,
+        "select initialized::text || '|' || (select count(*) from search_outbox)::text from search_indexes where state='active'",
+      ),
+    )
+    .toBe("true|0");
+  const term = await displayedTerm(page);
+  await search(page, term);
+  await expect(hit(page, term)).toHaveCount(1);
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  heldAround.set(page, release);
+  await page.route("**/messages?around=*", async (route) => {
+    await gate;
+    await route.continue();
+  });
+  openedHits.set(page, { term, body: term, scrollTop: 0 });
+  await hit(page, term).click();
+});
+Then("投稿の読み込み中と分かり、応答後に該当投稿が表示される", async ({ page }) => {
+  try {
+    await expect(page.getByRole("status").filter({ hasText: "投稿を読み込み中" })).toBeVisible();
+  } finally {
+    heldAround.get(page)?.();
+  }
+  await expect(highlighted(page)).toContainText(opened(page).term);
+  await expect(backToResults(page)).toBeVisible();
+});

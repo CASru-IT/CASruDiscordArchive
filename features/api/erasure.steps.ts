@@ -25,6 +25,6 @@ When("管理者が保存済みの1件を「{word}」で削除する", async ({ a
 Then("同じ1件への「{word}」だけを保存先に指示する", async ({ archive }, mode: string) => {
   expect(archive.results.slice(0, -1)).toEqual([`1/11/123/${mode}`]);
 });
-Then("削除後の再取得は「{word}」と表示できる", async ({ archive }, expected: string) => {
+Then("今後の再取得は「{word}」と応答する", async ({ archive }, expected: string) => {
   expect(archive.results.at(-1)).toBe(expected);
 });

@@ -1,0 +1,164 @@
+import { expect } from "@playwright/test";
+import { type Demo, fetchHistory, query, read, request, signIn } from "../deployment.ts";
+import { Given, Then, When } from "../fixtures.ts";
+
+const minutes = "111";
+const chat = "101";
+type Post = { id: string; content: string };
+const place = (channel: string) => `guilds/1/channels/${channel}/messages`;
+const posts = (demo: Demo) => read<Post[]>(demo, place(minutes));
+const target = (demo: Demo) => {
+  if (!demo.messageId) throw Error("対象の投稿がありません");
+  return demo.messageId;
+};
+const inBot = (demo: Demo, ...args: string[]) =>
+  demo.env.compose("exec", "-T", "-e", "APP_ENV=verify", "bot", ...args);
+const stored = (demo: Demo) =>
+  inBot(demo, "node", "-p", "require('node:fs').readdirSync('/attachments').length");
+const marked = (demo: Demo, name: string) =>
+  inBot(demo, "node", "-p", `require('node:fs').existsSync('/tmp/transfer.${name}')`);
+
+async function erase(demo: Demo, mode: "通常" | "本人依頼", channel = minutes) {
+  const path = `${place(channel)}/${target(demo)}`;
+  return mode === "通常" ? request(demo, "DELETE", path) : request(demo, "POST", `${path}/erasure`);
+}
+async function expectUnlisted(demo: Demo) {
+  const path = `${place(minutes)}/${target(demo)}`;
+  expect((await posts(demo)).map((p) => p.id)).not.toContain(demo.messageId);
+  expect((await request(demo, "GET", path)).status).toBe(404);
+}
+async function expectHidden(demo: Demo, file: string) {
+  const path = `${place(minutes)}/${target(demo)}`;
+  await expectUnlisted(demo);
+  expect((await request(demo, "GET", `${path}/attachments/${file}`)).status).toBe(404);
+}
+
+Given("管理者がログインし、サーバー「CASる」の保存を有効にしている", async ({ demo }) => {
+  await signIn(demo);
+  expect((await request(demo, "PUT", "guilds/1", { enabled: true })).status).toBe(200);
+});
+Given("「議事録」の過去の投稿12件を手動取得で保存している", async ({ demo, archivedPosts }) => {
+  await fetchHistory(demo, minutes, null);
+  archivedPosts.push(...(await posts(demo)));
+  expect(archivedPosts).toHaveLength(12);
+  demo.messageId = archivedPosts[5]?.id ?? null;
+});
+When("管理者がそのうち1件を本人依頼で削除する", async ({ demo }) => {
+  const response = await erase(demo, "本人依頼");
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ blocked: true, pending: 0 });
+});
+When("管理者がそのうち1件を通常削除する", async ({ demo }) => {
+  const response = await erase(demo, "通常");
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ blocked: false, pending: 0 });
+});
+When("「議事録」をもう一度、全期間で手動取得する", async ({ demo }) => {
+  await fetchHistory(demo, minutes, null);
+});
+Then("消した投稿は一覧にも履歴にも現れない", ({ demo }) => expectUnlisted(demo));
+// Reads hide a blocked post, so also look for content that was saved again.
+function expectNoContent(demo: Demo) {
+  const id = target(demo);
+  expect(
+    query(
+      demo,
+      `select (select count(*) from messages where id='${id}') + (select count(*) from message_revisions where message_id='${id}')`,
+    ),
+  ).toBe("0");
+}
+Then("消した投稿は一覧にも履歴にも現れず、本文も保存先に残らない", async ({ demo }) => {
+  await expectUnlisted(demo);
+  expectNoContent(demo);
+});
+Then("ほかの11件は変わらず読める", async ({ demo, archivedPosts }) => {
+  expect(await posts(demo)).toEqual(archivedPosts.filter((p) => p.id !== demo.messageId));
+});
+Then("消した投稿を含む12件を読める", async ({ demo, archivedPosts }) => {
+  expect(await posts(demo)).toEqual(archivedPosts);
+});
+When(
+  "管理者がそのうち1件を「雑談」の投稿として本人依頼で削除しようとする",
+  async ({ demo, exchange }) => {
+    exchange.status = (await erase(demo, "本人依頼", chat)).status;
+  },
+);
+Then("見つからないと応答し、12件とも変わらず読める", async ({ demo, exchange, archivedPosts }) => {
+  expect(exchange.status).toBe(404);
+  expect(await posts(demo)).toEqual(archivedPosts);
+});
+
+Given("「議事録」に届いた投稿の添付を転送している途中である", async ({ demo }) => {
+  demo.messageId = "9302";
+  demo.env.compose(
+    ...["exec", "-d", "-e", "APP_ENV=verify", "bot"],
+    ...["node", "tools/transfer.integration.ts", "hold", minutes, demo.messageId],
+  );
+  await expect.poll(() => marked(demo, "started"), { timeout: 15000 }).toBe("true");
+  expect((await posts(demo)).map((p) => p.id)).toEqual([demo.messageId]);
+  expect(stored(demo)).toBe("1");
+});
+When("管理者がその投稿を本人依頼で削除した後に、転送が終わる", async ({ demo }) => {
+  expect((await erase(demo, "本人依頼")).status).toBe(200);
+  expect(marked(demo, "finished")).toBe("false");
+  inBot(demo, "node", "-e", "require('node:fs').writeFileSync('/tmp/transfer.release','')");
+  await expect.poll(() => marked(demo, "finished"), { timeout: 15000 }).toBe("true");
+});
+When("同じ投稿の新着、編集、手動取得の結果が遅れて届く", async ({ demo }) => {
+  const results = inBot(
+    demo,
+    ...["node", "tools/transfer.integration.ts", "replay", minutes, target(demo)],
+  );
+  expect(results).toBe("blocked,blocked,blocked");
+});
+Then("投稿も添付も開けず、本文も添付の本体も保存先に残らない", async ({ demo }) => {
+  await expectHidden(demo, "11");
+  expectNoContent(demo);
+  expect(stored(demo)).toBe("0");
+});
+When("転送が途切れた後に、管理者がその投稿を本人依頼で削除する", async ({ demo }) => {
+  const kill = "process.kill(Number(require('node:fs').readFileSync('/tmp/transfer.started')),9)";
+  inBot(demo, "node", "-e", kill);
+  expect((await erase(demo, "本人依頼")).status).toBe(200);
+});
+Then("投稿も添付も開けず、未完了の消去が1件と分かる", async ({ demo, archivedPosts }) => {
+  await expectHidden(demo, archivedPosts.length ? target(demo) : "11");
+  expect(await read(demo, "attachment-cleanup")).toEqual({ pending: 1 });
+  expect(stored(demo)).toBe("1");
+});
+When("Botを再起動する", ({ demo }) => {
+  demo.env.compose("restart", "--timeout", "3", "bot");
+  demo.env.compose("up", "--no-deps", "--no-build", "--wait", "--wait-timeout", "60", "bot");
+});
+Then("添付の本体が保存先から消え、未完了の消去はなくなる", async ({ demo }) => {
+  // The API retries due removals every 30 seconds.
+  await expect
+    .poll(() => read(demo, "attachment-cleanup"), { timeout: 45000 })
+    .toEqual({ pending: 0 });
+  expect(stored(demo)).toBe("0");
+});
+
+Given("「議事録」に添付のある投稿が保存されている", async ({ demo, archivedPosts }) => {
+  expect((await request(demo, "POST", `guilds/1/channels/${minutes}/simulate`)).status).toBe(200);
+  archivedPosts.push(...(await posts(demo)));
+  expect(archivedPosts).toHaveLength(1);
+  demo.messageId = archivedPosts[0]?.id ?? null;
+  const path = `${place(minutes)}/${target(demo)}/attachments/${target(demo)}`;
+  const file = await request(demo, "GET", path);
+  expect(file.status).toBe(200);
+  expect(await file.text()).toContain("展示会の準備");
+});
+const permit = (demo: Demo, mode: string) =>
+  demo.env.compose("exec", "-T", "-u", "root", "bot", "chmod", mode, "/attachments");
+Given("添付の保存先に一時的に書き込めない", ({ demo }) => {
+  permit(demo, "555");
+});
+When("管理者がその投稿を本人依頼で削除する", async ({ demo }) => {
+  const response = await erase(demo, "本人依頼");
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ blocked: true, pending: 1 });
+});
+When("保存先が復旧し、消去を再試行する時刻になる", ({ demo }) => {
+  permit(demo, "755");
+  query(demo, "UPDATE attachment_cleanup SET next_attempt=now()");
+});

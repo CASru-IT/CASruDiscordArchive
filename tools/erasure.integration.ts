@@ -54,10 +54,8 @@ try {
   const first = await save(message);
   await completeFiles(db, storage, first.transfers);
   assert.equal(await erase(db, storage, guildId, "9000", id, true), undefined);
-  assert.deepEqual(await erase(db, storage, guildId, channelId, id, false), {
-    blocked: false,
-    pending: 0,
-  });
+  // A later manual capture restores the attachment under a new key as well.
+  await erase(db, storage, guildId, channelId, id, false);
   assert.equal((await contents()).length, 0);
   const retry = await save(message, "manual");
   assert.equal(retry.status, "new");
@@ -75,56 +73,12 @@ try {
     visible.map((row) => row.referenceTarget?.id),
     [id, id],
   );
-  const change = {
-    ...source,
-    kind: "edit" as const,
-    content: "編集後",
-    editedAt: new Date(Date.now() + 2000).toISOString(),
-  };
-  let release!: () => void, started!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const loading = new Promise<void>((resolve) => {
-    started = resolve;
-  });
-  const delayed = {
-    ...file,
-    id: "12",
-    open: async () => {
-      started();
-      await gate;
-      return file.open();
-    },
-  };
-  const pending = await save({ ...change, attachments: [file, delayed] });
-  assert.equal(pending.transfers.length, 1);
-  const completing = completeFiles(db, storage, pending.transfers);
-  await loading;
-  const failing = {
-    remove: async () => {
-      throw Error("消去失敗の再現");
-    },
-  };
-  const erased = await erase(db, failing, guildId, channelId, id, true);
-  assert.deepEqual(erased, { blocked: true, pending: 2 });
-  assert.equal(await pendingRemovals(db), 2);
+  await erase(db, storage, guildId, channelId, id, true);
   assert.deepEqual(await history(db, guildId, channelId, id), []);
   assert.equal(await findFile(db, guildId, channelId, id, file.id), undefined);
   const remaining = await contents();
   assert.deepEqual(remaining.map((row) => row.content).sort(), ["forward", "reply"]);
   assert.ok(remaining.every((row) => row.referenceTarget === null));
-  assert.deepEqual(
-    (await Promise.all([save(message, "manual"), save(message), save(change)])).map(
-      (x) => x.status,
-    ),
-    ["blocked", "blocked", "blocked"],
-  );
-  release();
-  await completing;
-  assert.equal(await findFile(db, guildId, channelId, id, "12"), undefined);
-  await sql`UPDATE attachment_cleanup SET next_attempt=now()`;
-  await retryRemovals(db, storage);
   assert.equal(await pendingRemovals(db), 0);
   await assert.rejects(storage.read(stored.key), { code: "ENOENT" });
   const [stats] =

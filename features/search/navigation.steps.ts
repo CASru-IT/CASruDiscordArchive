@@ -756,6 +756,18 @@ Then("フォーカス復帰先が検索バーに戻る", ({ search }) => {
   }
 });
 
+function expectDiscarded(nav: SearchNavigation) {
+  const view = nav.snapshot();
+  expect(view.mode).toBe("conversation");
+  expect(view.draft.query).toBe("");
+  expect(view.result.kind).toBe("idle");
+  expect(view.canReturn).toBe(false);
+  expect(view.exportScope).toBeNull();
+  expect(view.highlighted).toBeNull();
+  expect(view.focusedHitId).toBeNull();
+  expect(view.loading).toBe(false);
+}
+
 When("検索の応答を保留したままログアウトし、遅れて応答が届く", async ({ search }) => {
   const state = ctx(search);
   const gate = deferred<SearchOutcome>();
@@ -763,6 +775,8 @@ When("検索の応答を保留したままログアウトし、遅れて応答�
   state.nav.updateDraft({ query: "ログアウト直前" });
   const done = state.nav.submit();
   state.nav.invalidateSession();
+  // Nothing may wait for the pending response before it disappears.
+  expectDiscarded(state.nav);
   gate.resolve({
     status: "ok",
     hits: [
@@ -785,13 +799,7 @@ When("検索の応答を保留したままログアウトし、遅れて応答�
 });
 
 Then("保持していた検索条件と結果はすべて消え、応答が届いても復活しない", ({ search }) => {
-  const view = ctx(search).nav.snapshot();
-  expect(view.mode).toBe("conversation");
-  expect(view.draft.query).toBe("");
-  expect(view.result.kind).toBe("idle");
-  expect(view.canReturn).toBe(false);
-  expect(view.exportScope).toBeNull();
-  expect(view.highlighted).toBeNull();
+  expectDiscarded(ctx(search).nav);
 });
 
 When("再び検索して401権限喪失の応答を受ける", async ({ search }) => {

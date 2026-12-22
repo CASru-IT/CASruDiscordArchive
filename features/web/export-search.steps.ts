@@ -7,7 +7,9 @@ import {
   archiveOf,
   eraseDuringExport,
   expectNoSecrets,
+  holdSavePicker,
   ids,
+  installSavePicker,
   outcome,
   saveArchive,
   targets,
@@ -345,18 +347,22 @@ Then("失敗が表示され、消去した投稿は検索し直しても見つ�
 });
 
 Then(
-  "合成検索の保留、失敗、遅延応答とログアウト後に以前の条件を送信できない",
+  "合成検索の更新で古い保存操作が無効になり、残した階層だけを書き出せてログアウト後に再送できない",
   async ({ page, demo }) => {
     const url = demo.url;
     let release!: () => void;
     let observed!: () => void;
-    let completed!: () => void;
+    const painted = () =>
+      page.evaluate(
+        () =>
+          new Promise<void>((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => done())),
+          ),
+      );
     const started = new Promise<void>((resolve) => {
       observed = resolve;
     });
-    const finished = new Promise<void>((resolve) => {
-      completed = resolve;
-    });
+
     const exports: unknown[] = [];
     await page.route("**/api/**", async (route) => {
       const path = new URL(route.request().url()).pathname;
@@ -395,7 +401,7 @@ Then(
           await route
             .fulfill({ json: { hits: [], nextCursor: null, indexPending: false } })
             .catch(() => {});
-          completed();
+
           return;
         }
         if (body.includes("失敗")) return route.fulfill({ status: 500, json: {} });
@@ -433,12 +439,40 @@ Then(
     await expect(page.getByRole("alert").filter({ hasText: "検索" })).toBeVisible();
     await expect(exportButton).toHaveCount(0);
     await expect(save).toBeDisabled();
+    const delayed = page.waitForResponse(
+      (r) => r.url().endsWith("/api/search") && !!r.request().postData()?.includes("遅延"),
+    );
     release();
-    await finished;
+    await (await delayed).finished();
+    await painted();
+    await expect(page.getByRole("alert").filter({ hasText: "検索" })).toBeVisible();
     await expect(exportButton).toHaveCount(0);
     await expect(save).toBeDisabled();
     await search("新規");
     await expect(exportButton).toBeVisible();
+    await exportButton.click();
+    await expect(save).toBeEnabled();
+    const channel = page.getByRole("checkbox", { name: "雑談を書き出す", exact: true });
+    await channel.check();
+    await expect(settings(page)).toContainText("選択した場所");
+    await exportButton.click();
+    await expect(settings(page)).toContainText("検索結果");
+    await holdSavePicker(page);
+    await save.click();
+    await expect.poll(() => page.evaluate(() => (window as any).__pickerRequests)).toBe(1);
+    await search("別の検索");
+    await expect(exportButton).toBeVisible();
+    await expect(settings(page)).toContainText("選択した場所");
+    await expect(channel).toBeChecked();
+    await page.evaluate(() => (window as any).__pickerRelease(false));
+    await painted();
+    expect(await page.evaluate(() => (window as any).__archivePicker.opened)).toBe(false);
+    expect(exports).toEqual([]);
+    await installSavePicker(page);
+    await save.click();
+    await expect(outcome(page)).toContainText("manifest.json");
+    expect(exports).toEqual([{ mode: "hierarchy", selection: [{ guildId: "1", nodeId: "11" }] }]);
+    exports.length = 0;
     await exportButton.click();
     await expect(save).toBeEnabled();
     await button(page, "ログアウト").click();

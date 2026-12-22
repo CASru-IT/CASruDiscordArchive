@@ -152,3 +152,17 @@ export async function eraseDuringExport(page: Page, erase: () => Promise<void>) 
     page.off("download", onDownload);
   }
 }
+
+export async function holdSavePicker(page: Page) {
+  await installSavePicker(page);
+  await page.evaluate(() => {
+    const original = (window as any).showSaveFilePicker;
+    (window as any).__pickerRequests = 0;
+    (window as any).showSaveFilePicker = () =>
+      new Promise((resolve, reject) => {
+        (window as any).__pickerRequests++;
+        (window as any).__pickerRelease = async (cancel: boolean) =>
+          cancel ? reject(new DOMException("cancel", "AbortError")) : resolve(await original());
+      });
+  });
+}

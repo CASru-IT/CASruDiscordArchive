@@ -11,6 +11,7 @@ import {
   eraseDuringExport,
   expectNoSecrets,
   exportRoute,
+  holdSavePicker,
   ids,
   installSavePicker,
   outcome,
@@ -404,17 +405,7 @@ Then("ZIPを保存でき、欠損の有無は不明と分かりmanifestの確認
 When("保存先の選択を保留する", async ({ page }) => {
   await mode(page, "書き出し");
   await check(page, "議事録", "書き出す").check();
-  await installSavePicker(page);
-  await page.evaluate(() => {
-    const original = (window as any).showSaveFilePicker;
-    (window as any).__pickerRequests = 0;
-    (window as any).showSaveFilePicker = () =>
-      new Promise((resolve, reject) => {
-        (window as any).__pickerRequests++;
-        (window as any).__pickerRelease = async (cancel: boolean) =>
-          cancel ? reject(new DOMException("cancel", "AbortError")) : resolve(await original());
-      });
-  });
+  await holdSavePicker(page);
   await save(page).click();
   await expect.poll(() => page.evaluate(() => (window as any).__pickerRequests)).toBe(1);
 });

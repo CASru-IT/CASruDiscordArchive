@@ -393,3 +393,96 @@ it("ZIPの対象固定には全ページの生候補を順序どおり渡し、�
   expect(open.size).toBe(0);
   void service;
 });
+
+it("PIT取得中の切断を伝え、取得が完了したPITを閉じる", async () => {
+  const controller = new AbortController();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let observed: AbortSignal | undefined;
+  const closed: string[] = [];
+  const { ports } = prepare();
+  const index = {
+    ...ports.index,
+    open: async (signal?: AbortSignal) => {
+      observed = signal;
+      await gate;
+      return "opened";
+    },
+    close: async (id: string) => {
+      closed.push(id);
+    },
+  };
+  const service = search.createSearch({ ...ports, index } as search.SearchPorts);
+  const candidates = (
+    service as unknown as {
+      candidates: (q: search.ResolvedSearchQuery, signal?: AbortSignal) => Promise<{ ok: boolean }>;
+    }
+  ).candidates;
+  const pending = candidates(query, controller.signal);
+  controller.abort();
+  release();
+  expect((await pending).ok).toBe(false);
+  expect(observed).toBe(controller.signal);
+  expect(closed).toEqual(["opened"]);
+});
+
+it("PITの次ページ待ちで切断されたら後続を読まず最新のPITを閉じる", async () => {
+  const controller = new AbortController();
+  let release!: () => void;
+  let started!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const waiting = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  let observed: AbortSignal | undefined;
+  const closed: string[] = [];
+  let reads = 0;
+  const { ports } = prepare();
+  const index = {
+    ...ports.index,
+    open: async () => "old",
+    read: async (
+      _snapshot: string,
+      _query: search.ResolvedSearchQuery,
+      _after: unknown,
+      _size: number,
+      signal?: AbortSignal,
+    ) => {
+      reads++;
+      if (reads === 1)
+        return { snapshot: "latest", candidates: [{ id: "5", position: [5, "5"] as const }] };
+      observed = signal;
+      started();
+      await gate;
+      if (signal?.aborted) throw Error("cancelled");
+      return { snapshot: "later", candidates: [] };
+    },
+    close: async (id: string) => {
+      closed.push(id);
+    },
+  };
+  const service = search.createSearch({ ...ports, index } as search.SearchPorts, { pageSize: 1 });
+  const candidates = (
+    service as unknown as {
+      candidates: (
+        q: search.ResolvedSearchQuery,
+        signal?: AbortSignal,
+      ) => Promise<{ ok: true; ids: AsyncIterable<string> }>;
+    }
+  ).candidates;
+  const result = await candidates(query, controller.signal);
+  const iterator = result.ids[Symbol.asyncIterator]();
+  expect((await iterator.next()).value).toBe("5");
+  const pending = iterator.next();
+  await waiting;
+  controller.abort();
+  release();
+  await expect(pending).rejects.toBeInstanceOf(Error);
+  expect(observed).toBe(controller.signal);
+  expect(reads).toBe(2);
+  expect(closed).toEqual(["latest"]);
+});

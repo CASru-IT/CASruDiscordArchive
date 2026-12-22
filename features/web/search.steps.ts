@@ -170,7 +170,8 @@ When("保存済みの投稿を検索して結果一覧の途中から該当投�
   const body = (await target.innerText()).match(/展示会の準備メモ（\d+）/)?.[0];
   if (!body) throw Error("開く投稿の本文を特定できません");
   await expect(hit(page, body)).toHaveCount(1);
-  await target.click();
+  await target.dblclick();
+  await expect(modal(page)).toHaveCount(0);
   openedHits.set(page, { term, body });
 });
 

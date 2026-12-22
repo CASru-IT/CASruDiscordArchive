@@ -1,6 +1,6 @@
 # ローカル環境の検証
 
-Node.jsとpnpmは[READMEの指定](../../README.md#ローカルのnodejsを使う場合)に合わせ、リポジトリのルートで `pnpm install --frozen-lockfile` を実行する。DockerとCompose v2以降が必要。macOSまたはLinuxで実行する。
+Node.jsとpnpmは[READMEの指定](../../README.md#ローカルのnodejsを使う場合)に合わせ、リポジトリのルートで `pnpm install --frozen-lockfile` を実行する。Docker Engine 25以降とCompose v2.20.2以降が必要（起動中だけ短い間隔で準備を確かめる設定を使うため）。macOSまたはLinuxで実行する。
 
 ## 普段の環境
 

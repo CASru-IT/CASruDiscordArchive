@@ -64,3 +64,9 @@ article small {
 article[data-highlighted="true"] {
   background: #313025;
 }
+.conversation-status {
+  min-height: 20px;
+  padding: 0 24px;
+  color: var(--muted);
+  font-size: 12px;
+}

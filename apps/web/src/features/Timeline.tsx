@@ -3,6 +3,7 @@ import { History, PanelRight, Trash2 } from "lucide-react";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { CrossfadeText } from "../components/CrossfadeText";
 import { useDialog } from "../components/Dialog";
+import { LoadStatus } from "../components/LoadStatus";
 import { ChannelIcon } from "./ChannelIcon";
 import { EraseMessage } from "./EraseMessage";
 import { MessageHistory } from "./MessageHistory";
@@ -115,6 +116,12 @@ export function Timeline({
         aria-label="メッセージ一覧"
         tabIndex={-1}
       >
+        <div className="conversation-status" role="status" aria-live="polite">
+          <LoadStatus
+            loading="投稿を読み込み中…"
+            result={rows || node.kind === "category" ? "" : undefined}
+          />
+        </div>
         <div ref={list} className="message-list">
           <div className="intro">
             <div className="large-icon">

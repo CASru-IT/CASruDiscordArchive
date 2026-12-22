@@ -1,4 +1,5 @@
 .search-panel {
+  position: relative;
   padding: 12px 18px;
   border-bottom: 1px solid var(--line);
 }
@@ -18,8 +19,15 @@
 .search-panel button:hover {
   background: #222;
 }
-.search-panel ul {
-  list-style: none;
+.search-candidates {
+  position: absolute;
+  z-index: 4;
+  top: 76px;
+  left: 18px;
+  right: 18px;
+  background: #111;
+  border: 1px solid var(--line);
+  border-radius: 8px;
   max-height: 180px;
   overflow-y: auto;
 }

@@ -90,6 +90,11 @@ export function Search({
           role="combobox"
           aria-expanded={view.candidates.open}
           aria-controls="search-candidates"
+          aria-activedescendant={
+            view.candidates.open && view.candidates.items.length
+              ? `search-candidate-${view.candidates.activeIndex}`
+              : undefined
+          }
           onChange={(e) => {
             nav.updateDraft({ query: e.target.value });
             nav.openCandidates(e.target.value);
@@ -115,10 +120,16 @@ export function Search({
         <button type="submit">検索</button>
       </form>
       {view.candidates.open && (
-        <div id="search-candidates" role="listbox" aria-label="検索候補">
+        <div
+          id="search-candidates"
+          role="listbox"
+          aria-label="検索候補"
+          className="search-candidates enter"
+        >
           {view.candidates.items.map((item, i) => (
             <div
               key={item.key}
+              id={`search-candidate-${i}`}
               role="option"
               tabIndex={-1}
               aria-selected={i === view.candidates.activeIndex}
@@ -161,69 +172,6 @@ export function Search({
           );
         })}
       </section>
-      <details className="search-options">
-        <summary>検索条件</summary>
-        <label>
-          <input
-            type="checkbox"
-            checked={view.draft.includeThreads}
-            onChange={(e) => {
-              nav.updateDraft({ includeThreads: e.target.checked });
-              refresh();
-            }}
-          />
-          配下のスレッドを含む
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={view.draft.history}
-            onChange={(e) => {
-              nav.updateDraft({ history: e.target.checked });
-              refresh();
-            }}
-          />
-          編集前の履歴を含む
-        </label>
-        <TextField
-          label="投稿者"
-          value={view.draft.author ?? ""}
-          onChange={(e) => {
-            nav.updateDraft({ author: e.target.value });
-            refresh();
-          }}
-        />
-        <TextField
-          label="投稿ID"
-          value={view.draft.messageId ?? ""}
-          onChange={(e) => {
-            nav.updateDraft({ messageId: e.target.value });
-            refresh();
-          }}
-        />
-        <TextField
-          label="開始日時"
-          type="datetime-local"
-          value={view.draft.from?.slice(0, 16) ?? ""}
-          onChange={(e) => {
-            nav.updateDraft({
-              from: e.target.value ? new Date(e.target.value).toISOString() : undefined,
-            });
-            refresh();
-          }}
-        />
-        <TextField
-          label="終了日時"
-          type="datetime-local"
-          value={view.draft.to?.slice(0, 16) ?? ""}
-          onChange={(e) => {
-            nav.updateDraft({
-              to: e.target.value ? new Date(e.target.value).toISOString() : undefined,
-            });
-            refresh();
-          }}
-        />
-      </details>
       {view.validationError && <p role="alert">{view.validationError}</p>}
       {view.canReturn && view.mode === "conversation" && (
         <button type="button" onClick={back}>

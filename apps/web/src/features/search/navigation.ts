@@ -205,7 +205,9 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
         const fragment = lastFragment(state.draft.query);
         const prefix = state.draft.query.slice(0, state.draft.query.length - fragment.length);
         const value =
-          c.kind === "author" ? `from:${/\s/.test(c.label) ? `"${c.label}"` : c.label} ` : c.label;
+          c.kind === "author"
+            ? `from:${/\s/.test(c.label) ? `"${c.label}"` : c.label} `
+            : `${c.label}${c.label.endsWith(":") ? "" : " "}`;
         state.draft.query = prefix + value;
       }
       state.candidates.open = false;

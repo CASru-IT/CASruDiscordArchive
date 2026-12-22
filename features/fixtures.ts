@@ -15,6 +15,8 @@ export const test = base.extend<
     mergeLog: string[];
     demo: Demo;
     counts: number[];
+    statuses: number[];
+    versions: { statuses: string[]; times: string[] };
     archivedPosts: { id: string; content: string }[];
     coverage: { diff: string; summary: string };
     history: Feedback[];
@@ -77,6 +79,8 @@ export const test = base.extend<
     { timeout: 300000 },
   ],
   counts: async ({}, use) => use([]),
+  statuses: async ({}, use) => use([]),
+  versions: async ({}, use) => use({ statuses: [], times: [] }),
   archivedPosts: async ({}, use) => use([]),
   coverage: async ({}, use) => use({ diff: "", summary: "" }),
   history: async ({}, use) => use([]),

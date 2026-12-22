@@ -31,7 +31,7 @@
 - 1ページ内の投稿・版・添付の予約、最後に走査したID、走査数と新規件数を同時に確定する。追加は新規保存だけ。禁止、先に届いた新着、版や添付の補完は数えない。ファイル本体は確定後に転送する。
 - `running` は実行中、`completed` は件数到達（`limit`）または終端（`end`）。権限を失った対象は `skipped` にしてほかの対象を続ける。取得に失敗して中断した依頼を自動では再開しない。
 
-[取得件数の例](../features/backfill/history.feature)は `pnpm test:bdd`、[スレッドとレート制限の合成応答](../apps/bot/src/history/discord.test.ts)は `pnpm --filter @casru/bot test` で確認する。Dockerを起動して `pnpm bdd:gen && pnpm exec playwright test --project=integration` を実行すると、[件数の追加・中断と再開・添付の補完の結果](../features/backfill/capture.feature)を使い捨ての環境で確かめられる。`pnpm dev:verify` は隔離したDocker環境で[300件から2,300件までの追加](../tools/history.integration.ts)と[100 MBの添付の補完](../tools/files.integration.ts)を確認する。
+[取得件数の例](../features/backfill/history.feature)は `pnpm test:bdd`、[スレッドとレート制限の合成応答](../apps/bot/src/history/discord.test.ts)は `pnpm --filter @casru/bot test` で確認する。Dockerを起動して `pnpm bdd:gen && pnpm exec playwright test --project=integration` を実行すると、[件数の追加・権限や接続の喪失・期限切れ応答・無効な選択と同時再開・添付の補完の結果](../features/backfill/capture.feature)を使い捨ての環境で確かめられる。`pnpm dev:verify` は隔離したDocker環境で[300件から2,300件までの追加](../tools/history.integration.ts)と[100 MBの添付の補完](../tools/files.integration.ts)を確認する。
 
 ## 停止と手動再開
 

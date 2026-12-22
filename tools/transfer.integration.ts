@@ -21,6 +21,7 @@ const file: IncomingFile = {
     if (action === "fail") throw Error("転送失敗の再現");
     return (async function* () {
       yield Buffer.from("A");
+      if (action === "full") throw Object.assign(Error("空き容量不足の再現"), { code: "ENOSPC" });
       writeFileSync("/tmp/transfer.started", String(process.pid));
       while (!existsSync("/tmp/transfer.release")) await wait(50);
       yield Buffer.from("B");
@@ -41,7 +42,7 @@ const post: IncomingObservation = {
 const save = (event: IncomingObservation, source: "live" | "manual") =>
   db.transaction((tx) => persist(tx, event, source, (guild) => readGuild(tx, guild)));
 try {
-  if (action === "hold" || action === "capture" || action === "fail") {
+  if (action === "hold" || action === "capture" || action === "fail" || action === "full") {
     const manual = action !== "hold";
     if (manual) writeFileSync("/tmp/transfer.release", "");
     const { status, transfers } = await save(post, manual ? "manual" : "live");
@@ -59,7 +60,7 @@ try {
       await save(post, "manual"),
     ];
     console.log(results.map((r) => r.status).join(","));
-  } else throw Error("hold / capture / fail / replay");
+  } else throw Error("hold / capture / fail / full / replay");
 } finally {
   await sql.end();
 }

@@ -694,3 +694,27 @@ it("検索後に誤入力しても結果への復帰で入力エラーを破棄�
   expect(nav.snapshot().draft.query).toBe("投稿");
   expect(nav.snapshot().validationError).toBeNull();
 });
+
+it("検索の時間切れと通信障害を異なる案内にする", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const search = vi
+    .fn()
+    .mockResolvedValueOnce({ status: "timeout" })
+    .mockResolvedValueOnce({ status: "unavailable" });
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: { search },
+  });
+  nav.updateDraft({ query: "投稿" });
+  await nav.submit();
+  expect(nav.snapshot().result).toMatchObject({
+    kind: "timeout",
+    message: "検索が時間切れになりました。もう一度検索してください。",
+  });
+  await nav.submit();
+  expect(nav.snapshot().result).toMatchObject({
+    kind: "unavailable",
+    message: "検索サービスに接続できません。もう一度検索してください。",
+  });
+});

@@ -8,19 +8,20 @@
     "test": "vitest run --testTimeout=120000"
   },
   "dependencies": {
-    "fastify": "5.12.10",
-    "@fastify/cookie": "11.1.6",
-    "@fastify/swagger": "9.10.0",
-    "@fastify/rate-limit": "11.3.0",
-    "@fastify/type-provider-typebox": "6.3.1",
-    "typebox": "1.4.10",
-    "@node-rs/argon2": "2.2.2",
-    "drizzle-orm": "0.45.4",
+    "@casru/archive": "workspace:*",
     "@casru/backfill": "workspace:*",
     "@casru/db": "workspace:*",
     "@casru/scope": "workspace:*",
-    "@casru/archive": "workspace:*",
-    "@casru/simulator": "workspace:*"
+    "@casru/search": "workspace:*",
+    "@casru/simulator": "workspace:*",
+    "@fastify/cookie": "11.1.6",
+    "@fastify/rate-limit": "11.3.0",
+    "@fastify/swagger": "9.10.0",
+    "@fastify/type-provider-typebox": "6.3.1",
+    "@node-rs/argon2": "2.2.2",
+    "drizzle-orm": "0.45.4",
+    "fastify": "5.12.10",
+    "typebox": "1.4.10"
   },
   "devDependencies": {
     "@casru/tsconfig": "workspace:*",

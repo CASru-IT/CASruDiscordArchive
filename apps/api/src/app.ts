@@ -41,6 +41,7 @@ import {
 } from "./schemas.js";
 
 type Runtime = {
+  searchPosts: import("@casru/search").SearchService["page"];
   listGaps: () => Promise<CaptureGap[]>;
   listJobs: () => Promise<JobProgress[]>;
   resumeJob: (id: string) => Promise<Resume>;
@@ -172,6 +173,87 @@ export async function buildApp(runtime?: Runtime) {
         .where(eq(sessions.digest, digest(req.cookies[cookieName(req.host)] ?? "")));
       reply.clearCookie(cookieName(req.host), cookieOptions);
       return { ok: true };
+    },
+  );
+  app.post(
+    "/api/search",
+    {
+      bodyLimit: 131072,
+      schema: {
+        headers: writeHeaders,
+        body: t.Object({
+          scope: t.Object({
+            selection: t.Array(
+              t.Object({ guildId: t.String(), nodeId: t.Union([t.String(), t.Null()]) }),
+            ),
+            includeThreads: t.Optional(t.Boolean()),
+          }),
+          condition: t.Any(),
+          includeHistory: t.Optional(t.Boolean()),
+          cursor: t.Optional(t.String()),
+        }),
+        response: {
+          200: t.Object({
+            ok: t.Literal(true),
+            hits: t.Array(
+              t.Object({
+                id: t.String(),
+                guildId: t.String(),
+                channelId: t.String(),
+                author: t.String(),
+                content: t.String(),
+                createdAt: t.String({ format: "date-time" }),
+                deletedAt: t.Union([t.String({ format: "date-time" }), t.Null()]),
+                edited: t.Boolean(),
+              }),
+            ),
+            nextCursor: t.Union([t.String(), t.Null()]),
+            indexPending: t.Boolean(),
+          }),
+          400: ok,
+          401: ok,
+          403: ok,
+          410: t.Object({ ok: t.Literal(false), code: t.Literal("expired") }),
+          422: t.Union([
+            t.Object({ ok: t.Literal(false), code: t.Literal("invalid_cursor") }),
+            t.Object({
+              ok: t.Literal(false),
+              code: t.Literal("invalid_condition"),
+              issues: t.Array(
+                t.Object({ code: t.String(), path: t.String(), message: t.String() }),
+              ),
+            }),
+            t.Object({
+              ok: t.Literal(false),
+              code: t.Literal("invalid_scope"),
+              reason: t.Union([t.Literal("empty"), t.Literal("unknown")]),
+              unknown: t.Array(
+                t.Object({ guildId: t.String(), nodeId: t.Union([t.String(), t.Null()]) }),
+              ),
+            }),
+          ]),
+          503: t.Object({ ok: t.Literal(false), code: t.Literal("unavailable") }),
+          504: t.Object({ ok: t.Literal(false), code: t.Literal("timeout") }),
+        },
+      },
+    },
+    async (req, reply) => {
+      const { cursor, ...criteria } = req.body;
+      const result = await getRuntime().searchPosts(criteria, cursor);
+      if (result.ok) return result;
+      const status =
+        result.code === "expired"
+          ? 410
+          : result.code === "unavailable"
+            ? 503
+            : result.code === "timeout"
+              ? 504
+              : 422;
+      return reply
+        .code(status)
+        .send(
+          result.code === "invalid_condition" ? { ...result, issues: [...result.issues] } : result,
+        );
     },
   );
   app.get("/api/capture-gaps", { schema: { response: { 200: gapList, ...authErrors } } }, () =>

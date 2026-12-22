@@ -12,7 +12,8 @@
     "test": "vitest run --testTimeout=120000"
   },
   "dependencies": {
-    "@casru/archive": "workspace:*"
+    "@casru/archive": "workspace:*",
+    "@casru/scope": "workspace:*"
   },
   "devDependencies": {
     "@casru/tsconfig": "workspace:*",

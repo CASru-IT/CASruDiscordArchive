@@ -24,7 +24,7 @@ module.exports = {
           severity: "error",
           from: { pathNot: prefix },
           to: {
-            path: `${prefix}(?!index\\.ts$|adapters/(?:postgres|volume|opensearch|zip)/index\\.ts$)`,
+            path: `${prefix}(?!index\\.ts$|adapters/(?:postgres|volume|opensearch|zip)/index\\.ts$${pkg === "search" ? "|validation/index\\.ts$" : ""})`,
           },
         },
         {

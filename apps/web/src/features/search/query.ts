@@ -1,4 +1,4 @@
-import { validateSearchCondition } from "@casru/search";
+import { validateSearchCondition } from "@casru/search/validation";
 export type InputCondition =
   | { type: "and" | "or"; clauses: InputCondition[] }
   | { type: "not"; clause: InputCondition }

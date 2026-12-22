@@ -423,3 +423,81 @@ When("不正なIDと日時を検索欄に入力してから有効なIDに直す"
 Then("誤りは送信前に案内され、訂正後は候補がなくてもEnterで検索できる", async ({ page }) => {
   await expect(searchResults(page)).toBeVisible();
 });
+
+const heldSearch = new WeakMap<Page, { release: () => void; term: string }>();
+When(
+  "投稿位置と新しい検索の応答を保留し、投稿を消去してから投稿位置の404を届ける",
+  async ({ page, demo }) => {
+    await sendPost(page, "議事録");
+    await expect
+      .poll(() =>
+        query(
+          demo,
+          "select initialized::text || '|' || (select count(*) from search_outbox)::text from search_indexes where state='active'",
+        ),
+      )
+      .toBe("true|0");
+    const term = await displayedTerm(page);
+    await search(page, term);
+    const target = hit(page, term);
+    await expect(target).toHaveCount(1);
+    let aroundRelease = () => {},
+      searchRelease = () => {},
+      aroundArrived = () => {},
+      searchArrived = () => {};
+    const aroundGate = new Promise<void>((resolve) => {
+      aroundRelease = resolve;
+    });
+    const searchGate = new Promise<void>((resolve) => {
+      searchRelease = resolve;
+    });
+    const aroundReady = new Promise<void>((resolve) => {
+      aroundArrived = resolve;
+    });
+    const searchReady = new Promise<void>((resolve) => {
+      searchArrived = resolve;
+    });
+    let messageId = "";
+    await page.route("**/messages?around=*", async (route) => {
+      messageId = new URL(route.request().url()).searchParams.get("around") ?? "";
+      aroundArrived();
+      await aroundGate;
+      await route.continue();
+    });
+    await target.click();
+    await aroundReady;
+    await page.route("**/api/search", async (route) => {
+      const response = await route.fetch();
+      searchArrived();
+      await searchGate;
+      await route.fulfill({ response });
+    });
+    const input = searchBar(page);
+    await input.fill(term);
+    await input.press("Escape");
+    await input.press("Enter");
+    await searchReady;
+    const response = await request(demo, "DELETE", `guilds/1/channels/111/messages/${messageId}`);
+    expect(response.status).toBe(200);
+    const missing = page.waitForResponse(
+      (r) => r.url().includes("messages?around=") && r.status() === 404,
+    );
+    const refreshed = page.waitForResponse(
+      (r) => r.url().endsWith("/guilds/1/channels/111/messages") && r.status() === 200,
+    );
+    aroundRelease();
+    await missing;
+    await refreshed;
+    heldSearch.set(page, { release: searchRelease, term });
+  },
+);
+Then("遅れた検索応答が届いても消去した投稿は一覧に現れない", async ({ page }) => {
+  const held = heldSearch.get(page);
+  if (!held) throw Error("検索応答が保留されていません");
+  const completed = page.waitForResponse(
+    (r) => r.url().endsWith("/api/search") && r.status() === 200,
+  );
+  held.release();
+  await completed;
+  await expect(searchResults(page)).not.toContainText(held.term);
+});

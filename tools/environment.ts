@@ -70,6 +70,8 @@ export function environment(id: string) {
       for (const file of [secret, adminSecret])
         if (!existsSync(file))
           writeFileSync(file, randomBytes(32).toString("base64url"), { flag: "wx", mode: 0o444 });
+      if (useImage === image && (!services.length || services.includes("search")))
+        compose("build", "search");
       compose("up", "--no-build", "--wait", "--wait-timeout", "210", ...services);
       const address = compose("port", "web", "80");
       if (!/^127\.0\.0\.1:\d+$/.test(address))
@@ -95,7 +97,7 @@ export function environment(id: string) {
       }
       if (existsSync(adminSecret)) unlinkSync(adminSecret);
       if (existsSync(dir)) rmdirSync(dir);
-      for (const tag of [image, `${image}-web`])
+      for (const tag of [image, `${image}-web`, `${image}-search`])
         if (command("docker", "image", "ls", "-q", tag)) command("docker", "image", "rm", tag);
     },
   };

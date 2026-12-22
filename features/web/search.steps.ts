@@ -160,6 +160,37 @@ When("保存済みの投稿を検索して結果一覧の途中から該当投�
   const header = await page.locator(".timeline > header").boundingBox();
   if (!bounds || !header) throw Error("会話の位置が不明です");
   expect(bounds.y).toBeCloseTo(header.y + header.height, 0);
+  await conversation.evaluate((el) => {
+    const baseline = el.getBoundingClientRect();
+    const results = document.querySelector(".search-results");
+    if (!results) throw Error("検索一覧がありません");
+    const check = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.y !== baseline.y || rect.height !== baseline.height)
+        el.setAttribute("data-shift", "conversation");
+      const row = results.querySelector(".search-hit");
+      const title = results.querySelector(".results-title");
+      if (
+        row &&
+        title &&
+        Math.abs(row.getBoundingClientRect().top - title.getBoundingClientRect().bottom) > 1
+      )
+        el.setAttribute("data-shift", "result");
+    };
+    const resize = new ResizeObserver(check);
+    resize.observe(el);
+    const mutations = new MutationObserver(check);
+    mutations.observe(results, { childList: true, subtree: true, attributes: true });
+    el.addEventListener(
+      "stop-measuring",
+      () => {
+        check();
+        resize.disconnect();
+        mutations.disconnect();
+      },
+      { once: true },
+    );
+  });
   const before = await page.getByRole("article").last().boundingBox();
   await searchBar(page).fill("議事録");
   await expect(candidateList(page)).toBeVisible();
@@ -181,6 +212,8 @@ When("保存済みの投稿を検索して結果一覧の途中から該当投�
   await expect(searchResults(page).getByRole("heading", { name: /検索結果/ })).toContainText(
     "100件を表示",
   );
+  await conversation.dispatchEvent("stop-measuring");
+  expect(await conversation.getAttribute("data-shift")).toBeNull();
   await button(page, "続きを読み込む").click();
   await expect(hit(page, term)).toHaveCount(count);
   const list = searchResults(page);
@@ -507,6 +540,9 @@ When(
     });
     await target.click();
     await aroundReady;
+    const refreshed = page.waitForResponse(
+      (r) => r.url().endsWith("/guilds/1/channels/111/messages") && r.status() === 200,
+    );
     await page.route("**/api/search", async (route) => {
       const response = await route.fetch();
       searchArrived();
@@ -522,9 +558,6 @@ When(
     expect(response.status).toBe(200);
     const missing = page.waitForResponse(
       (r) => r.url().includes("messages?around=") && r.status() === 404,
-    );
-    const refreshed = page.waitForResponse(
-      (r) => r.url().endsWith("/guilds/1/channels/111/messages") && r.status() === 200,
     );
     aroundRelease();
     await missing;
@@ -1372,6 +1405,7 @@ async function openExpandingConversation(page: Page, demo: Parameters<typeof sig
 }
 When("多数の投稿を検索し会話の展開中に該当投稿を取得する", async ({ page, demo }) => {
   const conversation = await openExpandingConversation(page, demo);
+  const bounds = await conversation.boundingBox();
   for (const fraction of [0.5, 0.75, 0.95]) {
     await conversation.evaluate((el, fraction) => {
       const animation = el
@@ -1387,6 +1421,7 @@ When("多数の投稿を検索し会話の展開中に該当投稿を取得す�
           requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
         ),
     );
+    expect(await conversation.boundingBox()).toEqual(bounds);
     const position = await highlighted(page).evaluate((el) => {
       const target = el.getBoundingClientRect();
       const parent = el.closest(".conversation")?.getBoundingClientRect();

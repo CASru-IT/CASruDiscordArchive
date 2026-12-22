@@ -30,7 +30,7 @@
 
 ## 検索結果の受け渡し
 
-未実装。画面とZIPは `@casru/search` の同じ検索処理を使い、範囲の解決・条件の検証・索引の読み出し・正本照合を別々に作らない。画面は `page` で1ページずつ、ZIPは `list` で全件のIDを順に受け取る。[結果の例](../features/search/results.feature)と[管理APIの例](../features/api/search.feature)を仕様とする。
+画面とZIPは `@casru/search` の同じ検索処理を使い、範囲の解決・条件の検証・索引の読み出し・正本照合を別々に作らない。画面は `page` で1ページずつ、ZIPは `list` で全件のIDを順に受け取る。[結果の例](../features/search/results.feature)と[管理APIの例](../features/api/search.feature)を仕様とする。
 
 管理APIは `POST /api/search`。[管理者認証](operations/admin.md#認証と失効)と `x-casru: 1` が必要で、本文は1MiBまで。条件が不正なら画面もZIPも索引を読まずに断り、`issues` の理由コードと場所は[検証](../packages/search/src/domain/query.ts)の結果をそのまま返す。語句の合計超過は `max_total_text_exceeded`、場所は条件全体を指す `condition` になる。
 
@@ -105,7 +105,7 @@ ZIPの中身は次の3種類。元のファイル名はJSONだけに残し、ZIP
 
 切断時はPIT取得・ページ取得とDBの処理に中断を伝え、取得済みの最新PIT、一時表、専用接続を解放する。PIT作成要求がサーバーで処理された後、IDの応答を受け取る前に通信が切れた場合、そのIDを指定した削除はできない。未回収のPITはOpenSearchの保持期限2分で失効する。PIT削除の通信には15秒の上限を設ける。
 
-検索は通常の一覧と同じKuromojiによる候補判定を使う。正規表現の候補・長文に対する正本判定は後続の検索機能で追加し、一覧と出力で共有する。
+検索ZIPは、開始時のDBスナップショットと、その後に固定したPITの候補を照合する。通常検索と同じKuromojiの候補判定と、正規表現を含む条件の同一版・長文の正本判定を共有する。DB固定後からPIT固定前に索引から消えた投稿は候補に含まれない。索引反映待ちの有無は一覧と同じ indexPending に示す。DB固定後に消去された真の一致がPITに残っていれば、同じIDを再取得していても出力を中断する。
 
 ## 検索と出力の照合例
 

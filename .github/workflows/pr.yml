@@ -57,7 +57,10 @@ jobs:
         continue-on-error: true
         env:
           SUITE: ${{ matrix.suite }}
-        run: node tools/coverage.ts pack "$SUITE"
+        # On Linux the containers' user owns its records and hides them from the runner.
+        run: |
+          if [ -d coverage/raw ]; then sudo chmod -R a+rX coverage/raw; fi
+          node tools/coverage.ts pack "$SUITE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: github.event_name == 'pull_request' && matrix.suite != 'dev-verify'
         continue-on-error: true

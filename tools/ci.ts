@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { attempt } from "./coverage-record.ts";
 import type { Revision } from "./cycle.ts";
 import { command } from "./environment.ts";
 import { evaluate, impact, linked } from "./policy.ts";
@@ -107,13 +108,12 @@ if (run.check) {
 }
 if (run.check && coverage) {
   // Repeat after the checks passed: measuring must never change their result.
-  try {
+  const finished = attempt(coverage, () => {
     pnpm("build:maps");
     process.env.GHERKIN_COVERAGE = coverage;
     pnpm("test:bdd");
-  } catch {
-    console.warn("::warning::シナリオの通過を計測できませんでした");
-  }
+  });
+  if (!finished) console.warn("::warning::シナリオの通過を計測できませんでした");
 }
 if (coverage && (run.ui || run.integration)) process.env.GHERKIN_COVERAGE = coverage;
 if (run.ui) {

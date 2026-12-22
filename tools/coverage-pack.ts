@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { eachMapping, type SourceMapInput, TraceMap } from "@jridgewell/trace-mapping";
+import { incomplete } from "./coverage-record.ts";
 
 // [line, column, reached] in the original TypeScript. One layout exists per compiled form.
 export type Point = [line: number, column: number, reached: boolean];
@@ -63,20 +64,24 @@ function add(files: Pack["files"], script: Script, map: Cached, roots: string[])
   return found.size > 0;
 }
 
-export function pack(raw: string, suite: string, roots: string[]): Pack {
+// Give the containers' root when the suite uses them: records from the host alone are not whole.
+export function pack(raw: string, suite: string, roots: string[], container?: string): Pack {
   const files: Pack["files"] = {};
   const names = readdirSync(raw);
   let records = 0;
+  let contained = !container;
   for (const name of names.filter((n) => /^coverage-.*\.json$/.test(n))) {
     const { result, "source-map-cache": maps = {} } = JSON.parse(
       readFileSync(join(raw, name), "utf8"),
     ) as Raw;
     let used = false;
+    if (container && result.some((s) => s.url.startsWith(`file://${container}/`))) contained = true;
     for (const script of result) {
       const map = maps[script.url];
       if (map && relative(script.url, roots) && add(files, script, map, roots)) used = true;
     }
     if (used) records++;
   }
+  if (incomplete(raw) || !contained) records = 0;
   return { suite, records, killed: names.filter((n) => n.startsWith("killed-")).length, files };
 }

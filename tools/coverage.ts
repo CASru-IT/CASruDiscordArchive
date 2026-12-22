@@ -19,7 +19,8 @@ if (command === "pack" && target) {
   else {
     const { pack } = await import("./coverage-pack.ts");
     // Containers build the same tree under /app.
-    const result = pack(raw, target, ["/app", process.cwd()]);
+    const container = target === "check" ? undefined : "/app";
+    const result = pack(raw, target, ["/app", process.cwd()], container);
     mkdirSync(packs, { recursive: true });
     writeFileSync(resolve(packs, `${target.replace("/", "-")}.json`), JSON.stringify(result));
     console.log(

@@ -79,7 +79,7 @@ export function summarize(
   if (!changed.size) return `${heading}\n\nAPI・Bot・共通パッケージのコードに変更はありません。\n`;
   const absent = expected.filter((suite) => !packs.find((p) => p.suite === suite)?.records);
   if (absent.length)
-    return `${heading}\n\n**計測できず**: ${absent.join("、")} の記録がありません。未通過の分岐は判定していません。\n`;
+    return `${heading}\n\n**計測できず**: ${absent.join("、")} の記録がないか、途中までです。未通過の分岐は判定していません。\n`;
   const files = collect(packs);
   const rows: string[] = [];
   const unseen: string[] = [];
@@ -115,7 +115,7 @@ export function summarize(
       ? `次のファイルはどのシナリオも読み込んでいません。型だけのファイルでなければ、シナリオの不足を確かめてください。\n\n${unseen.map((path) => `- \`${path}\``).join("\n")}`
       : "",
     killed
-      ? `シナリオがコンテナを${killed}回強制終了しました。その記録は残らないため、上の一覧には実際には通過した分岐も含まれることがあります。`
+      ? `シナリオがBotやAPIの処理を${killed}回強制終了しました。その記録は残らないため、上の一覧には実際には通過した分岐も含まれることがあります。`
       : "",
     `読み込まれたコード全体の通過: ${total ? Math.floor((passed / total) * 100) : 0}%（目標値ではなく、合否にも使いません）`,
   ]

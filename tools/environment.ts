@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { noteKill } from "./coverage-record.ts";
 
 const root = process.cwd();
 const workspace = createHash("sha256").update(root).digest("hex").slice(0, 10);
@@ -30,10 +31,12 @@ export function environment(id: string) {
   const files = ["compose.yaml", ...(coverage ? ["compose.coverage.yaml"] : [])];
   let searchUrl = "";
   let activeImage = image;
+  // Call this after killing a measured process by any other means than compose kill.
+  const lost = () => {
+    if (coverage) noteKill(coverage);
+  };
   const compose = (...args: string[]) => {
-    // A killed process cannot write its record.
-    if (coverage && args[0] === "kill")
-      writeFileSync(resolve(coverage, `killed-${randomBytes(4).toString("hex")}`), "");
+    if (args[0] === "kill" && args.some((arg) => arg === "bot" || arg === "api")) lost();
     return execFileSync(
       "docker",
       [
@@ -61,6 +64,7 @@ export function environment(id: string) {
   };
   const down = () => compose("down");
   return {
+    lost,
     dir,
     id,
     image,
@@ -117,7 +121,11 @@ export function environment(id: string) {
       if (id === "dev") throw Error("通常環境のデータを削除できません");
       if (existsSync(secret)) {
         // Records are written when the processes exit.
-        if (coverage) compose("stop", "web", "api", "bot");
+        try {
+          if (coverage) compose("stop", "web", "api", "bot");
+        } catch {
+          console.warn("通過の記録を書き終える前に環境を破棄します");
+        }
         compose("down", "--volumes");
         unlinkSync(secret);
       }

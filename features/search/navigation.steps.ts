@@ -151,7 +151,6 @@ async function setup(key: object, outcome?: SearchOutcome) {
             createdAt: "2026-05-01T10:00:00.000Z",
             edited: true,
             deletedAt: null,
-            matchedRevision: 1,
           },
         ],
         total: 2,
@@ -338,7 +337,7 @@ Then("全体へ広げず、範囲の選択を促す訂正案内が出て検索�
 });
 
 Given(
-  "サーバーAの「雑談」を開いて過去版一致と削除済み投稿を含む「学祭」を検索している",
+  "サーバーAの「雑談」を開いて履歴を含め編集済みと削除済み投稿を「学祭」で検索している",
   async ({ search }) => {
     const { state } = await setup(search);
     state.nav.updateDraft({
@@ -361,7 +360,7 @@ When("結果一覧を途中までスクロールして別スレッドの投稿�
 });
 
 Then(
-  "過去版一致とDiscordで削除済みを区別でき、該当スレッドの投稿が強調されて検索結果へ戻れる",
+  "編集済みとDiscordで削除済みを区別でき、該当スレッドの投稿が強調されて検索結果へ戻れる",
   ({ search }) => {
     const state = ctx(search);
     expect(state.opened).toEqual({ guildId: "1", channelId: "12", messageId: "1002" });
@@ -372,7 +371,8 @@ Then(
     expect(view.result.kind).toBe("ok");
     if (view.result.kind === "ok") {
       expect(view.result.hits[0]?.deletedAt).not.toBeNull();
-      expect(view.result.hits[1]?.matchedRevision).toBe(1);
+      expect(view.result.hits[1]?.edited).toBe(true);
+      expect(state.requests.at(-1)?.draft.history).toBe(true);
     }
   },
 );

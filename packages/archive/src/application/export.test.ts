@@ -9,6 +9,8 @@ type ExportApi = {
       listPlaceMessageIds: (places: CapturePlace[]) => AsyncIterable<string>;
       readMessage: (id: string) => Promise<Record<string, unknown> | undefined>;
       exists: (id: string) => Promise<boolean>;
+      // Optional batch check over every post sent so far, so large exports avoid one query per post.
+      anyErased?: (ids: ReadonlySet<string>) => Promise<boolean>;
       openFile: (key: string) => Promise<AsyncIterable<Uint8Array> | undefined>;
       zipper: {
         open: (signal: AbortSignal) => {
@@ -282,6 +284,56 @@ it("添付本体の送出直前に投稿が消去された場合、事象ベー�
   expect(flags.emitted.has("manifest.json")).toBe(false);
   expect(flags.aborted).toBe(true);
   expect(flags.finished).toBe(false);
+});
+
+it("送出済みの投稿をまとめて確かめるポートがあれば1件ずつ問い合わせず、消去を検知したら中断する", async () => {
+  const entries = new Map<string, Buffer>();
+  const flags = { aborted: false, finished: false, emitted: new Map<string, Buffer[]>() };
+  const at = new Date("2026-03-01T00:00:00Z");
+  const ids = ["70", "71", "72"];
+  const checked: string[][] = [];
+  const exists = vi.fn(async () => true);
+  const { output } = await exportArchive()(
+    {
+      listGuilds: async () => [sampleGuild],
+      async *listPlaceMessageIds() {
+        yield* ids;
+      },
+      readMessage: async (id) => ({
+        id,
+        guildId: "1",
+        channelId: "11",
+        author: "葵",
+        createdAt: at,
+        deletedAt: null,
+        current: 1,
+        reference: null,
+        versions: [{ revision: 1, at, current: true, content: `id:${id}`, attachments: [] }],
+      }),
+      exists,
+      // Post 70 is erased while 72 is being prepared, after its own body has been sent.
+      anyErased: async (sent) => {
+        checked.push([...sent]);
+        return sent.has("72");
+      },
+      openFile: async () => undefined,
+      zipper: memoryZipper(entries, flags),
+    },
+    { mode: "hierarchy", selection: [{ guildId: "1", nodeId: "11" }] },
+  );
+  await expect(
+    (async () => {
+      for await (const _ of output) {
+        // drain
+      }
+    })(),
+  ).rejects.toMatchObject({ name: "ExportAbortedError", reason: "erased" });
+  expect(checked.at(-1)).toEqual(ids);
+  expect(exists).not.toHaveBeenCalled();
+  const emitted = Buffer.concat(flags.emitted.get("messages.json") ?? []).toString("utf8");
+  expect(emitted).toContain("id:71");
+  expect(emitted).not.toContain("id:72");
+  expect(flags.emitted.has("manifest.json")).toBe(false);
 });
 
 it("実ファイル読み取りエラーに含まれるローカルパス・内部キー・一時URLを送出エラーへ漏らさない", async () => {

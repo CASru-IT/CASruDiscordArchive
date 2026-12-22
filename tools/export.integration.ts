@@ -289,6 +289,32 @@ try {
   assert.equal(fullText.includes(lostRow.key), false);
   assert.equal(fullText.includes(password), false);
 
+  // 送出済みの投稿をまとめて確かめるポートは、関係のない消去では中断させず、対象の消去だけを検知する
+  const erasureGuard = (postgres as Record<string, unknown>).erasureGuard as
+    | ((dbConn: typeof db) => (ids: ReadonlySet<string>) => Promise<boolean>)
+    | undefined;
+  assert.equal(typeof erasureGuard, "function", "erasureGuard が公開されていること");
+  if (!erasureGuard) throw Error("消去の確認ポートが未実装です");
+  const guardedId = "9421";
+  await save({
+    kind: "create",
+    guildId,
+    channelId,
+    id: guardedId,
+    author: "合成",
+    content: "送出済みの本文",
+    createdAt: new Date(Date.now() + 5500).toISOString(),
+    reference: null,
+    attachments: [],
+  });
+  const related = erasureGuard(db);
+  const unrelated = erasureGuard(db);
+  assert.equal(await related(new Set(["9", guardedId])), false);
+  assert.equal(await unrelated(new Set(["9"])), false);
+  await postgres.erase(db, storage, guildId, channelId, guardedId, false);
+  assert.equal(await related(new Set(["9", guardedId])), true);
+  assert.equal(await unrelated(new Set(["9"])), false);
+
   // 4. 実DBで出力中の消去が起きたら送出を中断し、消去済み本文を送出しないことを検証する
   const abortTarget = "9420";
   await save({

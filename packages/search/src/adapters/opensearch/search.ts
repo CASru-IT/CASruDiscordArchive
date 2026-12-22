@@ -36,10 +36,18 @@ export function searchIndex(
     }
   }
   function shards(data: Record<string, any>) {
+    const counts = data._shards;
+    const count = (value: unknown): value is number =>
+      typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
     if (
-      !data._shards ||
-      data._shards.failed !== 0 ||
-      data._shards.successful !== data._shards.total
+      !counts ||
+      !count(counts.total) ||
+      !count(counts.successful) ||
+      !count(counts.failed) ||
+      (counts.skipped !== undefined &&
+        (!count(counts.skipped) || counts.skipped > counts.successful)) ||
+      counts.failed !== 0 ||
+      counts.successful !== counts.total
     )
       throw new SearchError("unavailable");
   }

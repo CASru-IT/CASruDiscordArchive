@@ -86,24 +86,56 @@ it("検索欄の論理式と正規表現をAPIの条件として渡す", async (
   }
 });
 it("APIが返す条件の訂正理由を表示できる", async () => {
-  const fetcher = vi
-    .spyOn(globalThis, "fetch")
-    .mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          ok: false,
-          code: "invalid_condition",
-          issues: [
-            { code: "invalid_regex", path: "condition", message: "正規表現を確認してください" },
-          ],
-        }),
-        { status: 422 },
-      ),
-    );
+  const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        ok: false,
+        code: "invalid_condition",
+        issues: [
+          { code: "invalid_regex", path: "condition", message: "正規表現を確認してください" },
+        ],
+      }),
+      { status: 422 },
+    ),
+  );
   try {
     expect(await searchGateway(request)).toMatchObject({
       status: "rejected",
       reason: "正規表現を確認してください",
+    });
+  } finally {
+    fetcher.mockRestore();
+  }
+});
+it("投稿者候補を検索対象の階層とスレッド指定で取得する", async () => {
+  const fetcher = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValue(
+      new Response(JSON.stringify({ authors: [{ name: "佐藤", guildIds: ["1", "2"] }] }), {
+        status: 200,
+      }),
+    );
+  try {
+    const { searchAuthors } = await import("./gateway");
+    expect(
+      await searchAuthors(
+        [
+          { guildId: "1", nodeId: "11" },
+          { guildId: "2", nodeId: "21" },
+        ],
+        false,
+        "佐",
+      ),
+    ).toEqual([{ name: "佐藤", guildIds: ["1", "2"] }]);
+    expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).toEqual({
+      scope: {
+        selection: [
+          { guildId: "1", nodeId: "11" },
+          { guildId: "2", nodeId: "21" },
+        ],
+        includeThreads: false,
+      },
+      query: "佐",
     });
   } finally {
     fetcher.mockRestore();

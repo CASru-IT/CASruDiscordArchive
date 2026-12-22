@@ -1,4 +1,4 @@
-import { createSearch, type SearchCriteria, type SearchPorts } from "@casru/search";
+import { createSearch, type SearchCriteria, SearchError, type SearchPorts } from "@casru/search";
 import { expect, it } from "vitest";
 import * as api from "./app.js";
 
@@ -31,7 +31,7 @@ const input = {
   condition: { type: "text", value: "学祭" },
 };
 
-it.each(["invalid", "empty", "db"] as const)(
+it.each(["invalid", "empty", "db", "pending", "timeout"] as const)(
   "検索ZIPは実検索サービスと同じ失敗を返す: %s",
   async (failure) => {
     const guilds = async () => {
@@ -40,10 +40,16 @@ it.each(["invalid", "empty", "db"] as const)(
     };
     const ports: SearchPorts = {
       guilds,
-      pending: async () => false,
+      pending: async () => {
+        if (failure === "pending") throw Error("private database");
+        return false;
+      },
       posts: async () => [],
       index: {
-        open: async () => "pit",
+        open: async () => {
+          if (failure === "timeout") throw new SearchError("timeout");
+          return "pit";
+        },
         read: async (snapshot) => ({ snapshot, candidates: [] }),
         close: async () => {},
       },
@@ -100,7 +106,9 @@ it.each(["invalid", "empty", "db"] as const)(
         cookies: { casru_session_8123: "synthetic" },
         payload: request,
       });
-      expect(response.statusCode).toBe(failure === "db" ? 503 : 422);
+      expect(response.statusCode).toBe(
+        failure === "timeout" ? 504 : failure === "db" || failure === "pending" ? 503 : 422,
+      );
       expect(response.json()).toEqual(expected);
     } finally {
       await app.close();

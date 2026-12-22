@@ -3,6 +3,8 @@ import { test as base, createBdd } from "playwright-bdd";
 import { buildApp } from "../apps/api/src/app.js";
 import type { Feedback } from "../tools/confirmation.ts";
 import { environment, sessionId } from "../tools/environment.ts";
+import type { Demo } from "./deployment.ts";
+
 export const test = base.extend<
   {
     search: { id: string; versions: { body: string; file: string }[]; document?: unknown };
@@ -11,12 +13,13 @@ export const test = base.extend<
     gate: import("../tools/registration.ts").Gate;
     mergeLog: string[];
     delegation: Record<string, unknown>[];
-    demo: { env: ReturnType<typeof environment>; messageId?: string | null; url: string };
+    demo: Demo;
+    archivedPosts: { id: string; content: string }[];
     history: Feedback[];
     policy: { errors: string[]; warnings: string[] };
     discord: { event?: unknown };
     healthUrl: string;
-    exchange: { response?: APIResponse };
+    exchange: { response?: APIResponse; status?: number };
     archive: { blocked: Set<string>; calls: number; results: string[] };
     scope: { guild?: import("../packages/scope/src/index.js").Guild; selected?: string[] };
   },
@@ -52,6 +55,7 @@ export const test = base.extend<
     },
     { timeout: 300000 },
   ],
+  archivedPosts: async ({}, use) => use([]),
   history: async ({}, use) => use([]),
   policy: async ({}, use) => use({ errors: [], warnings: [] }),
   discord: async ({}, use) => use({}),

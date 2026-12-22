@@ -3,6 +3,7 @@ export function suite(name: string | undefined) {
   if (
     name !== undefined &&
     name !== "check" &&
+    name !== "integration" &&
     name !== "dev-verify" &&
     (!part || Number(part[1]) > Number(part[2]))
   )
@@ -10,6 +11,7 @@ export function suite(name: string | undefined) {
   return {
     check: name === undefined || name === "check",
     ui: name === undefined || !!part,
+    integration: name === undefined || name === "integration",
     verify: name === undefined || name === "dev-verify",
     shard: part ? [`--shard=${part[1]}/${part[2]}`] : [],
   };

@@ -179,6 +179,8 @@ it("検索の失効後に返ってきた保存先では別の範囲を送信し�
   expect(ticket).toBeTruthy();
   controller.clearSearch();
   controller.toggle("1", "3");
-  await controller.start(ticket);
+  if (!ticket) throw Error("保存先の選択を開始できません");
+  const complete: (token: typeof ticket) => Promise<boolean> = controller.start;
+  await complete(ticket);
   expect(fetcher).not.toHaveBeenCalled();
 });

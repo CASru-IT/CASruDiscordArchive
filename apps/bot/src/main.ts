@@ -78,7 +78,7 @@ const stopIndexing = searchUrl
         },
         write: async (doc, sequence) => {
           const { active, building } = await catalog.current();
-          const generation = await indexGeneration(searchUrl, active.name);
+          const generation = await indexGeneration(searchUrl, active.name, { sequence });
           if (generation === "missing" && !building?.initialized)
             throw Error("参照先の索引がありません");
           const writes: Promise<void>[] = [];

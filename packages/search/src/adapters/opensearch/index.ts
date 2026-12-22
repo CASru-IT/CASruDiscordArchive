@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Write } from "../../application/sync.js";
 import { versionFingerprint } from "../../application/version-fingerprint.js";
+import type { SearchDocument } from "../../domain/document.js";
 import { definition } from "./mapping.js";
 
 export { buildVersionQuery } from "./query.js";
@@ -36,6 +37,43 @@ export async function createIndex(base: string, name: string) {
     throw Error("索引の作成を確認できませんでした");
 }
 
+export function indexDocument(
+  document: SearchDocument,
+  generation: "current" | "legacy" | "oldest" = "current",
+) {
+  const legacy = generation !== "current";
+  const indexed =
+    document.erased || legacy
+      ? document
+      : {
+          ...document,
+          contentPattern: document.versions.map((version) => version.content),
+          contentPatternUnsafe: document.versions.some((version) => version.content.includes("\n")),
+          versions: document.versions.map((version) => {
+            const contentLong = Buffer.byteLength(version.content, "utf8") > 32766;
+            return {
+              ...version,
+              contentLong,
+              contentFingerprint: versionFingerprint(version),
+              ...(!contentLong && { contentExact: version.content }),
+            };
+          }),
+        };
+  const compatible =
+    generation === "oldest" && !indexed.erased
+      ? {
+          ...indexed,
+          versions: indexed.versions.map(({ revision, at, content, files }) => ({
+            revision,
+            at,
+            content,
+            files: files.map(({ id, name, size }) => ({ id, name, size })),
+          })),
+        }
+      : indexed;
+  return compatible;
+}
+
 export function writer(
   base: string,
   names: readonly string[],
@@ -49,37 +87,10 @@ export function writer(
   const targets = [...new Set(names)].map((name) => endpoint(base, name));
   return async (document, sequence) => {
     if (sequence < 0n || sequence > 9223372036854775807n) throw Error("依頼番号が範囲外です");
-    const indexed =
-      document.erased || legacy
-        ? document
-        : {
-            ...document,
-            contentPattern: document.versions.map((version) => version.content),
-            contentPatternUnsafe: document.versions.some((version) =>
-              version.content.includes("\n"),
-            ),
-            versions: document.versions.map((version) => {
-              const contentLong = Buffer.byteLength(version.content, "utf8") > 32766;
-              return {
-                ...version,
-                contentLong,
-                contentFingerprint: versionFingerprint(version),
-                ...(!contentLong && { contentExact: version.content }),
-              };
-            }),
-          };
-    const compatible =
-      legacy === "oldest" && !indexed.erased
-        ? {
-            ...indexed,
-            versions: indexed.versions.map(({ revision, at, content, files }) => ({
-              revision,
-              at,
-              content,
-              files: files.map(({ id, name, size }) => ({ id, name, size })),
-            })),
-          }
-        : indexed;
+    const compatible = indexDocument(
+      document,
+      legacy === "oldest" ? "oldest" : legacy ? "legacy" : "current",
+    );
     const body = JSON.stringify(compatible);
     const signal = AbortSignal.timeout(10000);
     const results = await Promise.allSettled(
@@ -126,11 +137,32 @@ export class InvalidIndex extends Error {}
 export async function indexGeneration(
   base: string,
   name: string,
+  options?: { sequence: bigint; request?: typeof fetch; report?: (notice: Notice) => void },
 ): Promise<"current" | "legacy" | "oldest" | "missing"> {
   const url = endpoint(base, name);
   url.pathname += "/_mapping";
-  const response = await fetch(url, { signal: AbortSignal.timeout(5000), redirect: "error" });
+  let response: Response;
+  try {
+    response = await (options?.request ?? fetch)(url, {
+      signal: AbortSignal.timeout(5000),
+      redirect: "error",
+    });
+  } catch {
+    if (options)
+      (options.report ?? ((notice) => console.error("検索更新失敗", notice)))({
+        kind: "transport",
+        status: null,
+        sequence: options.sequence.toString(),
+      });
+    throw Error("索引世代を確認できませんでした");
+  }
   if (!response.ok) {
+    if (options && response.status !== 404)
+      (options.report ?? ((notice) => console.error("検索更新失敗", notice)))({
+        kind: response.status === 429 || response.status >= 500 ? "unavailable" : "configuration",
+        status: response.status,
+        sequence: options.sequence.toString(),
+      });
     await response.body?.cancel();
     if (response.status === 404) return "missing";
     throw new InvalidIndex();

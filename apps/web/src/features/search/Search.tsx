@@ -134,6 +134,20 @@ export function Search({
         pendingRestore.current = null;
     });
   };
+  const searchStatus = view.loading
+    ? "検索中…"
+    : view.result.kind === "ok"
+      ? view.result.indexLag
+        ? "検索への反映を待っている投稿があります。"
+        : view.result.empty
+          ? "該当する投稿はありません。"
+          : view.result.hits.length === 0 && view.result.nextCursor
+            ? "続きを読み込んでください。"
+            : ""
+      : view.result.kind === "idle"
+        ? ""
+        : view.result.message;
+  const searchError = view.result.kind !== "ok" && view.result.kind !== "idle";
   return (
     <div className="search-panel">
       <form
@@ -274,11 +288,11 @@ export function Search({
         >
           検索を閉じる
         </button>
-        {view.loading && <p role="status">検索中…</p>}
+        <p className="search-status" role={searchError ? "alert" : "status"} aria-atomic="true">
+          <CrossfadeText>{searchStatus}</CrossfadeText>
+        </p>
         {view.result.kind === "ok" && (
           <>
-            {view.result.indexLag && <p>検索への反映を待っている投稿があります。</p>}
-            {view.result.empty && <p>該当する投稿はありません。</p>}
             {view.result.hits.map((hit) => (
               <button
                 className="search-hit"
@@ -318,9 +332,6 @@ export function Search({
               </button>
             )}
           </>
-        )}
-        {view.result.kind !== "idle" && view.result.kind !== "ok" && (
-          <p role="alert">{view.result.message}</p>
         )}
       </section>
     </div>

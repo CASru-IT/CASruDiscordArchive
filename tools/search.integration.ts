@@ -1064,7 +1064,7 @@ try {
   }
 
   // 実PITを使い、取得・次ページ待ちでクライアントを切断して資源を確認する。
-  for (const stage of ["open", "page"] as const) {
+  for (const stage of ["open", "page", "snapshot", "msearch"] as const) {
     let resume!: () => void;
     let reached!: () => void;
     let cancelled!: () => void;
@@ -1081,7 +1081,26 @@ try {
     const guardReleased = new Promise<void>((resolve) => {
       released = resolve;
     });
-    const actual = searchIndex(base, async () => activeName);
+    let msearchSignal: AbortSignal | undefined;
+    const actual = searchIndex(base, async () => activeName, {
+      request: async (input, init) => {
+        if (
+          stage === "msearch" &&
+          new URL(input instanceof Request ? input.url : input).pathname === "/_msearch"
+        ) {
+          msearchSignal = init?.signal ?? undefined;
+          reached();
+          await gate;
+          throw Error("controlled msearch ended");
+        }
+        return fetch(input, init);
+      },
+    });
+    const lock = stage === "snapshot" ? await sql.reserve() : undefined;
+    if (lock) {
+      await lock`begin`;
+      await lock`lock table revisions in access exclusive mode`;
+    }
     let latest = "";
     const closed: string[] = [];
     const cancellableIndex = {
@@ -1156,7 +1175,10 @@ try {
     const stalled = new Promise<never>((_, reject) => {
       failTimeout = reject;
     });
-    const timer = setTimeout(() => failTimeout(Error("切断後の解放が完了しません")), 30000);
+    const timer = setTimeout(
+      () => failTimeout(Error("切断後の解放が完了しません")),
+      stage === "snapshot" ? 5000 : 30000,
+    );
     try {
       const request = fetch(`${address}/api/exports`, {
         method: "POST",
@@ -1170,13 +1192,33 @@ try {
           mode: "search",
           selection: [{ guildId: a, nodeId: boundaryChannel }],
           includeThreads: false,
-          condition: { type: "text", value: "境界試験" },
+          condition:
+            stage === "snapshot" || stage === "msearch"
+              ? {
+                  type: "and",
+                  clauses: [
+                    { type: "regex", value: "境界試験" },
+                    { type: "text", value: "境界試験" },
+                  ],
+                }
+              : { type: "text", value: "境界試験" },
         }),
       });
       void request.catch(() => {});
-      await Promise.race([entered, stalled]);
+      if (stage === "snapshot") {
+        let waiting = false;
+        while (!waiting) {
+          const rows = await Promise.race([
+            sql`select wait_event_type = 'Lock' as waiting from pg_stat_activity where pid = ${guardBackend}`,
+            stalled,
+          ]);
+          waiting = !!rows[0]?.waiting;
+        }
+      } else await Promise.race([entered, stalled]);
       disconnect.abort();
       await Promise.race([serverCancelled, stalled]);
+      if (stage === "msearch")
+        assert.equal(msearchSignal?.aborted, true, "切断がmsearchに伝わること");
       resume();
       await Promise.race([guardReleased, stalled]);
       assert.ok(guardBackend > 0);
@@ -1189,7 +1231,7 @@ try {
         connected = !!rows[0]?.exists;
       }
       assert.equal(zipOpened, 0, "切断後にZIPを起動しないこと");
-      if (stage === "page") {
+      if (stage !== "open") {
         assert.deepEqual(closed, [latest], "最新PITを解放すること");
         await assert.rejects(
           actual.read(
@@ -1209,6 +1251,10 @@ try {
       clearTimeout(timer);
       disconnect.abort();
       resume();
+      if (lock) {
+        await lock`rollback`;
+        lock.release();
+      }
       await app.close();
     }
   }

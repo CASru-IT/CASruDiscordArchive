@@ -626,3 +626,33 @@ it.each(["open", "read"] as const)("PITの%s通信へ呼び出し側の切断を
   await expect(pending).rejects.toMatchObject({ code: "timeout" });
   expect(actualSignal?.aborted).toBe(true);
 });
+
+it("正規表現と形態素の版照合中に切断したらmsearch通信を中断する", async () => {
+  const controller = new AbortController();
+  let started!: () => void;
+  const entered = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  let observed: AbortSignal | undefined;
+  const request: typeof fetch = async (_url, init) => {
+    observed = init?.signal ?? undefined;
+    started();
+    return new Promise<Response>((_, reject) =>
+      observed?.addEventListener("abort", () => reject(observed?.reason), { once: true }),
+    );
+  };
+  const index = opensearch.searchIndex(base, async () => "posts-v2", { request });
+  const verify = index.verifyVersions as unknown as (...args: unknown[]) => Promise<unknown>;
+  const pending = verify(
+    "pit-1",
+    regexQuery,
+    [{ id: "1", revision: 1, regexValue: true }],
+    undefined,
+    controller.signal,
+  );
+  void pending.catch(() => {});
+  await entered;
+  controller.abort();
+  expect(observed?.aborted).toBe(true);
+  await expect(pending).rejects.toBeDefined();
+});

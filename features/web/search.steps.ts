@@ -245,3 +245,54 @@ Then("検索条件と結果が即時に取り除かれログイン画面へ戻�
   await expect(searchBar(page)).toHaveCount(0);
   await expect(page.getByText(opened(page).body)).toHaveCount(0);
 });
+
+When("条件名と表示中の投稿者を候補から選んで論理式を検索する", async ({ page, demo }) => {
+  await sendPost(page, "議事録");
+  await expect
+    .poll(() =>
+      query(
+        demo,
+        "select initialized::text || '|' || (select count(*) from search_outbox)::text from search_indexes where state='active'",
+      ),
+    )
+    .toBe("true|0");
+  const author = await page.getByRole("article").first().locator("b").innerText();
+  const term = await displayedTerm(page);
+  const input = searchBar(page);
+  await input.fill("fr");
+  await expect(candidateList(page).getByRole("option").filter({ hasText: "from:" })).toBeVisible();
+  await input.press("Enter");
+  await expect(input).toHaveValue("from:");
+  await input.fill(`from:${author}`);
+  await expect(candidateList(page).getByRole("option").filter({ hasText: author })).toBeVisible();
+  await input.press("Enter");
+  await input.fill(`from:${author} ${term} OR id:123`);
+  await input.press("Escape");
+  const response = page.waitForResponse(
+    (r) => r.url().endsWith("/api/search") && r.request().method() === "POST",
+  );
+  await input.press("Enter");
+  const sent = (await response).request().postDataJSON();
+  expect(sent.condition).toEqual({
+    type: "or",
+    clauses: [
+      {
+        type: "and",
+        clauses: [
+          { type: "author", value: author },
+          { type: "text", value: term },
+        ],
+      },
+      { type: "messageId", value: "123" },
+    ],
+  });
+  openedHits.set(page, { term, body: term, scrollTop: 0 });
+});
+Then("条件式が検索APIへ渡り、一致した投稿から会話へ移って戻れる", async ({ page }) => {
+  const target = hit(page, opened(page).term);
+  await expect(target).toBeVisible();
+  await target.click();
+  await expect(highlighted(page)).toContainText(opened(page).term);
+  await backToResults(page).click();
+  await expect(target).toBeFocused();
+});

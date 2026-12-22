@@ -68,12 +68,10 @@ async function searchOnScreen(page: Page, { server, channel, picks = [], term }:
     const options = candidates(page).getByRole("option").filter({ hasText: has });
     const option = not ? options.filter({ hasNotText: not }) : options;
     await option.getByRole("button").click();
-    await searchBar(page).press("Escape");
     await expect(candidates(page)).toHaveCount(0);
   }
   await searchBar(page).fill(`${await searchBar(page).inputValue()} ${term}`.trim());
-  await searchBar(page).press("Escape");
-  await searchBar(page).press("Enter");
+  await button(page, "検索").click();
   await expect(results(page)).toBeVisible();
 }
 async function shownIds(page: Page, count: number) {
@@ -421,8 +419,7 @@ Then(
     const save = button(page, "ZIPを保存");
     const search = async (term: string) => {
       await input.fill(term);
-      await input.press("Escape");
-      await input.press("Enter");
+      await button(page, "検索").click();
     };
     await button(page, "手動取得").click();
     await search("最初");
@@ -484,6 +481,7 @@ Then(
     await channel.uncheck();
     await exportButton.click();
     await expect(save).toBeEnabled();
+    await page.getByRole("button", { name: /検索範囲を確認/ }).click();
     await page.getByRole("region", { name: "検索範囲" }).getByRole("button").click();
     await search("範囲なし");
     await expect(input).toHaveAttribute("aria-invalid", "true");

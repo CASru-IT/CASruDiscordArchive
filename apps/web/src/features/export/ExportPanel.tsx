@@ -12,7 +12,12 @@ type Props = {
 function ClearSelection({ pending }: { pending: boolean }) {
   const { exporter } = useExport();
   return (
-    <button type="button" disabled={pending} onClick={() => exporter.clearSelection()}>
+    <button
+      className="subtle"
+      type="button"
+      disabled={pending}
+      onClick={() => exporter.clearSelection()}
+    >
       選択を解除
     </button>
   );

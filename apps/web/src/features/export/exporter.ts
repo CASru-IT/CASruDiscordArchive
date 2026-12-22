@@ -88,7 +88,7 @@ export const createExporter: ExporterModule["createExporter"] = ({
         : null;
     return {
       source,
-      selection: structuredClone(selection),
+      selection: source === "search" ? [] : structuredClone(selection),
       places: places.map((place) => ({ ...place, label: label(place, all) })),
       problem,
       caution:
@@ -103,6 +103,7 @@ export const createExporter: ExporterModule["createExporter"] = ({
     snapshot,
     toggle(guildId, nodeId) {
       if (pending) return;
+      if (source === "search") selection = [];
       resetSource();
       const exists = selection.some((item) => item.guildId === guildId && item.nodeId === nodeId);
       selection = exists

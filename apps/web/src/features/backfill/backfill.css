@@ -167,16 +167,16 @@
   min-height: 27px;
   font-size: 13px;
 }
-.manual .subtle {
+:is(.manual, .export) .subtle {
   font-size: 11px;
   color: #a8a8ac;
   padding: 5px;
   border-radius: 6px;
 }
-.manual .subtle:disabled {
+:is(.manual, .export) .subtle:disabled {
   opacity: 0.4;
 }
-.manual .subtle:enabled:hover,
+:is(.manual, .export) .subtle:enabled:hover,
 .manual .action:where(:hover) {
   color: #eee;
   background: #161618;

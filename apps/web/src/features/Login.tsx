@@ -70,11 +70,17 @@ export function Login({
           <CrossfadeText>{logoutError}</CrossfadeText>
           <CrossfadeText>{error}</CrossfadeText>
         </div>
-        {logoutError && (
-          <button type="button" disabled={pending || loggingOut} onClick={() => void retryLogout()}>
+        <div className="logout-retry" data-visible={Boolean(logoutError)}>
+          <button
+            type="button"
+            disabled={!logoutError || pending || loggingOut}
+            tabIndex={logoutError ? undefined : -1}
+            aria-hidden={!logoutError}
+            onClick={() => void retryLogout()}
+          >
             ログアウトを再試行
           </button>
-        )}
+        </div>
       </form>
       <div className="env">
         <Terminal size={15} /> ローカル開発環境

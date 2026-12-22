@@ -44,3 +44,26 @@ When("指摘を返した委任先の終了を待つ間に制限時間を過ぎ�
   expect(run.calls.map((c) => c.name)).toEqual(["claude"]);
   delegation.push(...run.messages);
 });
+
+When("最初の委任先が何も返さないまま制限時間を過ぎる", async ({ delegation }) => {
+  const run = timedTrial(["claude/timeout-silent", "codex/settled"], ["claude", "codex"]);
+  expect(run.calls.map((c) => c.name)).toEqual(["claude", "codex"]);
+  delegation.push(...run.messages);
+});
+Then("次の候補に依頼して結果を受け取る", async ({ delegation }) => {
+  expect(delegation.at(-1)).toMatchObject({
+    action: "finish",
+    candidate: { harness: "codex" },
+    result: { decision: "approve" },
+  });
+});
+
+When(
+  /^委任先が(認証エラー|課金エラー|途中の応答)を残したまま制限時間を過ぎる$/,
+  async ({ delegation }, record: string) => {
+    const model = { 認証エラー: "auth", 課金エラー: "billing", 途中の応答: "incomplete" }[record];
+    const run = timedTrial([`claude/timeout-${model}`, "codex/other"], ["claude"]);
+    expect(run.calls.map((c) => c.name)).toEqual(["claude"]);
+    delegation.push(...run.messages);
+  },
+);

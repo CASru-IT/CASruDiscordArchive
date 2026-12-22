@@ -239,6 +239,9 @@ importers:
       '@casru/scope':
         specifier: workspace:*
         version: link:../scope
+      '@casru/zipper':
+        specifier: workspace:*
+        version: link:../zipper
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(postgres@4.3.0)
@@ -364,6 +367,8 @@ importers:
         version: 5.9.3
 
   packages/tsconfig: {}
+
+  packages/zipper: {}
 
 packages:
 

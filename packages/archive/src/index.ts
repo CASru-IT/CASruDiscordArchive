@@ -10,3 +10,11 @@ export type { Observation, Reference } from "./domain/observation.js";
 export type IncomingObservation = import("./domain/observation.js").Observation<
   import("./application/transfer.js").IncomingFile
 >;
+export {
+  ExportAbortedError,
+  type ExportPort,
+  type ExportRequest,
+  ExportScopeError,
+  type ExportSearch,
+  exportArchive,
+} from "./application/export.js";

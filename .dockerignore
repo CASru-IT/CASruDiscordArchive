@@ -16,6 +16,9 @@
 !packages/api-client/openapi.json
 !packages/*/tsconfig*.json
 !packages/*/src/**/*.ts
+!packages/zipper/Cargo.*
+!packages/zipper/rust-toolchain.toml
+!packages/zipper/src/*.rs
 !apps/*/package.json
 !apps/*/tsconfig*.json
 !apps/*/src/**/*.ts

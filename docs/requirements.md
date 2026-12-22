@@ -10,7 +10,8 @@ CASるの管理者が、Discord上のチャンネルを失っても、保存し�
 | 実装済み         | サーバー別の設定、新着の保存、閲覧、版と添付、削除と再取得禁止 | [保存設定](settings.md)・[管理操作](../features/web/management.feature)・[再起動](../features/web/roundtrip.feature) |
 | 実装済み         | 手動取得の実行・進捗API・手動再開（合成データ）                | [依頼の仕様](backfill.md)                                                                                            |
 | 実装済み         | 手動取得の管理画面、停止区間の案内（合成データ）               | [管理画面での確認](operations/preview.md#手動取得を試す)                                                             |
-| 合意済み・未実装 | 横断検索、会話への移動、ZIP出力                                | [検索と出力](search-export.md)                                                                                       |
+| 実装済み         | 階層を選ぶZIP出力のAPI                                         | [出力の手順](search-export.md#階層を選んで出力する)                                                                  |
+| 合意済み・未実装 | 横断検索、会話への移動、検索結果からの出力、出力の画面         | [検索と出力](search-export.md)                                                                                       |
 
 現在のBotが起動するのは模擬入力の環境だけ。合成データでDiscord入力の変換と保存経路を確認できる。[Discord入力の検証](discord-input.md)を参照。未実装の例は実装着手時に日本語Gherkinにしてテストとともに先にコミットする。
 

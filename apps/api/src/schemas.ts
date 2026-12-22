@@ -14,6 +14,14 @@ export const jobRequest = t.Object(
   },
   { additionalProperties: false },
 );
+export const exportRequest = t.Object(
+  {
+    mode: t.Literal("hierarchy"),
+    selection: jobRequest.properties.selection,
+    includeThreads: t.Optional(t.Boolean()),
+  },
+  { additionalProperties: false },
+);
 const count = t.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
 export const jobProgress = t.Array(
   t.Object({

@@ -92,6 +92,13 @@
       "when": 1797910005508,
       "tag": "0012_search_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797952460180,
+      "tag": "0013_message_erasures",
+      "breakpoints": true
     }
   ]
 }

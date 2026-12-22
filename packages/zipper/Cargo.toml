@@ -1,0 +1,12 @@
+[package]
+name = "zipper"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+flate2 = "1.1.11"
+
+[profile.release]
+panic = "abort"
+strip = true

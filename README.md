@@ -23,7 +23,9 @@ pnpm install --frozen-lockfile
 pnpm check
 ```
 
-どちらの方法でも、Biomeの検査、循環依存と未解決の参照の検出、型検査、ビルド、Vitestを順に実行します。成功すると終了コードは0です。Vitestの単体テストではポートを開かずに `GET /api/health` がHTTP 200と `{"ok":true}` を返すことを確認します。APIの受け入れテストでは `127.0.0.1` の空きポートを一時的に使用します。外部サービスへの接続状態は検査しません。
+ZIPを作る処理の検査には[Rust](https://rustup.rs/)も必要です。バージョンは [rust-toolchain.toml](packages/zipper/rust-toolchain.toml) に従って自動で入ります。
+
+どちらの方法でも、Biomeの検査、循環依存と未解決の参照の検出、型検査、ビルド、VitestとRustの検査を順に実行します。成功すると終了コードは0です。Vitestの単体テストではポートを開かずに `GET /api/health` がHTTP 200と `{"ok":true}` を返すことを確認します。APIの受け入れテストでは `127.0.0.1` の空きポートを一時的に使用します。外部サービスへの接続状態は検査しません。
 
 ## 構成
 
@@ -34,11 +36,12 @@ pnpm check
 | [packages/archive/src/index.ts](packages/archive/src/index.ts) | 投稿の保存処理の公開入口                   |
 | [apps/api/src/app.ts](apps/api/src/app.ts)                     | Fastifyの組み立て                          |
 | [apps/api/src/app.test.ts](apps/api/src/app.test.ts)           | APIの起動確認                              |
+| [packages/zipper/src/main.rs](packages/zipper/src/main.rs)     | 出力ごとに起動するZIP作成処理（Rust）      |
 | [packages/tsconfig/node.json](packages/tsconfig/node.json)     | Node.js用の厳格なTypeScript設定            |
 | [turbo.json](turbo.json)                                       | ワークスペース間のタスクの順序とキャッシュ |
 | [AGENTS.md](AGENTS.md)                                         | Issueに沿った作業範囲と検証の手順          |
 
-[新着保存の動作確認](docs/operations/preview.md)では、管理画面で対象を選び、模擬投稿が保存されるかを試せます。実際のDiscordへの接続、検索、エクスポートは後続の開発対象です。実際の投稿や認証情報はGitにも公開Issueにも含めないでください。
+[新着保存の動作確認](docs/operations/preview.md)では、管理画面で対象を選び、模擬投稿が保存されるかを試せます。実際のDiscordへの接続、検索、エクスポートの画面は後続の開発対象です。実際の投稿や認証情報はGitにも公開Issueにも含めないでください。
 
 ## 仕様とテスト
 

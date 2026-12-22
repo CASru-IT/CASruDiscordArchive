@@ -21,3 +21,4 @@ coverage/
 data/
 backups/
 exports/
+target/

@@ -2,7 +2,7 @@ import { Readable } from "node:stream";
 import type { ArchivedFile, AttachmentPolicy, Bytes } from "@casru/archive";
 import type { JobProgress, JobRequest, Receipt, Resume } from "@casru/backfill";
 import type { Database } from "@casru/db";
-import { type CaptureGap, decide, type Guild, type Rule } from "@casru/scope";
+import { type CaptureGap, decide, type Guild, type Rule, type Selection } from "@casru/scope";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
@@ -10,7 +10,7 @@ import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 import { verify } from "@node-rs/argon2";
 import { eq, lte, sql } from "drizzle-orm";
 import Fastify from "fastify";
-import { Type as t } from "typebox";
+import { type Static, Type as t } from "typebox";
 import { sessions } from "./auth/schema.js";
 import {
   active,
@@ -26,6 +26,7 @@ import {
   attachmentPolicy,
   cleanupStatus,
   erased,
+  exportRequest,
   gapList,
   guildPath,
   guilds,
@@ -61,6 +62,10 @@ type Runtime = {
     message: string,
     file: string,
   ) => Promise<{ bytes: Bytes; name: string; size: number } | undefined>;
+  exportArchive: (
+    input: Static<typeof exportRequest>,
+    signal: AbortSignal,
+  ) => Promise<{ kind: "stream"; output: Bytes } | { kind: "unknown"; unknown: Selection[] }>;
   simulate: import("@casru/simulator").Simulate;
   db: Database;
   passwordHash: string;
@@ -433,6 +438,40 @@ export async function buildApp(runtime?: Runtime) {
         .header("Content-Length", file.size)
         .header("Content-Disposition", `attachment; filename*=UTF-8''${name}`)
         .send(Readable.from(file.bytes));
+    },
+  );
+  app.post(
+    "/api/exports",
+    {
+      bodyLimit: 1024 * 1024,
+      schema: {
+        headers: writeHeaders,
+        body: exportRequest,
+        response: {
+          200: t.Unsafe<Readable>({ type: "string", format: "binary" }),
+          400: ok,
+          422: ok,
+          ...authErrors,
+        },
+        produces: ["application/zip"],
+      },
+    },
+    async (req, reply) => {
+      const disconnected = new AbortController();
+      reply.raw.once("close", () => {
+        if (!reply.raw.writableFinished) disconnected.abort();
+      });
+      const result = await getRuntime().exportArchive(req.body, disconnected.signal);
+      if (result.kind === "unknown") return reply.code(422).send({ ok: false });
+      return (
+        reply
+          .type("application/zip")
+          .header("X-Content-Type-Options", "nosniff")
+          .header("Content-Disposition", 'attachment; filename="casru-export.zip"')
+          // Nginx would otherwise read ahead of a slow receiver into a temporary file.
+          .header("X-Accel-Buffering", "no")
+          .send(Readable.from(result.output, { objectMode: false }))
+      );
     },
   );
   app.post(

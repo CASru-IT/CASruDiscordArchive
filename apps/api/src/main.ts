@@ -1,18 +1,24 @@
 import { readFileSync } from "node:fs";
+import { ExportScopeError, exportArchive } from "@casru/archive";
 import {
   erase,
+  erasureGuard,
+  exportMessageExists,
   findFile,
   findPosts,
   getPolicy,
   history,
   indexCatalog,
   indexPending,
+  listExportMessageIds,
   pendingRemovals,
+  readForExport,
   retryRemovals,
   setPolicy,
   timeline,
 } from "@casru/archive/postgres";
 import { volume } from "@casru/archive/volume";
+import { createZipper } from "@casru/archive/zip";
 import { listJobs, requestJob, resumeJob } from "@casru/backfill/postgres";
 import { connect } from "@casru/db";
 import { enable, listGaps, listGuilds, readGuild, setRule } from "@casru/scope/postgres";
@@ -42,8 +48,31 @@ const search = createSearch({
     validateRegex: async (name) => ensureIndex(searchUrl, name, false),
   }),
 });
+const zipper = createZipper();
 const app = await buildApp({
   searchPosts: search.page,
+  exportArchive: async (input, signal) => {
+    try {
+      const { output } = await exportArchive(
+        {
+          listGuilds: () => listGuilds(db),
+          listPlaceMessageIds: (places) => listExportMessageIds(db, places),
+          readMessage: (id) => readForExport(db, id),
+          exists: (id) => exportMessageExists(db, id),
+          anyErased: erasureGuard(db),
+          openFile: (key) => storage.read(key),
+          zipper,
+        },
+        input,
+        { signal },
+      );
+      return { kind: "stream", output };
+    } catch (error) {
+      if (error instanceof ExportScopeError && error.code === "unknown")
+        return { kind: "unknown", unknown: error.unknown };
+      throw error;
+    }
+  },
   listGaps: () => listGaps(db),
   listJobs: () => listJobs(db),
   resumeJob: (id) => resumeJob(db, id),

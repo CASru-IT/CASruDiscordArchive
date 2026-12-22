@@ -127,3 +127,8 @@ export const cleanup = pgTable(
   },
   (t) => [index("cleanup_due").on(t.next)],
 );
+// A single row counting erased posts, never their IDs. Exports poll it to notice an erasure.
+export const erasures = pgTable("message_erasures", {
+  id: integer().primaryKey(),
+  count: bigint({ mode: "bigint" }).notNull(),
+});

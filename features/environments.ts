@@ -13,10 +13,10 @@ export function reusable(image: string) {
     current = undefined;
     env?.dispose();
   }
-  async function start() {
+  async function start(withSearch: boolean) {
     const env = environment(sessionId("verify"));
     try {
-      return { env, url: await env.up(image, ["web"]) };
+      return { env, url: await env.up(image, withSearch ? ["web", "search"] : ["web"]) };
     } catch (error) {
       env.dispose();
       throw error;
@@ -40,11 +40,12 @@ export function reusable(image: string) {
   }
   return {
     dispose,
-    async lend() {
+    async lend(withSearch = false) {
+      if (withSearch) dispose();
       if (current) await reset(current);
-      else current = await start();
+      else current = await start(withSearch);
       const { env, url } = current;
-      let disturbed = false;
+      let disturbed = withSearch;
       const demo: Demo = {
         image,
         url,

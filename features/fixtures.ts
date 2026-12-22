@@ -80,7 +80,8 @@ export const test = base.extend<
   ],
   demo: [
     async ({ sharedDemo }, use, testInfo) => {
-      const { demo, disturbed } = await sharedDemo.lend();
+      const withSearch = testInfo.file.endsWith("/features/web/search.feature.spec.js");
+      const { demo, disturbed } = await sharedDemo.lend(withSearch);
       await use(demo);
       if (disturbed() || testInfo.status !== testInfo.expectedStatus) sharedDemo.dispose();
     },

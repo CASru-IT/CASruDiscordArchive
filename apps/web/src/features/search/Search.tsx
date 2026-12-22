@@ -3,27 +3,20 @@ import {
   ArrowLeft,
   ArrowRight,
   AtSign,
+  ChevronDown,
   Hash,
   ListFilter,
   Search as Magnifier,
   X,
 } from "lucide-react";
-import {
-  type CSSProperties,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiError } from "../../client";
 import { CrossfadeText } from "../../components/CrossfadeText";
 import { TextField } from "../../components/TextField";
 import { Avatar, PostIdentity } from "../PostIdentity";
 import { searchAuthors, searchGateway } from "./gateway";
-import { createSearchNavigation } from "./navigation";
+import { createSearchNavigation, describePlace } from "./navigation";
 import { parseSearchInput, searchIncludesThreads } from "./query";
-import type { SearchDraft } from "./types";
 import "./Search.css";
 
 function Snippet({ text, term }: { text: string; term: string }) {
@@ -36,39 +29,6 @@ function Snippet({ text, term }: { text: string; term: string }) {
       {text.slice(index + term.length)}
     </>
   );
-}
-
-type ScopeRoot = NonNullable<SearchDraft["roots"]>[number];
-type ReturningScope = {
-  width: number;
-  margin: string;
-  left: string;
-  right: string;
-  opacity: string;
-  transform: string;
-};
-type LeavingScope = {
-  root: ScopeRoot;
-  position: number;
-  width: number;
-  fullWidth: number;
-  left: string;
-  right: string;
-  start: ReturningScope;
-  returning?: ReturningScope;
-};
-const sameScope = (a: ScopeRoot, b: ScopeRoot) => a.guildId === b.guildId && a.nodeId === b.nodeId;
-function discardLeaving(items: LeavingScope[], discard: (item: LeavingScope) => boolean) {
-  const removed = items.filter(discard);
-  if (!removed.length) return items;
-  return items
-    .filter((item) => !discard(item))
-    .map((item) => ({
-      ...item,
-      position:
-        item.position -
-        removed.filter((old) => !old.returning && old.position < item.position).length,
-    }));
 }
 
 type Props = {
@@ -102,67 +62,25 @@ export function Search({
     }),
   );
   const [view, setView] = useState(nav.snapshot);
-  const [leavingScopes, setLeavingScopes] = useState<LeavingScope[]>([]);
-  const leavingScopesRef = useRef<LeavingScope[]>([]);
-  const changeLeavingScopes = useCallback((change: (items: LeavingScope[]) => LeavingScope[]) => {
-    const next = change(leavingScopesRef.current);
-    leavingScopesRef.current = next;
-    setLeavingScopes(next);
-  }, []);
+  const [showScopes, setShowScopes] = useState(false);
+  const menu = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!showScopes) return;
+    const outside = (e: Event) => {
+      if (e.target instanceof Node && !menu.current?.contains(e.target)) setShowScopes(false);
+    };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("focusin", outside, true);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("focusin", outside, true);
+    };
+  }, [showScopes]);
   const [candidateError, setCandidateError] = useState("");
   const list = useRef<HTMLElement>(null);
-  const scopeList = useRef<HTMLElement>(null);
-  const lastLocation = useRef({ guildId: guild.id, nodeId: node.id });
   const searchInput = useRef<HTMLInputElement>(null);
   const pendingRestore = useRef<{ scrollTop: number; focusedHitId: string | null } | null>(null);
-  const refresh = () => {
-    let next = nav.snapshot();
-    let roots = next.draft.roots ?? [lastLocation.current];
-    const currentLeaving = leavingScopesRef.current;
-    const revived = currentLeaving.filter(
-      (item) => !item.returning && roots.some((r) => sameScope(r, item.root)),
-    );
-    if (revived.length && next.draft.roots) {
-      const ordered = roots.filter((root) => !revived.some((item) => sameScope(root, item.root)));
-      for (const item of [...revived].sort((a, b) => a.position - b.position)) {
-        const before = currentLeaving.filter(
-          (other) =>
-            !roots.some((root) => sameScope(root, other.root)) && other.position < item.position,
-        ).length;
-        ordered.splice(Math.max(0, item.position - before), 0, item.root);
-      }
-      nav.updateDraft({ roots: ordered });
-      next = nav.snapshot();
-      roots = ordered;
-      const elements = Array.from(
-        scopeList.current?.querySelectorAll<HTMLElement>(".search-scope-chip") ?? [],
-      );
-      const measurements = revived.map((item) => {
-        const element = elements.find(
-          (el) => el.dataset.scopeKey === JSON.stringify([item.root.guildId, item.root.nodeId]),
-        );
-        const style = element && getComputedStyle(element);
-        return {
-          root: item.root,
-          visual: {
-            width: element?.getBoundingClientRect().width ?? 0,
-            margin: style?.marginRight ?? "0px",
-            left: style?.paddingLeft ?? "0px",
-            right: style?.paddingRight ?? "0px",
-            opacity: style?.opacity ?? "0",
-            transform: style?.transform ?? "none",
-          },
-        };
-      });
-      changeLeavingScopes((items) =>
-        items.map((item) => {
-          const visual = measurements.find((m) => sameScope(m.root, item.root))?.visual;
-          return visual ? { ...item, returning: visual } : item;
-        }),
-      );
-    }
-    setView(next);
-  };
+  const refresh = () => setView(nav.snapshot());
   useEffect(() => {
     nav.setGuilds(guilds);
     const current = nav.snapshot();
@@ -170,13 +88,10 @@ export function Search({
     setView(nav.snapshot());
   }, [guilds, nav]);
   useEffect(() => {
-    if (lastLocation.current.guildId !== guild.id || lastLocation.current.nodeId !== node.id) {
-      changeLeavingScopes(() => []);
-      lastLocation.current = { guildId: guild.id, nodeId: node.id };
-    }
+    setShowScopes(false);
     nav.setCurrentLocation(guild.id, node.id);
     setView(nav.snapshot());
-  }, [changeLeavingScopes, nav, guild.id, node.id]);
+  }, [nav, guild.id, node.id]);
   useLayoutEffect(() => {
     onModeChange(view.mode === "results");
   }, [onModeChange, view.mode]);
@@ -252,7 +167,7 @@ export function Search({
   }, [view.mode]);
   const back = () => {
     pendingRestore.current = nav.returnToResults();
-    changeLeavingScopes(() => []);
+    setShowScopes(false);
     setView(nav.snapshot());
   };
   const searchStatus = view.loading
@@ -270,12 +185,14 @@ export function Search({
         : view.result.message;
   const searchError = view.result.kind !== "ok" && view.result.kind !== "idle";
   const activeRoots = view.draft.roots ?? [{ guildId: guild.id, nodeId: node.id }];
-  const scopes: { root: ScopeRoot; leaving: boolean; slot?: LeavingScope }[] = activeRoots
-    .filter((root) => !leavingScopes.some((item) => sameScope(root, item.root)))
-    .map((root) => ({ root, leaving: false }));
-  for (const item of [...leavingScopes].sort((a, b) => a.position - b.position)) {
-    scopes.splice(item.position, 0, { root: item.root, leaving: !item.returning, slot: item });
-  }
+  const clearSearch = () => {
+    nav.closeSearch();
+    clearHighlight();
+    setShowScopes(false);
+    setView(nav.snapshot());
+    searchInput.current?.focus({ preventScroll: true });
+  };
+  const canClear = !!view.draft.query || !!view.draft.roots || view.canReturn;
   const submitted = view.exportScope?.draft.query;
   const parsed = submitted && parseSearchInput(submitted);
   const term =
@@ -328,12 +245,26 @@ export function Search({
               e.preventDefault();
               nav.selectCandidate();
               refresh();
-            } else if (e.key === "Escape") {
-              nav.closeCandidates();
-              refresh();
+            } else if (e.key === "Escape" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              if (view.candidates.open && (view.candidates.items.length || candidateError)) {
+                nav.closeCandidates();
+                refresh();
+              } else clearSearch();
             }
           }}
         />
+        <button
+          type="button"
+          className="clear-search"
+          aria-label="検索を解除"
+          title="検索を解除（Esc）"
+          inert={!canClear}
+          aria-hidden={!canClear}
+          onClick={clearSearch}
+        >
+          <X size={14} />
+        </button>
         <button type="submit" aria-label="検索" title="検索">
           <Magnifier size={16} />
         </button>
@@ -380,86 +311,65 @@ export function Search({
         </div>
       </form>
       <div className="search-tools">
-        <section ref={scopeList} className="search-scopes" aria-label="検索範囲">
-          {scopes.map(({ root, leaving, slot }, position) => {
-            const g = guilds.find((item) => item.id === root.guildId);
-            const n = g?.nodes.find((item) => item.id === root.nodeId);
-            return (
-              <button
-                type="button"
-                key={`${root.guildId}/${root.nodeId}`}
-                className="search-scope-chip"
-                title={`${g?.name ?? root.guildId} / ${n?.name ?? "全体"}`}
-                data-leaving={leaving}
-                data-returning={!!slot?.returning}
-                data-scope-key={JSON.stringify([root.guildId, root.nodeId])}
-                style={
-                  slot
-                    ? ({
-                        "--scope-width": `${slot.width}px`,
-                        "--scope-full-width": `${slot.fullWidth}px`,
-                        "--scope-left": slot.left,
-                        "--scope-right": slot.right,
-                        "--scope-from-width": `${(slot.returning ?? slot.start).width}px`,
-                        "--scope-from-margin": (slot.returning ?? slot.start).margin,
-                        "--scope-from-left": (slot.returning ?? slot.start).left,
-                        "--scope-from-right": (slot.returning ?? slot.start).right,
-                        "--scope-from-opacity": (slot.returning ?? slot.start).opacity,
-                        "--scope-from-transform": (slot.returning ?? slot.start).transform,
-                      } as CSSProperties)
-                    : undefined
-                }
-                inert={leaving}
-                aria-hidden={leaving}
-                onAnimationEnd={(event) => {
-                  if (slot && event.target === event.currentTarget)
-                    changeLeavingScopes((items) =>
-                      discardLeaving(items, (item) => sameScope(item.root, root)),
-                    );
-                }}
-                onClick={(event) => {
-                  const width = event.currentTarget.getBoundingClientRect().width;
-                  const style = getComputedStyle(event.currentTarget);
-                  const start = {
-                    width,
-                    margin: style.marginRight,
-                    left: style.paddingLeft,
-                    right: style.paddingRight,
-                    opacity: style.opacity,
-                    transform: style.transform,
-                  };
-                  changeLeavingScopes((items) => [
-                    ...discardLeaving(items, (item) => sameScope(item.root, root)),
-                    {
-                      root,
-                      position,
-                      width,
-                      fullWidth: slot?.fullWidth ?? width,
-                      left: slot?.left ?? style.paddingLeft,
-                      right: slot?.right ?? style.paddingRight,
-                      start,
-                    },
-                  ]);
-                  nav.updateDraft({
-                    roots: (
-                      nav.snapshot().draft.roots ?? [{ guildId: guild.id, nodeId: node.id }]
-                    ).filter(
-                      (item) => item.guildId !== root.guildId || item.nodeId !== root.nodeId,
-                    ),
-                  });
-                  refresh();
-                  searchInput.current?.focus({ preventScroll: true });
-                }}
-                aria-label={`${g?.name ?? root.guildId} ${n?.name ?? "全体"}を範囲から外す`}
-              >
-                <span>
-                  {g?.name} / {n?.name ?? "全体"}
-                </span>{" "}
-                ×
-              </button>
-            );
-          })}
-        </section>
+        <div className="scope-menu" ref={menu}>
+          <button
+            className="scope-trigger"
+            type="button"
+            aria-label={`検索範囲を確認 ${activeRoots.length}件`}
+            aria-controls="search-scopes"
+            aria-expanded={showScopes}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setShowScopes(false);
+            }}
+            onClick={() => {
+              nav.closeCandidates();
+              refresh();
+              setShowScopes(!showScopes);
+            }}
+          >
+            範囲 <CrossfadeText>{`${activeRoots.length}件`}</CrossfadeText>
+            <ChevronDown size={13} />
+          </button>
+          <section
+            id="search-scopes"
+            className="search-scopes"
+            aria-label="検索範囲"
+            inert={!showScopes}
+            aria-hidden={!showScopes}
+          >
+            <strong>検索範囲</strong>
+            {activeRoots.length === 0 && (
+              <p>検索欄にチャンネル名を入力して候補から選択してください。</p>
+            )}
+            {activeRoots.map((root) => {
+              const g = guilds.find((item) => item.id === root.guildId);
+              const nodeName = g?.nodes.find((item) => item.id === root.nodeId)?.name;
+              const label =
+                (root.nodeId && describePlace(guilds, root.guildId, root.nodeId)?.breadcrumb) ??
+                `${g?.name ?? root.guildId} / ${nodeName ?? root.nodeId ?? "全体"}`;
+              return (
+                <button
+                  key={`${root.guildId}/${root.nodeId}`}
+                  type="button"
+                  aria-label={`${label}を範囲から外す`}
+                  title="範囲から外す"
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") searchInput.current?.focus();
+                  }}
+                  onClick={() => {
+                    nav.updateDraft({ roots: activeRoots.filter((item) => item !== root) });
+                    refresh();
+                    setShowScopes(false);
+                    searchInput.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  <span>{label}</span>
+                  <X size={15} />
+                </button>
+              );
+            })}
+          </section>
+        </div>
         <div
           className="search-return"
           data-visible={canReturn}
@@ -490,12 +400,7 @@ export function Search({
             type="button"
             aria-label="検索を閉じる"
             title="検索を閉じる"
-            onClick={() => {
-              nav.closeSearch();
-              clearHighlight();
-              changeLeavingScopes(() => []);
-              setView(nav.snapshot());
-            }}
+            onClick={clearSearch}
           >
             <X size={16} />
           </button>

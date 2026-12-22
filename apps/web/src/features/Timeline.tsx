@@ -120,6 +120,7 @@ export function Timeline({
         inert={showResults}
         aria-hidden={showResults}
         className="scroll conversation"
+        data-loading-hit={!!highlight && !rows}
         aria-label="メッセージ一覧"
         tabIndex={-1}
       >
@@ -129,7 +130,7 @@ export function Timeline({
             result={rows || node.kind === "category" ? "" : undefined}
           />
         </div>
-        <div ref={list} className="message-list">
+        <div ref={list} className="message-list" hidden={!!highlight && !rows}>
           <div className="intro">
             <div className="large-icon">
               <ChannelIcon kind={node.kind} size={28} />

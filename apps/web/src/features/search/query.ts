@@ -1,0 +1,124 @@
+export type InputCondition =
+  | { type: "and" | "or"; clauses: InputCondition[] }
+  | { type: "not"; clause: InputCondition }
+  | {
+      type: "text" | "regex" | "author" | "attachmentName" | "attachmentExtension" | "messageId";
+      value: string;
+    }
+  | { type: "createdAt"; from?: string; to?: string }
+  | { type: "hasAttachment" | "edited" | "deleted"; value: boolean };
+export type ParsedInput =
+  | { ok: true; condition: InputCondition; history: boolean; includeThreads: boolean }
+  | { ok: false; message: string };
+
+function tokensOf(input: string): string[] {
+  const tokens: string[] = [];
+  let word = "";
+  let quoted = false;
+  let escaped = false;
+  const flush = () => {
+    if (word) {
+      tokens.push(word);
+      word = "";
+    }
+  };
+  for (const ch of input) {
+    if (escaped) {
+      word += ch;
+      escaped = false;
+      continue;
+    }
+    if (quoted && ch === "\\") {
+      escaped = true;
+      continue;
+    }
+    if (ch === '"') {
+      quoted = !quoted;
+      continue;
+    }
+    if (!quoted && /\s/.test(ch)) {
+      flush();
+      continue;
+    }
+    if (!quoted && (ch === "(" || ch === ")")) {
+      flush();
+      tokens.push(ch);
+      continue;
+    }
+    word += ch;
+  }
+  if (quoted || escaped) throw Error("引用符を閉じてください。");
+  flush();
+  return tokens;
+}
+const combine = (type: "and" | "or", clauses: InputCondition[]): InputCondition =>
+  clauses.length === 1 && clauses[0] ? clauses[0] : { type, clauses };
+export function parseSearchInput(input: string): ParsedInput {
+  try {
+    let history = false,
+      includeThreads = true;
+    const tokens = tokensOf(input).filter((token) => {
+      const match = /^(history|threads):(true|false)$/i.exec(token);
+      if (!match) return true;
+      if (match[1]?.toLowerCase() === "history") history = match[2]?.toLowerCase() === "true";
+      else includeThreads = match[2]?.toLowerCase() === "true";
+      return false;
+    });
+    let pos = 0;
+    const leaf = (token: string): InputCondition => {
+      const colon = token.indexOf(":");
+      if (colon < 0) return { type: "text", value: token };
+      const name = token.slice(0, colon).toLowerCase(),
+        value = token.slice(colon + 1);
+      if (!value) throw Error("条件の値を入力してください。");
+      if (name === "from") return { type: "author", value };
+      if (name === "regex") return { type: "regex", value };
+      if (name === "ext") return { type: "attachmentExtension", value };
+      if (name === "file") return { type: "attachmentName", value };
+      if (name === "id") return { type: "messageId", value };
+      if (name === "after") return { type: "createdAt", from: value };
+      if (name === "before") return { type: "createdAt", to: value };
+      if (name === "has" && value === "attachment") return { type: "hasAttachment", value: true };
+      if (name === "is" && (value === "edited" || value === "deleted"))
+        return { type: value, value: true };
+      throw Error(`条件「${name}」を確認してください。`);
+    };
+    const unary = (): InputCondition => {
+      const token = tokens[pos++];
+      if (!token || token === ")" || token === "AND" || token === "OR")
+        throw Error("条件を入力してください。");
+      if (token === "NOT") return { type: "not", clause: unary() };
+      if (token === "(") {
+        const result = or();
+        if (tokens[pos++] !== ")") throw Error("括弧を閉じてください。");
+        return result;
+      }
+      return leaf(token);
+    };
+    const and = (): InputCondition => {
+      const clauses = [unary()];
+      while (pos < tokens.length && tokens[pos] !== ")" && tokens[pos] !== "OR") {
+        if (tokens[pos] === "AND") pos++;
+        clauses.push(unary());
+      }
+      return combine("and", clauses);
+    };
+    const or = (): InputCondition => {
+      const clauses = [and()];
+      while (tokens[pos] === "OR") {
+        pos++;
+        clauses.push(and());
+      }
+      return combine("or", clauses);
+    };
+    if (!tokens.length) throw Error("検索する条件を入力してください。");
+    const condition = or();
+    if (pos !== tokens.length) throw Error("括弧と演算子を確認してください。");
+    return { ok: true, condition, history, includeThreads };
+  } catch (error) {
+    return {
+      ok: false,
+      message: error instanceof Error ? error.message : "検索条件を確認してください。",
+    };
+  }
+}

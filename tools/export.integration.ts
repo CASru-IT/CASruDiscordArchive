@@ -341,6 +341,7 @@ try {
         return row;
       },
       exists: (id: string) => exportMessageExists(db, id),
+      anyErased: erasureGuard(db),
       openFile: (key: string) => storage.read(key),
       zipper: {
         open() {

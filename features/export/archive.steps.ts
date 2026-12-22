@@ -64,6 +64,7 @@ type ExportModule = {
       listPlaceMessageIds: (places: CapturePlace[]) => AsyncIterable<string>;
       readMessage: (id: string) => Promise<FakeRecord | undefined>;
       exists: (id: string) => Promise<boolean>;
+      anyErased?: (ids: ReadonlySet<string>) => Promise<boolean>;
       openFile: (key: string) => Promise<AsyncIterable<Uint8Array> | undefined>;
       zipper: {
         open: (signal: AbortSignal) => {
@@ -285,6 +286,7 @@ async function runExport(
         return rec;
       },
       exists: async (id) => state.records.has(id),
+      anyErased: async (ids) => [...ids].some((id) => !state.records.has(id)),
       openFile: async (key) => {
         state.openedKeys.push(key);
         if (state.missingKeys.has(key)) {

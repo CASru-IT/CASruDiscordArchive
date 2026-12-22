@@ -292,6 +292,7 @@ it("送出済みの投稿をまとめて確かめるポートがあれば1件ず
   const at = new Date("2026-03-01T00:00:00Z");
   const ids = ["70", "71", "72"];
   const checked: string[][] = [];
+  const records = new Set(ids);
   const exists = vi.fn(async () => true);
   const { output } = await exportArchive()(
     {
@@ -299,22 +300,25 @@ it("送出済みの投稿をまとめて確かめるポートがあれば1件ず
       async *listPlaceMessageIds() {
         yield* ids;
       },
-      readMessage: async (id) => ({
-        id,
-        guildId: "1",
-        channelId: "11",
-        author: "葵",
-        createdAt: at,
-        deletedAt: null,
-        current: 1,
-        reference: null,
-        versions: [{ revision: 1, at, current: true, content: `id:${id}`, attachments: [] }],
-      }),
+      readMessage: async (id) => {
+        if (id === "72") records.delete("70");
+        return {
+          id,
+          guildId: "1",
+          channelId: "11",
+          author: "葵",
+          createdAt: at,
+          deletedAt: null,
+          current: 1,
+          reference: null,
+          versions: [{ revision: 1, at, current: true, content: `id:${id}`, attachments: [] }],
+        };
+      },
       exists,
       // Post 70 is erased while 72 is being prepared, after its own body has been sent.
       anyErased: async (sent) => {
         checked.push([...sent]);
-        return sent.has("72");
+        return [...sent].some((id) => !records.has(id));
       },
       openFile: async () => undefined,
       zipper: memoryZipper(entries, flags),
@@ -328,7 +332,9 @@ it("送出済みの投稿をまとめて確かめるポートがあれば1件ず
       }
     })(),
   ).rejects.toMatchObject({ name: "ExportAbortedError", reason: "erased" });
-  expect(checked.at(-1)).toEqual(ids);
+  expect(new Set(checked.at(-1))).toEqual(new Set(ids));
+  expect(flags.aborted).toBe(true);
+  expect(flags.finished).toBe(false);
   expect(exists).not.toHaveBeenCalled();
   const emitted = Buffer.concat(flags.emitted.get("messages.json") ?? []).toString("utf8");
   expect(emitted).toContain("id:71");

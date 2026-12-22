@@ -428,6 +428,7 @@ const heldSearch = new WeakMap<Page, { release: () => void; term: string }>();
 When(
   "投稿位置と新しい検索の応答を保留し、投稿を消去してから投稿位置の404を届ける",
   async ({ page, demo }) => {
+    await signIn(demo);
     await sendPost(page, "議事録");
     await expect
       .poll(() =>

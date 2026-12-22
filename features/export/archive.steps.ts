@@ -88,7 +88,7 @@ type ExportModule = {
             places: CapturePlace[],
           ) => Promise<{ indexPending: boolean; ids: AsyncIterable<string> }>;
         },
-    options?: { signal?: AbortSignal },
+    options?: { signal?: AbortSignal | undefined },
   ) => Promise<{ output: AsyncIterable<Uint8Array> }>;
 };
 
@@ -175,8 +175,8 @@ function openTrackedFile(state: ExportContext, key: string, bytes: Uint8Array) {
 function makeFakeZipper(
   state: ExportContext,
   hooks?: {
-    onEntryStart?: (name: string) => Promise<void> | void;
-    onChunk?: (name: string, chunk: Buffer) => Promise<void> | void;
+    onEntryStart?: ((name: string) => Promise<void> | void) | undefined;
+    onChunk?: ((name: string, chunk: Buffer) => Promise<void> | void) | undefined;
   },
 ) {
   return {

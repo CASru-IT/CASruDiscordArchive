@@ -64,6 +64,46 @@ export function Timeline({
         ?.scrollIntoView({ block: "center" });
   }, [highlight, rows]);
   useLayoutEffect(centerTarget, [centerTarget]);
+  const latestCenterTarget = useRef(centerTarget);
+  const latestShowResults = useRef(showResults);
+  useLayoutEffect(() => {
+    latestCenterTarget.current = centerTarget;
+    latestShowResults.current = showResults;
+  }, [centerTarget, showResults]);
+  useLayoutEffect(() => {
+    const element = conversation.current;
+    if (!element) return;
+    let expanding = false;
+    const observer = new ResizeObserver(() => {
+      if (expanding) latestCenterTarget.current();
+    });
+    const transitionRun = (event: TransitionEvent) => {
+      if (
+        event.target === element &&
+        event.propertyName === "flex-grow" &&
+        !latestShowResults.current
+      ) {
+        expanding = true;
+        latestCenterTarget.current();
+      }
+    };
+    const transitionStop = (event: TransitionEvent) => {
+      if (event.target === element && event.propertyName === "flex-grow") {
+        if (expanding) latestCenterTarget.current();
+        expanding = false;
+      }
+    };
+    observer.observe(element);
+    element.addEventListener("transitionrun", transitionRun);
+    element.addEventListener("transitionend", transitionStop);
+    element.addEventListener("transitioncancel", transitionStop);
+    return () => {
+      observer.disconnect();
+      element.removeEventListener("transitionrun", transitionRun);
+      element.removeEventListener("transitionend", transitionStop);
+      element.removeEventListener("transitioncancel", transitionStop);
+    };
+  }, []);
   function removed(id: string, result: Erasure | null) {
     removeSearchHit(id);
     restoreFocus.current = true;
@@ -116,14 +156,6 @@ export function Timeline({
         className="scroll conversation"
         aria-label="メッセージ一覧"
         tabIndex={-1}
-        onTransitionEnd={(event) => {
-          if (
-            event.target === event.currentTarget &&
-            event.propertyName === "flex-grow" &&
-            !showResults
-          )
-            centerTarget();
-        }}
       >
         <div className="conversation-status" role="status" aria-live="polite">
           <LoadStatus

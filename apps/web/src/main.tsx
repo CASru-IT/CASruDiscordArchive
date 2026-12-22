@@ -70,7 +70,10 @@ function App() {
         読み込み中…
       </main>
     );
-  if (guilds === null) return <Login refresh={refresh} loggingOut={loggingOut} />;
+  if (guilds === null)
+    return (
+      <Login refresh={refresh} loggingOut={loggingOut} logoutError={error} retryLogout={logout} />
+    );
   const { guild, node } = selectLocation(guilds ?? [], selected);
   async function logout() {
     setLoggingOut(true);
@@ -78,7 +81,10 @@ function App() {
     try {
       await api.logout();
     } catch (error) {
-      fail(error);
+      if (!(error instanceof ApiError && error.status === 401))
+        setError(
+          "ログアウトに失敗しました。セッションが有効な可能性があります。再試行してください。",
+        );
     } finally {
       setLoggingOut(false);
     }

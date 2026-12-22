@@ -7,9 +7,13 @@ import { TextField } from "../components/TextField";
 export function Login({
   refresh,
   loggingOut,
+  logoutError,
+  retryLogout,
 }: {
   refresh: () => Promise<void>;
   loggingOut: boolean;
+  logoutError: string;
+  retryLogout: () => Promise<void>;
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -63,8 +67,13 @@ export function Login({
           ログイン <ArrowRight />
         </button>
         <div role="alert" className="error">
-          <CrossfadeText>{error}</CrossfadeText>
+          <CrossfadeText>{logoutError || error}</CrossfadeText>
         </div>
+        {logoutError && (
+          <button type="button" disabled={loggingOut} onClick={() => void retryLogout()}>
+            ログアウトを再試行
+          </button>
+        )}
       </form>
       <div className="env">
         <Terminal size={15} /> ローカル開発環境

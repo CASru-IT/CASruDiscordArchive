@@ -1,3 +1,4 @@
+export { coverage, type Selection, searchScope } from "./domain/search.js";
 export {
   type CaptureGap,
   type CapturePlace,

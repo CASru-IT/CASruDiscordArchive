@@ -18,6 +18,7 @@ type ExportApi = {
         check: () => Promise<boolean>;
         close: () => Promise<void>;
         ids?: () => AsyncIterable<string>;
+        select?: (ids: AsyncIterable<string>) => Promise<void>;
       }>;
       openFile: (key: string) => Promise<AsyncIterable<Uint8Array> | undefined>;
       zipper: {
@@ -637,4 +638,79 @@ it("階層出力は開始時に固定したIDだけを列挙する", async () =>
   }
   const records = JSON.parse(entries.get("messages.json")?.toString() ?? "[]");
   expect(records.map((record: { id: string }) => record.id)).toEqual(["70"]);
+});
+
+it("検索候補を開始時の対象と照合してから一致分だけを順位どおり出力する", async () => {
+  const at = new Date("2026-03-01T00:00:00Z");
+  const entries = new Map<string, Buffer>();
+  const flags = { aborted: false, finished: false, emitted: new Map<string, Buffer[]>() };
+  const selected: string[] = [];
+  let finishedSelection = false;
+  let closed = false;
+  const base = memoryZipper(entries, flags);
+  const { output } = await exportArchive()(
+    {
+      listGuilds: async () => [sampleGuild],
+      async *listPlaceMessageIds() {},
+      readMessage: async (id) => ({
+        id,
+        guildId: "1",
+        channelId: "11",
+        author: "葵",
+        createdAt: at,
+        deletedAt: null,
+        current: 1,
+        reference: null,
+        versions: [{ revision: 1, at, current: true, content: `id:${id}`, attachments: [] }],
+      }),
+      exists: async () => true,
+      prepareErasureGuard: async () => ({
+        async select(ids) {
+          for await (const id of ids) if (id !== "999" && !selected.includes(id)) selected.push(id);
+          finishedSelection = true;
+        },
+        async *ids() {
+          yield* selected;
+        },
+        check: async () => false,
+        close: async () => {
+          closed = true;
+        },
+      }),
+      openFile: async () => undefined,
+      zipper: {
+        open(signal) {
+          expect(finishedSelection).toBe(true);
+          return base.open(signal);
+        },
+      },
+    },
+    {
+      mode: "search",
+      selection: [{ guildId: "1", nodeId: "11" }],
+      search: async () => ({
+        indexPending: true,
+        candidates: true,
+        ids: (async function* () {
+          yield "72";
+          yield "999";
+          yield "70";
+          yield "72";
+        })(),
+      }),
+    },
+  );
+  for await (const _ of output) {
+  }
+  expect(
+    JSON.parse(entries.get("messages.json")?.toString() ?? "[]").map(
+      (row: { id: string }) => row.id,
+    ),
+  ).toEqual(["72", "70"]);
+  expect(JSON.parse(entries.get("manifest.json")?.toString() ?? "{}")).toMatchObject({
+    indexPending: true,
+    complete: false,
+    messageCount: 2,
+  });
+  expect(closed).toBe(true);
 });

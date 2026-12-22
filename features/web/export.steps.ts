@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import type { Message, Revision } from "../../packages/api-client/src/index.js";
 import type { Demo } from "../deployment.ts";
 import { Given, Then, When } from "../fixtures.ts";
@@ -458,7 +458,7 @@ Then("3つのモードを連続して切り替えても選択とフォーカス�
   await expectReducedMotion(settings(page));
 });
 
-When("書き出し画面の切替を途中で停止して状態を測り、切替を割り込む", async ({ page }, testInfo) => {
+When("書き出し画面の切替を途中で停止して状態を測り、切替を割り込む", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await mode(page, "書き出し");
   const panel = page.locator(".management-pane.export");
@@ -481,8 +481,9 @@ When("書き出し画面の切替を途中で停止して状態を測り、切�
   expect(samples[1]!.x).not.toBe(samples[0]!.x);
   expect(samples[1]!.x).not.toBe(samples[2]!.x);
   expect(samples.every((sample) => !sample.inert && sample.hidden === "false")).toBe(true);
-  await testInfo.attach("panel-samples", { body: JSON.stringify(samples), contentType: "application/json" });
-  await page.screenshot({ path: testInfo.outputPath("export-panel-transition.png") });
+  await test.info().attach("panel-samples", { body: JSON.stringify(samples), contentType: "application/json" });
+  await panel.evaluate((element) => element.getAnimations({ subtree: false }).forEach((animation) => { animation.currentTime = Number(animation.effect?.getComputedTiming().duration) / 2; }));
+  await page.screenshot({ path: test.info().outputPath("export-panel-transition.png") });
   await panel.evaluate((element) => element.getAnimations({ subtree: false }).forEach((animation) => animation.finish()));
   await button(page, "手動取得").click();
   await button(page, "書き出し").click();

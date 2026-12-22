@@ -67,7 +67,7 @@ const select = (guildId: string, nodeId: string | null): Selection => ({ guildId
 const condition = { synthetic: "学祭" };
 function search(roots: Selection[], includeThreads = true, indexPending = false) {
   const { places } = searchScope(guilds, roots, { includeThreads });
-  return { condition, places, includeThreads, indexPending };
+  return { condition, places, includeThreads, includeHistory: true, indexPending };
 }
 // Stands in for the server: resolves only what the screen handed over.
 function exported(request: ExportRequest) {
@@ -107,7 +107,8 @@ const only = ({ requests }: Context) => {
 };
 const complete: ExportOutcome = {
   status: "saved",
-  gaps: { missingFiles: 0, indexPending: false },
+  missingFiles: [],
+  indexPending: false,
 };
 async function run(state: Context, outcome: ExportOutcome) {
   const started = state.exporter.start();
@@ -197,27 +198,27 @@ const range = (name: string) => {
   if (!found) throw Error(`未定義の範囲: ${name}`);
   return found;
 };
-When(
-  /^「(.+)」で「学祭」を検索し、1件目だけが一覧に出ている状態で検索結果を書き出す$/,
-  async ({ scope }, name: string) => {
+When(/^「(.+)」を履歴も含めて検索し、検索結果を書き出す$/, async ({ scope }, name: string) => {
+  const state = context(scope);
+  const { roots, includeThreads, found } = range(name);
+  state.found = found;
+  // The page on screen is not part of the handover, so nothing can narrow the export to it.
+  const confirmed = search(roots, includeThreads);
+  state.exporter.chooseSearch(confirmed);
+  expect(shown(state)).toEqual(confirmed.places.map(key).sort());
+  await run(state, complete);
+  const { indexPending: _, ...handed } = confirmed;
+  expect(only(state)).toEqual({ kind: "search", ...handed });
+});
+Then(
+  "スレッドの扱いと履歴の指定を含む条件が変わらず、{int}か所の範囲がそのまま渡る",
+  ({ scope }, count: number) => {
     const state = context(scope);
-    const { roots, includeThreads, found } = range(name);
-    state.found = found;
-    // The page on screen is not part of the handover, so nothing can narrow the export to it.
-    const confirmed = search(roots, includeThreads);
-    state.exporter.chooseSearch(confirmed);
-    expect(shown(state)).toEqual(confirmed.places.map(key).sort());
-    await run(state, complete);
-    const { indexPending: _, ...handed } = confirmed;
-    expect(only(state)).toEqual({ kind: "search", ...handed });
+    const ids = exported(only(state)).sort();
+    expect(ids).toHaveLength(count);
+    expect(ids).toEqual(state.found.map(post));
   },
 );
-Then("検索した範囲と条件を変えずに、一致した{int}件が書き出される", ({ scope }, count: number) => {
-  const state = context(scope);
-  const ids = exported(only(state)).sort();
-  expect(ids).toHaveLength(count);
-  expect(ids).toEqual(state.found.map(post));
-});
 
 Given("Cの「雑談」を書き出す対象に選んでいる", ({ scope }) => {
   context(scope).exporter.toggle("3", "31");
@@ -285,9 +286,15 @@ Then("書き出しは1回だけで、始めたときの対象が保たれる", (
 
 const outcomes: Record<string, ExportOutcome> = {
   欠けなし: complete,
-  添付2件が未保存: { status: "saved", gaps: { missingFiles: 2, indexPending: false } },
-  索引の反映待ち: { status: "saved", gaps: { missingFiles: 0, indexPending: true } },
-  欠けの有無が不明: { status: "saved", gaps: null },
+  添付2件が未保存: {
+    status: "saved",
+    missingFiles: [
+      { messageId: "1", attachmentId: "1", name: "a", status: "missing" },
+      { messageId: "2", attachmentId: "2", name: "b", status: "missing" },
+    ],
+    indexPending: false,
+  },
+  索引の反映待ち: { status: "saved", missingFiles: [], indexPending: true },
   途中で中断: { status: "interrupted" },
   場所が見つからない: { status: "unknown" },
   通信できない: { status: "unavailable" },
@@ -355,7 +362,7 @@ When("書き出し中に「{word}」で閲覧できなくなる", async ({ scope
   expect(await state.started).toBe(false);
   expect(state.unauthorized).toBe(reason === "権限喪失" ? 1 : 0);
 });
-Then("書き出しを止めて対象と結果を取り除き、遅れて届いた応答でも復活しない", ({ scope }) => {
+Then("書き出しを止めて対象と結果を取り除き、遅れて応答が届いても復活しない", ({ scope }) => {
   const state = context(scope);
   expect(state.exporter.snapshot()).toMatchObject({
     source: "places",

@@ -1,20 +1,31 @@
+import type { Revision } from "../../packages/api-client/src/index.js";
 import type { CapturePlace, Guild, Selection } from "../../packages/scope/src/index.js";
 
+type Attachment = Revision["attachments"][number];
+
 // Boundary for #69. #67 supplies the confirmed search. #84 owns the shape of its condition, so
-// it only passes through here. The gateway hides the HTTP route and wire format of #68.
+// it only passes through here, together with whether earlier versions are searched. The gateway hides the HTTP route and wire format of #68.
 export type ConfirmedSearch = {
   condition: unknown;
   places: CapturePlace[];
   includeThreads: boolean;
+  includeHistory: boolean;
   indexPending: boolean;
 };
 export type ExportRequest =
   | { kind: "places"; selection: Selection[] }
   | ({ kind: "search" } & Omit<ConfirmedSearch, "indexPending">);
 
+export type MissingFile = {
+  messageId: string;
+  attachmentId: string;
+  name: string;
+  status: Exclude<Attachment["status"], "saved"> | "missing";
+};
 export type ExportOutcome =
-  // null: the transfer finished, but the screen cannot tell whether anything is missing.
-  | { status: "saved"; gaps: { missingFiles: number; indexPending: boolean } | null }
+  // Same facts as the manifest of the saved ZIP. How they reach the screen is open with #68, but
+  // an adapter that cannot tell must not report a complete export.
+  | { status: "saved"; missingFiles: MissingFile[]; indexPending: boolean }
   | { status: "interrupted" | "unknown" | "unavailable" | "unauthorized" };
 
 export type ExportView = {
@@ -26,7 +37,7 @@ export type ExportView = {
   // Something to know before starting. It does not stop the export.
   caution: string | null;
   pending: boolean;
-  result: { kind: "complete" | "partial" | "unverified" | "failed"; message: string } | null;
+  result: { kind: "complete" | "partial" | "failed"; message: string } | null;
 };
 export type Exporter = {
   snapshot: () => ExportView;

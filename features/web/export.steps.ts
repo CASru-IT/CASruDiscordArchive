@@ -1,10 +1,21 @@
 /// <reference lib="dom" />
-import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { expect, type Page } from "@playwright/test";
 import type { Message, Revision } from "../../packages/api-client/src/index.js";
-import type { Demo } from "../deployment.ts";
+import { type Demo, signIn } from "../deployment.ts";
 import { Given, Then, When } from "../fixtures.ts";
-import { button, expectReducedMotion } from "./interaction.ts";
+import {
+  archiveOf,
+  eraseWhileSending,
+  expectNoSecrets,
+  exportRoute,
+  ids,
+  outcome,
+  save,
+  saveArchive,
+  targets,
+} from "./archive.ts";
+import { button, expectReducedMotion, holdResponse } from "./interaction.ts";
 import { choose, settings } from "./settings.steps.ts";
 
 const check = (page: Page, name: string, action: "取得" | "書き出す") =>
@@ -12,9 +23,6 @@ const check = (page: Page, name: string, action: "取得" | "書き出す") =>
     name: action === "取得" ? `${name}を取得` : `${name}を書き出す`,
     exact: true,
   });
-const targets = (page: Page) =>
-  settings(page).getByRole("list", { name: "書き出す対象" }).getByRole("listitem");
-const save = (page: Page) => button(page, "ZIPを保存");
 async function mode(page: Page, name: "手動取得" | "書き出し") {
   await expect(button(page, name)).toBeVisible();
   await button(page, name).click();
@@ -47,41 +55,19 @@ async function savedIds(page: Page, demo: Demo, places: string[]) {
   const rows = await Promise.all(places.map((place) => saved(page, demo, place)));
   return rows.flat().map((row) => row.id);
 }
+async function attached(page: Page, demo: Demo, place: string) {
+  const [id] = await savedIds(page, demo, [place]);
+  if (!id) throw Error("模擬投稿がありません");
+  const url = `${path(demo, place)}/messages/${id}`;
+  const versions = await read<Revision[]>(page, url);
+  expect(versions).toHaveLength(2);
+  const [file] = versions.flatMap((version) => version.attachments);
+  if (!file) throw Error("模擬投稿に添付がありません");
+  return { id, url, versions, file };
+}
 const openServer = (page: Page, channel: string) =>
   button(page, names[guildOf(channel)] as string).click();
 
-// #68 owns the format. Only the parts agreed in docs/search-export.md are read, all of them here.
-type Archive = {
-  messages: { id: string; versions: { content: string }[] }[];
-  manifest: string;
-  entries: string[];
-  file: (name: string) => Buffer;
-};
-function openArchive(file: string): Archive {
-  const unzip = (...args: string[]) => execFileSync("unzip", args, { maxBuffer: 2 ** 26 });
-  const entry = (name: string) => unzip("-p", file, name);
-  unzip("-tq", file);
-  return {
-    messages: JSON.parse(entry("messages.json").toString("utf8")),
-    manifest: entry("manifest.json").toString("utf8"),
-    entries: unzip("-Z1", file).toString("utf8").trim().split("\n"),
-    file: entry,
-  };
-}
-async function saveArchive(page: Page) {
-  await expect(save(page)).toBeEnabled();
-  const download = page.waitForEvent("download");
-  await save(page).click();
-  return openArchive(await (await download).path());
-}
-const ids = (archive: Archive) => archive.messages.map((message) => message.id).sort();
-
-const archives = new WeakMap<Page, Archive>();
-function archiveOf(page: Page) {
-  const archive = archives.get(page);
-  if (!archive) throw Error("先にZIPを保存してください");
-  return archive;
-}
 const jobs = new WeakMap<Page, string[]>();
 
 When(
@@ -175,7 +161,7 @@ When(
     await check(page, "雑談", "書き出す").check();
     await openServer(page, "412");
     await check(page, "春の展示会", "書き出す").check();
-    archives.set(page, await saveArchive(page));
+    await saveArchive(page);
   },
 );
 Then("選んだ6か所の投稿IDが、API、画面、ZIPで過不足なく一致する", async ({ page, demo }) => {
@@ -196,33 +182,34 @@ Then("選んだ6か所の投稿IDが、API、画面、ZIPで過不足なく一�
   // Compared as lists, so a post written twice fails too.
   expect(ids(archiveOf(page))).toEqual(expected);
 });
+Then("編集前の版と保存済みの添付をZIPから読め、秘密情報は含まれない", async ({ page, demo }) => {
+  const archive = archiveOf(page);
+  const { id, url, versions, file } = await attached(page, demo, "101");
+  const written = archive.messages.find((message) => message.id === id)?.versions ?? [];
+  const contents = (list: { content: string }[]) => list.map((v) => v.content).sort();
+  expect(contents(written)).toEqual(contents(versions));
+  const name = `files/${id}/${file.id}`;
+  expect(file.status).toBe("saved");
+  expect(archive.entries.filter((entry) => entry === name)).toHaveLength(1);
+  const body = await page.request.get(`${url}/attachments/${file.id}`);
+  expect(archive.file(name).equals(await body.body())).toBe(true);
+  expectNoSecrets(demo, archive);
+});
 Then(
-  "編集前の版と添付をZIPから読め、未保存の添付があることを画面とZIPで確かめられる",
+  "サイズ超過で保存していない添付が1件あると、画面とZIPのどちらでも分かる",
   async ({ page, demo }) => {
-    const archive = archiveOf(page);
-    for (const place of ["101", unsaved]) {
-      const [id] = await savedIds(page, demo, [place]);
-      const url = `${path(demo, place)}/messages/${id}`;
-      const versions = await read<Revision[]>(page, url);
-      expect(versions).toHaveLength(2);
-      const written = archive.messages.find((message) => message.id === id)?.versions ?? [];
-      const contents = (list: { content: string }[]) => list.map((v) => v.content).sort();
-      expect(contents(written)).toEqual(contents(versions));
-      const [file] = versions.flatMap((version) => version.attachments);
-      const name = `files/${id}/${file?.id}`;
-      if (place === unsaved) {
-        expect(file?.status).toBe("oversize");
-        expect(archive.entries).not.toContain(name);
-        expect(archive.manifest).toContain(id);
-        continue;
-      }
-      expect(file?.status).toBe("saved");
-      expect(archive.entries.filter((entry) => entry === name)).toHaveLength(1);
-      const body = await page.request.get(`${url}/attachments/${file?.id}`);
-      expect(archive.file(name).equals(await body.body())).toBe(true);
-    }
-    // The screen either counts what is missing or points to the list in the ZIP.
-    await expect(settings(page)).toContainText(/添付\D*1件|manifest\.json/);
+    const { manifest, entries } = archiveOf(page);
+    const { id, file } = await attached(page, demo, unsaved);
+    expect(file.status).toBe("oversize");
+    expect(entries).not.toContain(`files/${id}/${file.id}`);
+    expect(manifest).toMatchObject({
+      complete: false,
+      missingAttachments: [
+        { messageId: id, attachmentId: file.id, name: file.name, status: "oversize" },
+      ],
+    });
+    await expect(outcome(page)).toContainText(/添付/);
+    await expect(outcome(page)).toContainText(/サイズ超過\D*1件|1件\D*サイズ超過/);
   },
 );
 When(
@@ -236,7 +223,7 @@ When(
     });
     expect(response.status()).toBe(200);
     demo.jobId = ids(archiveOf(page)).join();
-    archives.set(page, await saveArchive(page));
+    await saveArchive(page);
   },
 );
 Then("消去した投稿だけがZIPからなくなる", ({ page, demo }) => {
@@ -244,6 +231,66 @@ Then("消去した投稿だけがZIPからなくなる", ({ page, demo }) => {
   const erased = demo.messageId as string;
   const before = (demo.jobId as string).split(",");
   expect(ids(archive)).toEqual(before.filter((id) => id !== erased));
-  expect(archive.manifest).not.toContain(erased);
-  expect(archive.entries.filter((entry) => entry.includes(erased))).toEqual([]);
+  expect(archive.text).not.toContain(erased);
+});
+
+When(
+  "同じ依頼で添付を送出している途中に、その投稿を別の管理者が消去する",
+  async ({ page, demo }) => {
+    await signIn(demo);
+    const [id] = await savedIds(page, demo, ["111"]);
+    await eraseWhileSending(page, demo, "guilds/1/channels/111", id as string);
+  },
+);
+Then("ZIPは途中で切れ、消去した投稿は次の書き出しにも含まれない", async ({ page, demo }) => {
+  expect(await savedIds(page, demo, ["111"])).toEqual([]);
+  const again = await saveArchive(page);
+  expect(ids(again)).toEqual((await savedIds(page, demo, inside)).sort());
+  expect(again.entries.some((entry) => entry.endsWith("/77"))).toBe(false);
+});
+
+type Late = {
+  settle: () => Promise<unknown>;
+  downloads: string[];
+};
+const pending = new WeakMap<Page, Late>();
+const login = (page: Page) => page.getByRole("heading", { name: "管理画面にログイン" });
+When("「議事録」を書き出し、応答が届く前にログアウトする", async ({ page }) => {
+  const downloads: string[] = [];
+  page.on("download", (download) => downloads.push(download.suggestedFilename()));
+  await mode(page, "書き出し");
+  await check(page, "議事録", "書き出す").check();
+  await expect(targets(page)).toHaveCount(2);
+  const cancelled = page.waitForEvent("requestfailed", (r) => r.url().endsWith("/api/exports"));
+  cancelled.catch(() => {});
+  const held = await holdResponse(page, exportRoute);
+  await save(page).click();
+  await held.ready;
+  await button(page, "ログアウト").click();
+  // A screen that gives up the transfer never receives the held response. Either end is enough.
+  pending.set(page, { downloads, settle: () => Promise.race([held.release(), cancelled]) });
+});
+async function expectNothingLeft(page: Page) {
+  await expect(login(page)).toBeVisible();
+  await expect(page.getByText("春の展示会")).toHaveCount(0);
+  await expect(page.getByText("書き出す対象")).toHaveCount(0);
+}
+Then("直ちに書き出す対象が消え、遅れて応答が届いても対象もZIPも現れない", async ({ page }) => {
+  const late = pending.get(page);
+  if (!late) throw Error("応答を保留していません");
+  await expectNothingLeft(page);
+  await late.settle();
+  await expectNothingLeft(page);
+  expect(late.downloads).toEqual([]);
+});
+Then("ログインし直しても、前の対象と結果は残っていない", async ({ page, demo }) => {
+  // Reloading would clear any leftover by itself.
+  await page.getByLabel("パスワード").fill(readFileSync(demo.env.adminSecret, "utf8").trim());
+  await button(page, "ログイン").click();
+  await mode(page, "書き出し");
+  await expect(check(page, "議事録", "書き出す")).not.toBeChecked();
+  await expect(targets(page)).toHaveCount(0);
+  await expect(outcome(page)).toHaveCount(0);
+  await expect(save(page)).toBeDisabled();
+  expect(pending.get(page)?.downloads).toEqual([]);
 });

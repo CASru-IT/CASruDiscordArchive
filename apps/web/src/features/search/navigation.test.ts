@@ -345,7 +345,11 @@ it("サーバー全体を名前から候補として選べる", async () => {
   nav.selectCandidate();
   nav.updateDraft({ query: "学祭" });
   await nav.submit();
-  expect(search.mock.calls[0]?.[0].places).toEqual([{ guildId: "2", channelId: "21" }]);
+  expect(search.mock.calls[0]?.[0].places).toEqual([
+    { guildId: "1", channelId: "11" },
+    { guildId: "1", channelId: "12" },
+    { guildId: "2", channelId: "21" },
+  ]);
 });
 
 it("検索語の後で場所を追加しても、先に入力した条件を残す", async () => {

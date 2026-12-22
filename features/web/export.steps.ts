@@ -320,7 +320,7 @@ Then("ログインし直しても、前の対象と結果は残っていない",
   await mode(page, "書き出し");
   await expect(check(page, "議事録", "書き出す")).not.toBeChecked();
   await expect(targets(page)).toHaveCount(0);
-  await expect(outcome(page)).toHaveCount(0);
+  await expect(outcome(page)).toHaveText("");
   await expect(save(page)).toBeDisabled();
   expect(pending.get(page)?.downloads).toEqual([]);
 });

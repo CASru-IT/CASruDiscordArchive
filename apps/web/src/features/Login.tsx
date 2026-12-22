@@ -4,7 +4,13 @@ import { ApiError, api } from "../client";
 import { CrossfadeText } from "../components/CrossfadeText";
 import { TextField } from "../components/TextField";
 
-export function Login({ refresh }: { refresh: () => Promise<void> }) {
+export function Login({
+  refresh,
+  loggingOut,
+}: {
+  refresh: () => Promise<void>;
+  loggingOut: boolean;
+}) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   return (
@@ -16,6 +22,7 @@ export function Login({ refresh }: { refresh: () => Promise<void> }) {
       <form
         onSubmit={async (event) => {
           event.preventDefault();
+          if (loggingOut) return;
           setPending(true);
           try {
             await api.login(String(new FormData(event.currentTarget).get("password")));
@@ -47,7 +54,12 @@ export function Login({ refresh }: { refresh: () => Promise<void> }) {
           maxLength={256}
           autoComplete="current-password"
         />
-        <button className="primary" disabled={pending} aria-busy={pending} type="submit">
+        <button
+          className="primary"
+          disabled={pending || loggingOut}
+          aria-busy={pending || loggingOut}
+          type="submit"
+        >
           ログイン <ArrowRight />
         </button>
         <div role="alert" className="error">

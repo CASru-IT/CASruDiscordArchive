@@ -17,6 +17,7 @@ function App() {
   const [selected, setSelected] = useState(() => location.hash.slice(1));
   const [open, setOpen] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [error, setError] = useState("");
   const [session] = useState(createRequestScope);
   const [guildRequests] = useState(createRequestScope);
@@ -69,14 +70,17 @@ function App() {
         読み込み中…
       </main>
     );
-  if (guilds === null) return <Login refresh={refresh} />;
+  if (guilds === null) return <Login refresh={refresh} loggingOut={loggingOut} />;
   const { guild, node } = selectLocation(guilds ?? [], selected);
   async function logout() {
+    setLoggingOut(true);
     endSession();
     try {
       await api.logout();
     } catch (error) {
       fail(error);
+    } finally {
+      setLoggingOut(false);
     }
   }
   const servers = guild && (

@@ -13,6 +13,7 @@ type ExportApi = {
       anyErased?: (ids: ReadonlySet<string>) => Promise<boolean>;
       prepareErasureGuard?: (
         places: CapturePlace[],
+        signal?: AbortSignal,
       ) => Promise<{
         check: () => Promise<boolean>;
         close: () => Promise<void>;
@@ -565,6 +566,7 @@ it("ZIP処理を開けない場合も開始済みの照合状態を解放する"
 it("照合状態の準備中に切断されたらZIPを起動せず解放する", async () => {
   const controller = new AbortController();
   const close = vi.fn(async () => {});
+  let preparationSignal: AbortSignal | undefined;
   const open = vi.fn(() => {
     throw new Error("unexpected");
   });
@@ -574,7 +576,8 @@ it("照合状態の準備中に切断されたらZIPを起動せず解放する"
       async *listPlaceMessageIds() {},
       readMessage: async () => undefined,
       exists: async () => true,
-      prepareErasureGuard: async () => {
+      prepareErasureGuard: async (_places, signal) => {
+        preparationSignal = signal;
         controller.abort();
         return { check: async () => false, close };
       },
@@ -590,6 +593,7 @@ it("照合状態の準備中に切断されたらZIPを起動せず解放する"
       }
     })(),
   ).rejects.toMatchObject({ name: "ExportAbortedError", reason: "cancelled" });
+  expect(preparationSignal).toBe(controller.signal);
   expect(open).not.toHaveBeenCalled();
   expect(close).toHaveBeenCalledOnce();
 });

@@ -280,6 +280,7 @@ When("「議事録」を書き出し、応答が届く前にログアウトす�
   await mode(page, "書き出し");
   await check(page, "議事録", "書き出す").check();
   await expect(targets(page)).toHaveCount(2);
+  await installSavePicker(page);
   const cancelled = page.waitForEvent("requestfailed", (r) => r.url().endsWith("/api/exports"));
   const held = await holdResponse(page, exportRoute);
   await save(page).click();
@@ -310,6 +311,7 @@ Then("直ちに書き出す対象が消え、遅れて応答が届いても対�
   await expect(targets(page)).toHaveCount(0);
   await expect(outcome(page)).toHaveCount(0);
   expect(late.downloads).toEqual([]);
+  expect(await page.evaluate(() => (window as any).__archivePicker)).toMatchObject({ committed: false, bytes: [] });
 });
 Then("ログインし直しても、前の対象と結果は残っていない", async ({ page, demo }) => {
   // Reloading would clear any leftover by itself.
@@ -388,4 +390,44 @@ Then("ZIPを保存でき、欠損の有無は不明と分かりmanifestの確認
   await expect(outcome(page)).toContainText(/manifest\.json/);
   await expect(outcome(page)).toContainText(/確認/);
   await expect(outcome(page)).not.toContainText(/完全に保存|保存が完了|欠損なし|欠けなし/);
+});
+
+When("保存先の選択を保留する", async ({ page }) => {
+  await mode(page, "書き出し");
+  await check(page, "議事録", "書き出す").check();
+  await installSavePicker(page);
+  await page.evaluate(() => {
+    const original = (window as any).showSaveFilePicker;
+    (window as any).__pickerRequests = 0;
+    (window as any).showSaveFilePicker = () => new Promise((resolve, reject) => {
+      (window as any).__pickerRequests++;
+      (window as any).__pickerRelease = async (cancel: boolean) => cancel ? reject(new DOMException("cancel", "AbortError")) : resolve(await original());
+    });
+  });
+  await save(page).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__pickerRequests)).toBe(1);
+});
+Then("別の対象を変更できない", async ({ page }) => {
+  await expect(check(page, "お知らせ", "書き出す")).toBeDisabled();
+  await expect(save(page)).toBeDisabled();
+});
+When("保存先の選択をキャンセルする", async ({ page }) => {
+  await page.evaluate(() => (window as any).__pickerRelease(true));
+});
+Then("別の対象を変更できる", async ({ page }) => {
+  await expect(check(page, "お知らせ", "書き出す")).toBeEnabled();
+  await check(page, "お知らせ", "書き出す").check();
+  await expect(check(page, "お知らせ", "書き出す")).toBeChecked();
+});
+When("保存先の選択中にログアウトして選択を返す", async ({ page }) => {
+  const requests: string[] = [];
+  page.on("request", (request) => { if (request.url().endsWith("/api/exports")) requests.push(request.url()); });
+  (pending as any).set(page, { requests });
+  await button(page, "ログアウト").click();
+  await expect(login(page)).toBeVisible();
+  await page.evaluate(() => (window as any).__pickerRelease(false));
+});
+Then("書き出しの通信も保存も行われない", async ({ page }) => {
+  expect((pending as any).get(page).requests).toEqual([]);
+  expect(await page.evaluate(() => (window as any).__archivePicker)).toMatchObject({ committed: false, bytes: [], opened: false });
 });

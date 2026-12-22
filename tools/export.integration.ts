@@ -1,7 +1,9 @@
 import { strict as assert } from "node:assert";
-import { randomBytes } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { crc32, inflateRawSync } from "node:zlib";
+import { open, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { crc32, deflateRawSync, inflateRawSync } from "node:zlib";
 import type { IncomingFile, IncomingObservation } from "@casru/archive";
 import * as archive from "@casru/archive";
 import * as postgres from "@casru/archive/postgres";
@@ -290,10 +292,18 @@ try {
   assert.equal(fullText.includes(lostRow.key), false);
   assert.equal(fullText.includes(password), false);
 
-  // APIの実際の圧縮出力で添付の開始を受信してから、送出済みの投稿を消去する。
-  // 大きな非圧縮性の合成添付により、残りの送出は受信側からの読み取りに連動する。
-  const largeSize = 16 * 1024 * 1024;
-  const large = await save({
+  // 合成添付のFIFOを開いたままにし、実際のZIP送出と消去をイベントで同期する。
+  const firstChunk = Buffer.alloc(128 * 1024);
+  let random = 0x12345678;
+  for (let i = 0; i < firstChunk.length; i++) {
+    random ^= random << 13;
+    random ^= random >>> 17;
+    random ^= random << 5;
+    firstChunk[i] = random & 0xff;
+  }
+  assert.ok(deflateRawSync(firstChunk).length > 64 * 1024);
+  const lastChunk = Buffer.from("last synthetic chunk");
+  const fifoPost = await save({
     kind: "create",
     guildId,
     channelId,
@@ -302,54 +312,67 @@ try {
     content: "ストリーム境界",
     createdAt: new Date(Date.now() + 5100).toISOString(),
     reference: null,
-    attachments: [
-      {
-        id: "9461",
-        name: "synthetic.bin",
-        size: largeSize,
-        open: async () =>
-          (async function* () {
-            for (let i = 0; i < largeSize; i += 65536) yield randomBytes(65536);
-          })(),
-      },
-    ],
+    attachments: [makeFile("9461", "synthetic.bin", "placeholder")],
   });
-  await postgres.completeFiles(db, storage, large.transfers);
-  const live = await fetch("http://127.0.0.1:3000/api/exports", {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-casru": "1", cookie },
-    body: JSON.stringify({
-      mode: "hierarchy",
-      selection: [{ guildId, nodeId: channelId }],
-      includeThreads: false,
-    }),
-  });
-  assert.equal(live.status, 200);
-  assert.ok(live.body);
-  const reader = live.body.getReader();
-  let prefix = Buffer.alloc(0);
-  while (!prefix.includes(Buffer.from("files/"))) {
-    const chunk = await reader.read();
-    assert.equal(chunk.done, false, "添付出力開始を受信すること");
-    prefix = Buffer.concat([prefix, Buffer.from(chunk.value)]);
-    assert.ok(prefix.length < 1024 * 1024, "添付出力開始が見つからない");
-  }
-  await postgres.erase(db, storage, guildId, channelId, "9", false);
-  let tail = Buffer.alloc(0);
-  let disconnected = false;
+  await postgres.completeFiles(db, storage, fifoPost.transfers);
+  const fifoFile = await postgres.findFile(db, guildId, channelId, "9460", "9461");
+  assert.ok(fifoFile);
+  const fifoPath = join("/attachments", fifoFile.key);
+  await rm(fifoPath);
+  execFileSync("mkfifo", [fifoPath]);
+  const fifo = await open(fifoPath, "r+");
+  const controller = new AbortController();
+  const deadline = setTimeout(() => controller.abort(), 30000); // 行き詰まりの検出のみ。
   try {
-    for (;;) {
+    const liveResponse = fetch("http://127.0.0.1:3000/api/exports", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-casru": "1", cookie },
+      body: JSON.stringify({
+        mode: "hierarchy",
+        selection: [{ guildId, nodeId: channelId }],
+        includeThreads: false,
+      }),
+      signal: controller.signal,
+    });
+    const feeding = fifo.writeFile(firstChunk);
+    const live = await liveResponse;
+    assert.equal(live.status, 200);
+    assert.ok(live.body);
+    const reader = live.body.getReader();
+    let prefix = Buffer.alloc(0);
+    while (!prefix.includes(Buffer.from("files/9460/9461"))) {
       const chunk = await reader.read();
-      if (chunk.done) break;
-      tail = Buffer.concat([tail, Buffer.from(chunk.value)]).subarray(-128);
+      assert.equal(chunk.done, false, "対象添付の出力開始を受信すること");
+      prefix = Buffer.concat([prefix, Buffer.from(chunk.value)]);
+      assert.ok(prefix.length < 1024 * 1024, "対象添付の出力開始が見つからない");
     }
-  } catch {
-    disconnected = true;
+    await feeding;
+    // FIFOの書き手が開いているため、この時点ではZIPを完了できない。
+    await postgres.erase(db, storage, guildId, channelId, "9", false);
+    await fifo.write(lastChunk);
+    await fifo.close();
+    let tail = Buffer.alloc(0);
+    let disconnected = false;
+    try {
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        tail = Buffer.concat([tail, Buffer.from(chunk.value)]).subarray(-128);
+      }
+    } catch (error) {
+      if (controller.signal.aborted) throw error;
+      disconnected = true;
+    }
+    assert.ok(
+      disconnected || !tail.includes(Buffer.from([0x50, 0x4b, 0x05, 0x06])),
+      "途中消去後に完全なZIPを送出しない",
+    );
+  } finally {
+    clearTimeout(deadline);
+    controller.abort();
+    await fifo.close().catch(() => {});
+    await rm(fifoPath, { force: true });
   }
-  assert.ok(
-    disconnected || !tail.includes(Buffer.from([0x50, 0x4b, 0x05, 0x06])),
-    "途中消去後に完全なZIPを送出しない",
-  );
   await save({
     kind: "create",
     guildId,

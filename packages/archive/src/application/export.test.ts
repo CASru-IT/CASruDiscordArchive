@@ -809,7 +809,9 @@ it.each(["消去のみ", "消去後に再取得"] as const)(
           if (action === "消去後に再取得")
             live.set("70", {
               ...record,
-              versions: [{ ...record.versions[0], content: "再取得された本文" }],
+              versions: [
+                { revision: 1, at, current: true, content: "再取得された本文", attachments: [] },
+              ],
             });
           return {
             candidates: true,

@@ -120,13 +120,13 @@ Then("幅1024pxで横スクロールせず、左の取得対象と右のパネ�
 });
 
 When("保存済みの投稿を検索して結果一覧の途中から該当投稿を開く", async ({ page, demo }) => {
-  const count = 40;
+  const count = 120;
   await signIn(demo);
   expect((await request(demo, "PUT", "guilds/1", { enabled: true })).status).toBe(200);
   await fetchHistory(demo, "101", count);
   await open(page, () => page.reload());
   await choose(page, "雑談");
-  await expect(page.getByRole("article")).toHaveCount(count);
+  await expect(page.getByRole("article")).toHaveCount(100);
 
   await expect
     .poll(() =>
@@ -139,6 +139,8 @@ When("保存済みの投稿を検索して結果一覧の途中から該当投�
   const term = await displayedTerm(page);
   await search(page, term);
   await expect(hit(page, term).first()).toBeVisible();
+  await button(page, "続きを読み込む").click();
+  await expect(hit(page, term)).toHaveCount(count);
   const list = searchResults(page);
   const scrollTop = await list.evaluate((el) => {
     el.scrollTop = Math.floor((el.scrollHeight - el.clientHeight) / 2);
@@ -563,4 +565,52 @@ Then("戻った結果の検索範囲は議事録のままである", async ({ pa
   await backToResults(page).click();
   await expect(searchScope(page)).toContainText("議事録");
   await expect(searchScope(page)).not.toContainText("春の展示会");
+});
+
+When("二つのサーバーを範囲に加えて別サーバーのスレッドの投稿を開く", async ({ page, demo }) => {
+  await signIn(demo);
+  for (const id of ["1", "2"])
+    expect((await request(demo, "PUT", `guilds/${id}`, { enabled: true })).status).toBe(200);
+  await fetchHistory(demo, "111", 1);
+  await fetchHistory(demo, "212", 1);
+  await expect
+    .poll(() =>
+      query(
+        demo,
+        "select initialized::text || '|' || (select count(*) from search_outbox)::text from search_indexes where state='active'",
+      ),
+    )
+    .toBe("true|0");
+  await open(page, () => page.reload());
+  await choose(page, "議事録");
+  await expect(page.getByRole("article")).toHaveCount(1);
+  const term = await displayedTerm(page);
+  const input = searchBar(page);
+  await input.fill("学祭準備室");
+  await candidateList(page)
+    .getByRole("option")
+    .filter({ hasText: "サーバー全体" })
+    .getByRole("button")
+    .click();
+  await search(page, term);
+  const target = hit(page, term)
+    .filter({ hasText: "学祭準備室" })
+    .filter({ hasText: "春の展示会" });
+  await expect(target).toHaveCount(1);
+  const body = await target.innerText();
+  openedHits.set(page, { term, body, scrollTop: 0 });
+  await target.click();
+  await expect(highlighted(page)).toBeVisible();
+});
+Then("元の検索範囲と選んだ投稿を復元する", async ({ page }) => {
+  await backToResults(page).click();
+  await expect(searchScope(page)).toContainText("CASる");
+  await expect(searchScope(page)).toContainText("議事録");
+  await expect(searchScope(page)).toContainText("学祭準備室");
+  await expect(
+    searchResults(page)
+      .getByRole("button")
+      .filter({ hasText: "学祭準備室" })
+      .filter({ hasText: "春の展示会" }),
+  ).toBeFocused();
 });

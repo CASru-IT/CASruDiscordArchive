@@ -1,8 +1,31 @@
 /// <reference lib="dom" />
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page, type Request } from "@playwright/test";
 
 export const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 export const modal = (page: Page) => page.getByRole("dialog");
+
+// Replacing containers changes the host network, and Chromium then drops requests in flight.
+// A page that lost its styles looks loaded, so open it again only for that reason.
+export async function open(page: Page, url: string) {
+  const reasons: string[] = [];
+  const note = (request: Request) => {
+    if (["document", "script", "stylesheet"].includes(request.resourceType()))
+      reasons.push(request.failure()?.errorText ?? "不明");
+  };
+  page.on("requestfailed", note);
+  try {
+    do {
+      reasons.length = 0;
+      await page.goto(url).catch((error) => {
+        if (!reasons.length) throw error;
+      });
+      const other = reasons.find((reason) => reason !== "net::ERR_NETWORK_CHANGED");
+      if (other) throw Error(`画面を読み込めません: ${other}`);
+    } while (reasons.length);
+  } finally {
+    page.off("requestfailed", note);
+  }
+}
 
 export async function aim(target: Locator) {
   // Settle initial entry before taking aim. Never retarget after the state changes.

@@ -90,3 +90,9 @@ it("引用されたORを演算子ではなく本文として扱う", () => {
     condition: { type: "text", value: "OR" },
   });
 });
+it("正規表現も共有する構文検証で拒否する", () => {
+  expect(parseSearchInput('regex:"["')).toMatchObject({
+    ok: false,
+    message: "正規表現の構文が不正です",
+  });
+});

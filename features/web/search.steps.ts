@@ -612,3 +612,35 @@ Then("それぞれ反映待ちと続きを示し、最後まで取得したと�
   await button(page, "続きを読み込む").click();
   await expect(searchResults(page)).toContainText("該当する投稿はありません");
 });
+
+When("保存投稿に一致する正規表現を検索欄へ入力して検索する", async ({ page, demo }) => {
+  await sendPost(page, "議事録");
+  await waitForSearchIndex(demo);
+  const term = await displayedTerm(page);
+  const input = searchBar(page);
+  await input.fill(`regex:${JSON.stringify(`${term}.*`)}`);
+  await input.press("Escape");
+  const response = page.waitForResponse(
+    (r) => r.url().endsWith("/api/search") && r.request().method() === "POST",
+  );
+  await input.press("Enter");
+  expect((await response).request().postDataJSON().condition).toEqual({
+    type: "regex",
+    value: `${term}.*`,
+  });
+  openedHits.set(page, { term, body: term, scrollTop: 0 });
+});
+Then("正規表現がAPIへ渡り、投稿から会話へ往復できる", async ({ page }) => {
+  const target = hit(page, opened(page).term);
+  await expect(target).toBeVisible();
+  await target.click();
+  await expect(highlighted(page)).toContainText(opened(page).term);
+  await backToResults(page).click();
+  await expect(target).toBeFocused();
+});
+When("不正な正規表現を入力する", async ({ page }) => {
+  await searchBar(page).fill('regex:"["');
+});
+Then("正規表現の構文の誤りを検索前に案内する", async ({ page }) => {
+  await expect(page.getByText("正規表現の構文が不正です")).toBeVisible();
+});

@@ -350,6 +350,16 @@ Then(
   "合成検索の更新で古い保存操作が無効になり、残した階層だけを書き出せてログアウト後に再送できない",
   async ({ page, demo }) => {
     const url = demo.url;
+    await page.addInitScript(() => {
+      const read = Response.prototype.json;
+      Response.prototype.json = async function () {
+        const data = await read.call(this);
+        if (this.headers.has("x-delayed-search")) {
+          (window as any).__delayedRead = true;
+        }
+        return data;
+      };
+    });
     let release!: () => void;
     let observed!: () => void;
     const painted = () =>
@@ -399,7 +409,10 @@ Then(
             release = resolve;
           });
           await route
-            .fulfill({ json: { hits: [], nextCursor: null, indexPending: false } })
+            .fulfill({
+              headers: { "x-delayed-search": "1" },
+              json: { hits: [], nextCursor: null, indexPending: false },
+            })
             .catch(() => {});
 
           return;
@@ -444,6 +457,7 @@ Then(
     );
     release();
     await (await delayed).finished();
+    await page.waitForFunction(() => (window as any).__delayedRead);
     await painted();
     await expect(page.getByRole("alert").filter({ hasText: "検索" })).toBeVisible();
     await expect(exportButton).toHaveCount(0);
@@ -464,7 +478,10 @@ Then(
     await expect(exportButton).toBeVisible();
     await expect(settings(page)).toContainText("選択した場所");
     await expect(channel).toBeChecked();
-    await page.evaluate(() => (window as any).__pickerRelease(false));
+    await page.evaluate(async () => {
+      await (window as any).__pickerRelease(false);
+    });
+    await expect(save).toBeEnabled();
     await painted();
     expect(await page.evaluate(() => (window as any).__archivePicker.opened)).toBe(false);
     expect(exports).toEqual([]);
@@ -473,6 +490,17 @@ Then(
     await expect(outcome(page)).toContainText("manifest.json");
     expect(exports).toEqual([{ mode: "hierarchy", selection: [{ guildId: "1", nodeId: "11" }] }]);
     exports.length = 0;
+    await channel.uncheck();
+    await exportButton.click();
+    await expect(save).toBeEnabled();
+    await page.getByRole("region", { name: "検索範囲" }).getByRole("button").click();
+    await search("範囲なし");
+    await expect(input).toHaveAttribute("aria-invalid", "true");
+    await expect(exportButton).toHaveCount(0);
+    await expect(save).toBeDisabled();
+    await input.fill("雑談");
+    await page.getByRole("option").filter({ hasText: "雑談" }).first().getByRole("button").click();
+    await search("再選択");
     await exportButton.click();
     await expect(save).toBeEnabled();
     await button(page, "ログアウト").click();

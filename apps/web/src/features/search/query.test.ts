@@ -1,0 +1,64 @@
+import { expect, it } from "vitest";
+import { parseSearchInput } from "./query";
+
+it("本文と投稿者と履歴指定を同じ欄から組み合わせる", () => {
+  expect(parseSearchInput("学祭 from:佐藤 history:true")).toEqual({
+    ok: true,
+    condition: {
+      type: "and",
+      clauses: [
+        { type: "text", value: "学祭" },
+        { type: "author", value: "佐藤" },
+      ],
+    },
+    history: true,
+    includeThreads: true,
+  });
+});
+it("括弧とAND・OR・NOTと正規表現を構造化する", () => {
+  expect(parseSearchInput('(学祭 OR regex:"展示.*準備") AND NOT is:deleted')).toEqual({
+    ok: true,
+    condition: {
+      type: "and",
+      clauses: [
+        {
+          type: "or",
+          clauses: [
+            { type: "text", value: "学祭" },
+            { type: "regex", value: "展示.*準備" },
+          ],
+        },
+        { type: "not", clause: { type: "deleted", value: true } },
+      ],
+    },
+    history: false,
+    includeThreads: true,
+  });
+});
+it("添付・日時・ID・編集状態とスレッド除外を表す", () => {
+  expect(
+    parseSearchInput(
+      'has:attachment ext:pdf file:"議事 録" after:2026-05-01T00:00:00Z before:2026-05-31T00:00:00Z id:123 is:edited threads:false',
+    ),
+  ).toEqual({
+    ok: true,
+    condition: {
+      type: "and",
+      clauses: [
+        { type: "hasAttachment", value: true },
+        { type: "attachmentExtension", value: "pdf" },
+        { type: "attachmentName", value: "議事 録" },
+        { type: "createdAt", from: "2026-05-01T00:00:00Z" },
+        { type: "createdAt", to: "2026-05-31T00:00:00Z" },
+        { type: "messageId", value: "123" },
+        { type: "edited", value: true },
+      ],
+    },
+    history: false,
+    includeThreads: false,
+  });
+});
+it("途中の式と未知の条件を拒否して原因を示す", () => {
+  for (const input of ["学祭 OR", "(学祭", "from:", "unknown:値", "history:maybe"])
+    expect(parseSearchInput(input)).toMatchObject({ ok: false, message: expect.any(String) });
+});

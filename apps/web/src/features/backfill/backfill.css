@@ -58,13 +58,19 @@
     transform var(--panel);
 }
 .management-pane[aria-hidden="true"] {
-  opacity: 0.55;
+  opacity: 0;
   transform: translateX(-100%);
   pointer-events: none;
 }
-.manual[aria-hidden="true"],
+.management-content[data-mode="settings"] .manual,
 .export[aria-hidden="true"] {
   transform: translateX(100%);
+}
+.management-content[data-mode="settings"] .export {
+  transform: translateX(200%);
+}
+.management-content[data-mode="export"] .management-pane:first-child {
+  transform: translateX(-200%);
 }
 .manual section {
   padding: 17px 16px;

@@ -63,7 +63,10 @@ export function Settings({ guild, node, open, busy, fail, close, enable, change 
           <X size={17} />
         </button>
       </header>
-      <div className="management-content">
+      <div
+        className="management-content"
+        data-mode={exportMode ? "export" : manual ? "manual" : "settings"}
+      >
         <div
           className="scroll management-pane"
           inert={manual || exportMode}

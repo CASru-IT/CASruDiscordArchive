@@ -96,8 +96,9 @@ async function lookup(base: string, name: string) {
   return true;
 }
 
-export async function ensureIndex(base: string, name: string) {
+export async function ensureIndex(base: string, name: string, create = true) {
   if (await lookup(base, name)) return;
+  if (!create) throw Error("既存の索引がありません");
   try {
     await createIndex(base, name);
   } catch (error) {
@@ -106,4 +107,58 @@ export async function ensureIndex(base: string, name: string) {
     return;
   }
   if (!(await lookup(base, name))) throw Error("作成した索引を確認できませんでした");
+}
+
+export function inspection(base: string, name: string) {
+  const root = endpoint(base, name);
+  async function post(path: string, body?: unknown) {
+    const res = await fetch(root.href + path, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      redirect: "error",
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) {
+      await res.body?.cancel();
+      throw Error("索引を照合できません");
+    }
+    return (await res.json()) as {
+      docs?: { _id: string; _source: unknown; error?: unknown }[];
+      count?: number;
+      _shards?: { failed: number };
+    };
+  }
+  return {
+    async documents(ids: string[]) {
+      const { docs } = await post("/_mget", { ids });
+      if (docs?.length !== ids.length || docs.some((doc, i) => doc.error || doc._id !== ids[i]))
+        throw Error("索引の取得に失敗しました");
+      return docs.map((doc) => doc._source);
+    },
+    async count() {
+      const refresh = await post("/_refresh");
+      if (refresh._shards?.failed !== 0) throw Error("索引を更新できません");
+      const result = await post("/_count", {
+        query: { bool: { must_not: [{ term: { erased: true } }] } },
+      });
+      if (result._shards?.failed !== 0 || typeof result.count !== "number")
+        throw Error("件数を確認できません");
+      return result.count;
+    },
+  };
+}
+
+export async function removeIndex(base: string, name: string) {
+  const res = await fetch(endpoint(base, name), {
+    method: "DELETE",
+    redirect: "error",
+    signal: AbortSignal.timeout(15000),
+  });
+  if (res.status === 404) {
+    await res.body?.cancel();
+    return;
+  }
+  if (!res.ok || !((await res.json()) as { acknowledged?: boolean }).acknowledged)
+    throw Error("旧索引を削除できません");
 }

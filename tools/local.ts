@@ -10,6 +10,9 @@ switch (action) {
     console.log("Web", await dev.up(), "管理用パスワードのファイル", dev.adminSecret);
     break;
   }
+  case "rebuild":
+    console.log(dev.compose("exec", "-T", "bot", "node", "tools/rebuild.ts"));
+    break;
   case "down":
     dev.down();
     break;
@@ -23,5 +26,5 @@ switch (action) {
     stopPreview(args[0]);
     break;
   default:
-    throw Error("up / down / verify / preview / stop");
+    throw Error("up / down / rebuild / verify / preview / stop");
 }

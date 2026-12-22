@@ -8,6 +8,7 @@ import { allowed, lock, visible } from "./access.js";
 import { blocked, messages, outbox, revisions } from "./schema.js";
 import { appendVersion } from "./versions.js";
 
+export { indexCatalog } from "./catalog.js";
 export { erase, pendingRemovals, retryRemovals } from "./erase.js";
 export { completeFiles, findFile, getPolicy, recoverFiles, setPolicy } from "./files.js";
 export { history, readForIndex } from "./history.js";

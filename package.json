@@ -18,6 +18,7 @@
     "check": "pnpm lint && pnpm arch && pnpm typecheck && pnpm build && pnpm test && pnpm test:tools && pnpm test:bdd && pnpm api:verify",
     "dev:up": "node tools/local.ts up",
     "dev:down": "node tools/local.ts down",
+    "dev:rebuild": "node tools/local.ts rebuild",
     "dev:verify": "node tools/local.ts verify",
     "preview:pr": "node tools/local.ts preview",
     "preview:stop": "node tools/local.ts stop",
@@ -49,6 +50,7 @@
     "@casru/db": "workspace:*",
     "@casru/archive": "workspace:*",
     "@casru/search": "workspace:*",
+    "@casru/simulator": "workspace:*",
     "@casru/scope": "workspace:*",
     "openapi-typescript": "7.13.0",
     "yaml": "2.9.1"

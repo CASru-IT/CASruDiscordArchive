@@ -556,3 +556,17 @@ When("次のページを開く", async ({ search: key }) => {
 Then("続きは返らず「{word}」と分かる", ({ search: key }, failure: string) => {
   expect(stateOf(key).pages).toEqual([{ ok: false, code: failures[failure] }]);
 });
+
+Given("「A雑談」の投稿がDiscordで削除されたがアーカイブに残っている", ({ search: key }) => {
+  const s = stateOf(key);
+  const post = s.archive.get("9");
+  if (!post) throw Error("投稿がありません");
+  s.archive.set("9", { ...post, deletedAt: new Date("2026-05-02T00:00:00Z") });
+});
+Then("削除された投稿は画面とZIPに含まれ削除日時が返る", ({ search: key }) => {
+  const s = stateOf(key);
+  expect(shown(s).find((post) => post.id === "9")?.deletedAt).toEqual(
+    new Date("2026-05-02T00:00:00Z"),
+  );
+  expect(s.listed?.ids).toContain("9");
+});

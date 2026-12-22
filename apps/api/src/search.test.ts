@@ -57,3 +57,36 @@ it("形の崩れた依頼は検索せずに400で断る", async () => {
     await app.close();
   }
 });
+
+it("1MiB未満の検索依頼とnullの続き位置を受け付ける", async () => {
+  const calls: unknown[] = [];
+  const app = await buildApp({
+    db: {
+      select: () => ({
+        from: () => ({ where: async () => [{ expires: new Date(Date.now() + 60000) }] }),
+      }),
+    },
+    searchPosts: async (...args: unknown[]) => {
+      calls.push(args);
+      return { ok: true, hits: [], nextCursor: null, indexPending: false };
+    },
+  } as unknown as Parameters<typeof buildApp>[0]);
+  try {
+    const payload = {
+      scope: { selection: [{ guildId: "1", nodeId: null }] },
+      condition: { type: "text", value: "a".repeat(140000) },
+      cursor: null,
+    };
+    const reply = await app.inject({
+      method: "POST",
+      url: "/api/search",
+      headers: { host: "127.0.0.1:8123", "x-casru": "1" },
+      cookies: { casru_session_8123: "synthetic" },
+      payload,
+    });
+    expect(reply.statusCode).toBe(200);
+    expect(calls).toHaveLength(1);
+  } finally {
+    await app.close();
+  }
+});

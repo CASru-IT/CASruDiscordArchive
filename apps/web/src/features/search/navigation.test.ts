@@ -385,3 +385,121 @@ it("保存済み投稿者の同名候補に所属とID不明を示す", async ()
     }),
   );
 });
+
+it("消去後に届いた検索応答に同じ投稿があっても復活させない", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const gate = deferred<SearchOutcome>();
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: { search: () => gate.promise },
+  });
+  nav.updateDraft({ query: "学祭" });
+  const done = nav.submit();
+  nav.removeMessage("100");
+  gate.resolve({
+    status: "ok",
+    hits: [
+      {
+        id: "100",
+        guildId: "1",
+        channelId: "11",
+        author: "合成",
+        snippet: "消去済み",
+        createdAt: "2026-01-01T00:00:00Z",
+        edited: false,
+        deletedAt: null,
+      },
+    ],
+    nextCursor: null,
+    indexLag: false,
+  });
+  await done;
+  expect(nav.snapshot().result).toMatchObject({ kind: "ok", hits: [], empty: true });
+});
+it("新しい検索の待機中は古い結果と書き出し条件を操作できない", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const gate = deferred<SearchOutcome>();
+  const search = vi
+    .fn()
+    .mockResolvedValueOnce({
+      status: "ok",
+      hits: [
+        {
+          id: "100",
+          guildId: "1",
+          channelId: "11",
+          author: "合成",
+          snippet: "古い",
+          createdAt: "2026-01-01T00:00:00Z",
+          edited: false,
+          deletedAt: null,
+        },
+      ],
+      nextCursor: "next",
+      indexLag: false,
+    })
+    .mockImplementationOnce(() => gate.promise);
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: { search },
+  });
+  nav.updateDraft({ query: "古い" });
+  await nav.submit();
+  nav.updateDraft({ query: "新しい" });
+  const done = nav.submit();
+  expect(nav.openHit("100", 0)).toBeNull();
+  expect(nav.snapshot().exportScope).toBeNull();
+  expect(await nav.loadMore()).toBe(false);
+  gate.resolve({ status: "ok", hits: [], nextCursor: null, indexLag: false });
+  await done;
+});
+it("0件でも未取得ページまたは反映待ちがあれば該当なしにしない", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  for (const reply of [
+    { status: "ok", hits: [], nextCursor: "next", indexLag: false },
+    { status: "ok", hits: [], nextCursor: null, indexLag: true },
+  ] as const) {
+    const nav = createSearchNavigation({
+      guilds,
+      current: { guildId: "1", nodeId: "11" },
+      gateway: { search: async () => reply },
+    });
+    nav.updateDraft({ query: "学祭" });
+    await nav.submit();
+    expect(nav.snapshot().result).toMatchObject({ kind: "ok", empty: false });
+  }
+});
+it("スレッドの結果へ移って戻っても検索時の既定範囲を維持する", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: {
+      search: async () => ({
+        status: "ok",
+        hits: [
+          {
+            id: "100",
+            guildId: "1",
+            channelId: "12",
+            author: "合成",
+            snippet: "学祭",
+            createdAt: "2026-01-01T00:00:00Z",
+            edited: false,
+            deletedAt: null,
+          },
+        ],
+        nextCursor: null,
+        indexLag: false,
+      }),
+    },
+  });
+  nav.updateDraft({ query: "学祭" });
+  await nav.submit();
+  nav.openHit("100", 20);
+  nav.setCurrentLocation("1", "12");
+  nav.returnToResults();
+  expect(nav.snapshot().draft.roots).toEqual([{ guildId: "1", nodeId: "11" }]);
+});

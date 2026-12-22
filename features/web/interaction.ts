@@ -127,3 +127,45 @@ export async function holdResponse(page: Page, url: string) {
     },
   };
 }
+
+// Let a paint occur before the next queued UI update even on fast machines.
+export async function releaseBeforeDialogUpdate(
+  page: Page,
+  held: Awaited<ReturnType<typeof holdResponse>>,
+) {
+  const restore = await page.evaluateHandle(() => {
+    const frame = window.requestAnimationFrame;
+    const cancel = window.cancelAnimationFrame;
+    const queued = new Set<number>();
+    let next = 0;
+    let painting = false;
+    window.requestAnimationFrame = (paint) => {
+      if (painting || !document.querySelector("dialog[open]")) return frame(paint);
+      const id = --next;
+      queued.add(id);
+      queueMicrotask(() => {
+        if (!queued.delete(id)) return;
+        painting = true;
+        try {
+          paint(performance.now());
+        } finally {
+          painting = false;
+        }
+      });
+      return id;
+    };
+    window.cancelAnimationFrame = (id) => {
+      if (!queued.delete(id)) cancel(id);
+    };
+    return () => {
+      window.requestAnimationFrame = frame;
+      window.cancelAnimationFrame = cancel;
+    };
+  });
+  try {
+    await held.release();
+    await expect(modal(page)).toHaveCount(0);
+  } finally {
+    await restore.evaluate((reset) => reset());
+  }
+}

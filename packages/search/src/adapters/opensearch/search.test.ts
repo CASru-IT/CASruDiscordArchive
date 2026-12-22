@@ -250,3 +250,16 @@ it("skippedはsuccessfulに含まれ、未割当は成功扱いしない", async
     code: "unavailable",
   });
 });
+
+it.each([
+  { failed: 0 },
+  { total: 1, failed: 0 },
+  { successful: 1, failed: 0 },
+  { total: "1", successful: "1", failed: 0 },
+  { total: -1, successful: -1, failed: 0 },
+  { total: 1.5, successful: 1.5, failed: 0 },
+  { total: 1, successful: 1, failed: 0, skipped: -1 },
+])("シャード数が欠落または不正なら障害を返す: %j", async (invalid) => {
+  const { index } = prepare(found([], { _shards: invalid }), { body: {} });
+  await expect(index.read("pit-1", query, null, 2)).rejects.toMatchObject({ code: "unavailable" });
+});

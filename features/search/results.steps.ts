@@ -570,3 +570,43 @@ Then("削除された投稿は画面とZIPに含まれ削除日時が返る", ({
   );
   expect(s.listed?.ids).toContain("9");
 });
+
+When("保存済みの階層が「{word}」になる", ({ search: key }, change: string) => {
+  const s = stateOf(key);
+  if (change === "不明") s.guilds.splice(0, 1);
+  else if (change === "空")
+    for (const guild of s.guilds)
+      guild.nodes.splice(
+        0,
+        guild.nodes.length,
+        ...guild.nodes.filter((n) => guild.id === "2" && n.id === "20"),
+      );
+  else throw Error("不明な変化です");
+});
+Given("サーバーAに12000件の保存済みチャンネルがある", ({ search: key }) => {
+  const guild = stateOf(key).guilds[0];
+  if (!guild) throw Error("サーバーがありません");
+  guild.nodes.push(
+    ...Array.from({ length: 12000 }, (_, i) => ({
+      id: String(i + 1000),
+      name: "合成",
+      kind: "channel" as const,
+      parentId: null,
+      rule: "exclude" as const,
+      accessible: false,
+    })),
+  );
+});
+When("全サーバーから「{word}」の最初のページを検索する", async ({ search: key }, value: string) => {
+  const s = stateOf(key);
+  const page = await service(s).page(everywhere(value));
+  if (!page.ok) throw Error(page.code);
+  s.firstPage = page;
+});
+Then("続き位置は2048文字未満で、同じ条件で次のページを開ける", async ({ search: key }) => {
+  const s = stateOf(key);
+  const cursor = s.firstPage?.nextCursor;
+  expect(cursor).toBeTruthy();
+  expect(cursor?.length).toBeLessThan(2048);
+  expect((await service(s).page(everywhere("学祭"), cursor)).ok).toBe(true);
+});

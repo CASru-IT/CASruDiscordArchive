@@ -18,7 +18,8 @@ const opened = (page: Page) => {
 const searchBar = (page: Page) => page.getByRole("combobox", { name: "投稿を検索" });
 const candidateList = (page: Page) => page.getByRole("listbox", { name: "検索候補" });
 const searchResults = (page: Page) => page.getByRole("region", { name: "検索結果" });
-const searchScope = (page: Page) => page.getByLabel("検索範囲", { exact: true });
+const searchScope = (page: Page) => page.getByRole("region", { name: "検索範囲", exact: true });
+const openScopes = (page: Page) => page.getByRole("button", { name: /検索範囲を確認/ }).click();
 // One locator for a result before opening, after returning and after erasure.
 const hit = (page: Page, text: string) =>
   searchResults(page).getByRole("button").filter({ hasText: text });
@@ -117,6 +118,7 @@ When(
     await expect(options.nth(target)).toHaveAttribute("aria-selected", "true");
     await input.press("Enter");
     await expect(candidateList(page)).toHaveCount(0);
+    await openScopes(page);
     await expect(chosen).toBeVisible();
     await expect(searchResults(page)).toHaveCount(0);
 
@@ -534,6 +536,7 @@ When("議事録と配下のスレッドを検索し、スレッドの投稿を�
 });
 Then("戻った結果の検索範囲は議事録のままである", async ({ page }) => {
   await backToResults(page).click();
+  await openScopes(page);
   await expect(searchScope(page)).toContainText("議事録");
   await expect(searchScope(page)).not.toContainText("春の展示会");
 });
@@ -568,15 +571,16 @@ When("二つのサーバーを範囲に加えて別サーバーのスレッド�
 });
 Then("元の検索範囲と選んだ投稿を復元する", async ({ page }) => {
   await backToResults(page).click();
-  await expect(searchScope(page)).toContainText("CASる");
-  await expect(searchScope(page)).toContainText("議事録");
-  await expect(searchScope(page)).toContainText("学祭準備室");
   await expect(
     searchResults(page)
       .getByRole("button")
       .filter({ hasText: "学祭準備室" })
       .filter({ hasText: "春の展示会" }),
   ).toBeFocused();
+  await openScopes(page);
+  await expect(searchScope(page)).toContainText("CASる");
+  await expect(searchScope(page)).toContainText("議事録");
+  await expect(searchScope(page)).toContainText("学祭準備室");
 });
 
 When("0件で反映待ちの検索と、続きがある空ページを順に受け取る", async ({ page }) => {
@@ -781,6 +785,7 @@ When("検索中の会話で別の範囲を外して再追加し、結果へ戻�
     .first()
     .getByRole("button")
     .click();
+  await openScopes(page);
   await scope.getByRole("button").filter({ hasText: "お知らせ" }).click();
   await input.fill("お知らせ");
   await candidateList(page)
@@ -793,6 +798,7 @@ When("検索中の会話で別の範囲を外して再追加し、結果へ戻�
 });
 Then("保存した検索範囲だけが表示され古い残像は現れない", async ({ page }) => {
   const scope = page.getByRole("region", { name: "検索範囲" });
+  await openScopes(page);
   await expect(scope.getByRole("button")).toHaveCount(1);
   await expect(scope).not.toContainText("お知らせ");
 });

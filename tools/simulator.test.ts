@@ -73,7 +73,9 @@ it("投稿の応答が届かなければ、遅れた疎通応答を受けても�
   if (pong) sim.receive.get(pong[0])?.(pong[1]);
   await vi.advanceTimersByTimeAsync(100);
   expect(settled).toBe(false);
-  await vi.advanceTimersByTimeAsync(5000);
+  await vi.advanceTimersByTimeAsync(24000);
+  expect(settled).toBe(false);
+  await vi.advanceTimersByTimeAsync(1000);
   expect(await failure).toBeInstanceOf(Error);
   expect(sim.posts()).toHaveLength(1);
   expect(sim.saved).toHaveBeenCalledTimes(1);
@@ -88,7 +90,7 @@ it("疎通の直後にBotが切断されても投稿を再送しない", async (
     sim.offline.add("mock_gateway");
   });
   const failure = sim.send("1", "102").catch((error: unknown) => error);
-  await vi.advanceTimersByTimeAsync(5200);
+  await vi.advanceTimersByTimeAsync(25200);
   expect(sim.saved).not.toHaveBeenCalled();
   expect(await failure).toBeInstanceOf(Error);
   expect(sim.posts()).toHaveLength(1);

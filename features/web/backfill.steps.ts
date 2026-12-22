@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import type { environment } from "../../tools/environment.ts";
-import { Then, test, When } from "../fixtures.ts";
+import { Then, When } from "../fixtures.ts";
 import { button, expectReducedMotion } from "./interaction.ts";
 import { choose, settings } from "./settings.steps.ts";
 
@@ -26,7 +26,6 @@ const query = (env: ReturnType<typeof environment>, sql: string) =>
     sql,
   );
 When("2つのサーバーを有効にして手動取得で別の場所を選びながら閲覧する", async ({ page }) => {
-  test.setTimeout(120000);
   const enable = async () => {
     await toggle(page).click();
     await expect(toggle(page)).toBeChecked();

@@ -1,4 +1,5 @@
-import { project, type SearchDocument, type Snapshot } from "../domain/document.js";
+import type { SearchDocument, Snapshot } from "../domain/document.js";
+import { project } from "./project.js";
 
 export type Job = { id: string; sequence: bigint; lease: string };
 type Stage = "read" | "project" | "write";

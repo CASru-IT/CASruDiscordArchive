@@ -1,6 +1,46 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { ensureIndex } from "./index.js";
+import { ensureIndex, InvalidIndex } from "./index.js";
 import { definition } from "./mapping.js";
+
+const previousMappings = {
+  dynamic: "strict",
+  properties: {
+    id: { type: "keyword" },
+    erased: { type: "boolean" },
+    guildId: { type: "keyword" },
+    channelId: { type: "keyword" },
+    author: { type: "keyword" },
+    createdAt: { type: "date" },
+    deletedAt: { type: "date" },
+    current: { type: "integer" },
+    versions: {
+      type: "nested",
+      dynamic: "strict",
+      properties: {
+        revision: { type: "integer" },
+        at: { type: "date" },
+        content: {
+          type: "text",
+          analyzer: "kuromoji",
+          fields: { raw: { type: "keyword", ignore_above: 8191 } },
+        },
+        files: {
+          type: "nested",
+          dynamic: "strict",
+          properties: {
+            id: { type: "keyword" },
+            name: {
+              type: "text",
+              analyzer: "kuromoji",
+              fields: { raw: { type: "keyword", ignore_above: 8191 } },
+            },
+            size: { type: "long" },
+          },
+        },
+      },
+    },
+  },
+};
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -21,4 +61,41 @@ it("作成成功でも実際のマッピングが異なれば書き込みを始�
 });
 it("作成結果が不明でも既存のマッピングが一致すれば利用する", async () => {
   await expect(prepare(false, definition.mappings)).resolves.toBeUndefined();
+});
+it("索引定義に版ごとの判定項目と添付の拡張子を含める", () => {
+  expect(definition.mappings).toMatchObject({
+    dynamic: "strict",
+    properties: {
+      versions: {
+        type: "nested",
+        dynamic: "strict",
+        properties: {
+          revision: { type: "integer" },
+          current: { type: "boolean" },
+          id: { type: "keyword" },
+          author: { type: "keyword" },
+          createdAt: { type: "date" },
+          edited: { type: "boolean" },
+          deleted: { type: "boolean" },
+          at: { type: "date" },
+          files: {
+            type: "nested",
+            dynamic: "strict",
+            properties: {
+              id: { type: "keyword" },
+              size: { type: "long" },
+              extensions: { type: "keyword" },
+            },
+          },
+        },
+      },
+    },
+  });
+});
+it("版ごとの情報を持たない旧定義の索引は不一致として拒否する", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValueOnce(Response.json({ posts: { mappings: previousMappings } })),
+  );
+  await expect(ensureIndex("http://search:9200", "posts", false)).rejects.toThrow(InvalidIndex);
 });

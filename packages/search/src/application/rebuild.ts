@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
-import { project, type Snapshot } from "../domain/document.js";
+import type { Snapshot } from "../domain/document.js";
+import { project } from "./project.js";
 
 type Rebuild = {
   enqueue(): Promise<boolean>;

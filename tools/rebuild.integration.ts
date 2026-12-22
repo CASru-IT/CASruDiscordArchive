@@ -80,6 +80,99 @@ try {
   assert.equal(await catalog.active(), compatible);
   await drain();
   console.log("OK: new target after loss and mapping change, rebuilt without active index");
+
+  const legacyDefinition = {
+    settings: { number_of_shards: 1, number_of_replicas: 0 },
+    mappings: {
+      dynamic: "strict",
+      properties: {
+        id: { type: "keyword" },
+        erased: { type: "boolean" },
+        guildId: { type: "keyword" },
+        channelId: { type: "keyword" },
+        author: { type: "keyword" },
+        createdAt: { type: "date" },
+        deletedAt: { type: "date" },
+        current: { type: "integer" },
+        versions: {
+          type: "nested",
+          dynamic: "strict",
+          properties: {
+            revision: { type: "integer" },
+            at: { type: "date" },
+            content: {
+              type: "text",
+              analyzer: "kuromoji",
+              fields: { raw: { type: "keyword", ignore_above: 8191 } },
+            },
+            files: {
+              type: "nested",
+              dynamic: "strict",
+              properties: {
+                id: { type: "keyword" },
+                name: {
+                  type: "text",
+                  analyzer: "kuromoji",
+                  fields: { raw: { type: "keyword", ignore_above: 8191 } },
+                },
+                size: { type: "long" },
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+  await drop(compatible);
+  assert(
+    (
+      await fetch(`${base}/${compatible}`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(legacyDefinition),
+      })
+    ).ok,
+  );
+  const migrated = await beginRebuild(db, base);
+  assert.notEqual(migrated, compatible);
+  assert.equal(await catalog.active(), compatible);
+  assert.equal(await rebuildSearch(db, base), true);
+  assert.equal(await catalog.active(), migrated);
+  await drain();
+  const erasedDoc = await fetch(`${base}/${migrated}/_doc/${id}`);
+  assert.equal(erasedDoc.status, 404);
+  type IndexedVersion = {
+    current: boolean;
+    id: string;
+    author: string;
+    createdAt: string;
+    edited: boolean;
+    deleted: boolean;
+    files: { name: string; extensions: string[] }[];
+  };
+  const indexedFiles: { name: string; extensions: string[] }[] = [];
+  for (const row of rows) {
+    const liveDoc = await (await fetch(`${base}/${migrated}/_doc/${row.id}`)).json();
+    assert.deepEqual(liveDoc._source, project(await readForIndex(db, row.id)));
+    const versions = liveDoc._source.versions as IndexedVersion[];
+    assert.equal(versions.filter((v) => v.current).length, 1);
+    for (const v of versions) {
+      assert.equal(v.id, row.id);
+      assert.equal(typeof v.author, "string");
+      assert.equal(typeof v.createdAt, "string");
+      assert.equal(typeof v.edited, "boolean");
+      assert.equal(typeof v.deleted, "boolean");
+      for (const file of v.files) {
+        assert.ok(Array.isArray(file.extensions));
+        indexedFiles.push(file);
+      }
+    }
+  }
+  assert.ok(indexedFiles.length > 0, "移行後の添付付き版が存在すること");
+  const memo = indexedFiles.find((file) => file.name === "メモ.txt");
+  assert.ok(memo, "模擬投稿の添付ファイルが索引に含まれていること");
+  assert.deepEqual(memo.extensions, ["txt"]);
+  console.log("OK: migrated active legacy mapping index with per-version fields and extensions");
 } finally {
   await sql.end({ timeout: 2 });
 }

@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { type SearchDocument, sync } from "@casru/search";
+import { project, type Snapshot, sync } from "@casru/search";
 import { createIndex, writer } from "@casru/search/opensearch";
 import { until } from "./until.integration.ts";
 
@@ -17,56 +17,104 @@ async function request(path: string, method = "GET", body?: unknown) {
 }
 const high = 9007199254740993n,
   low = high - 1n;
-const at = "2026-01-01T00:00:00.000Z";
-const post = {
+const createdAt = new Date("2026-01-01T00:00:00.000Z");
+const editedAt = new Date("2026-01-01T00:01:00.000Z");
+const snapshot = {
   id: "100",
   guildId: "1",
   channelId: "2",
   author: "3",
   current: 2,
-  createdAt: at,
+  createdAt,
   deletedAt: null,
-  erased: false,
   versions: [
-    { revision: 1, at, content: "図書館で集合", files: [{ id: "4", name: "地図.png", size: 1 }] },
-    { revision: 2, at, content: "体育館で集合", files: [{ id: "5", name: "案内.pdf", size: 2 }] },
+    {
+      revision: 1,
+      at: createdAt,
+      content: "図書館で集合",
+      files: [{ id: "4", name: "地図.TAR.gz  ", size: 1 }],
+    },
+    {
+      revision: 2,
+      at: editedAt,
+      content: "体育館で集合",
+      files: [{ id: "5", name: "案内.pdf", size: 2 }],
+    },
   ],
-} satisfies SearchDocument;
+} satisfies Snapshot;
+const post = project(snapshot);
 const write = writer(base, [name]);
 const source = async (id: string) => (await request(name + "/_doc/" + id))._source;
-async function count(text: string, file: string) {
-  const query = {
-    nested: {
-      path: "versions",
-      query: {
-        bool: {
-          must: [
-            { match: { "versions.content": text } },
-            {
-              nested: {
-                path: "versions.files",
-                query: { term: { "versions.files.name.raw": file } },
-              },
-            },
-          ],
-        },
-      },
-    },
-  };
+async function count(must: unknown[]) {
+  const query = { nested: { path: "versions", query: { bool: { must } } } };
   return (await request(name + "/_count", "POST", { query })).count;
 }
+const byFile = (field: string, value: string) => ({
+  nested: { path: "versions.files", query: { term: { [field]: value } } },
+});
 await createIndex(base, name);
 await request(name + "/_settings", "PUT", { "index.gc_deletes": "50ms" });
-await write({ ...post, versions: post.versions.slice(0, 1), current: 1 }, low);
+await write(project({ ...snapshot, versions: snapshot.versions.slice(0, 1), current: 1 }), low);
 await write(post, high);
 await write(post, high);
-await write({ ...post, author: "old" }, low);
-assert.deepEqual(await source(post.id), post);
+await write(project({ ...snapshot, author: "old" }), low);
+assert.deepEqual(await source(snapshot.id), post);
 await request(name + "/_refresh", "POST");
-assert.equal(await count("図書館", "地図.png"), 1);
-assert.equal(await count("図書館", "案内.pdf"), 0);
-assert.equal(await count("公園", "地図.png"), 0);
-console.log("OK: Japanese text and same-revision attachment, exact external version");
+assert.equal(
+  await count([
+    { match: { "versions.content": "図書館" } },
+    byFile("versions.files.name.raw", "地図.TAR.gz  "),
+  ]),
+  1,
+);
+assert.equal(
+  await count([
+    { match: { "versions.content": "図書館" } },
+    byFile("versions.files.name.raw", "案内.pdf"),
+  ]),
+  0,
+);
+assert.equal(
+  await count([
+    { match: { "versions.content": "公園" } },
+    byFile("versions.files.name.raw", "地図.TAR.gz  "),
+  ]),
+  0,
+);
+assert.equal(
+  await count([
+    { term: { "versions.current": true } },
+    { term: { "versions.id": snapshot.id } },
+    { term: { "versions.author": snapshot.author } },
+    { term: { "versions.createdAt": createdAt.toISOString() } },
+    { term: { "versions.edited": true } },
+    { term: { "versions.deleted": false } },
+    { match: { "versions.content": "体育館" } },
+    byFile("versions.files.extensions", "pdf"),
+  ]),
+  1,
+);
+assert.equal(
+  await count([
+    { term: { "versions.current": true } },
+    byFile("versions.files.extensions", "tar.gz"),
+  ]),
+  0,
+);
+assert.equal(
+  await count([
+    { term: { "versions.current": false } },
+    { term: { "versions.edited": true } },
+    { match: { "versions.content": "図書館" } },
+    byFile("versions.files.extensions", "tar.gz"),
+    byFile("versions.files.extensions", "gz"),
+  ]),
+  1,
+);
+assert.equal(await count([byFile("versions.files.extensions", "tar")]), 0);
+console.log(
+  "OK: Japanese text, per-version metadata, compound extensions, and exact external version",
+);
 // OpenSearch rejects older versions only until it forgets a deletion. See that happen to a later one.
 async function forgetDeletions(probe: string) {
   const put = (version: number) =>
@@ -87,14 +135,20 @@ async function forgetDeletions(probe: string) {
   }, "削除の記録が期限切れになる");
 }
 for (const id of ["100", "101"]) {
-  await write({ ...post, id }, high);
+  await write(project({ ...snapshot, id }), high);
   await write({ id, erased: true }, high + 1n);
   await forgetDeletions("9" + id);
-  await write({ ...post, id }, high);
+  await write(project({ ...snapshot, id }), high);
   assert.deepEqual(await source(id), { id, erased: true });
 }
 await request(name + "/_refresh", "POST");
-assert.equal(await count("図書館", "地図.png"), 0);
+assert.equal(
+  await count([
+    { match: { "versions.content": "図書館" } },
+    byFile("versions.files.extensions", "tar.gz"),
+  ]),
+  0,
+);
 console.log("OK: erased content survives neither replay nor expiry");
 
 const job = { id: "102", sequence: high, lease: "test" };

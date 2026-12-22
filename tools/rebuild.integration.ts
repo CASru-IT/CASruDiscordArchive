@@ -71,15 +71,99 @@ try {
   assert.equal(await catalog.active(), name);
   assert.equal((await catalog.current()).building?.cursor, null);
   await drop(replaced);
-  assert((await fetch(base + "/" + replaced, { method: "PUT" })).ok);
+  const legacyDefinition = {
+    settings: { number_of_shards: 1, number_of_replicas: 0 },
+    mappings: {
+      dynamic: "strict",
+      properties: {
+        id: { type: "keyword" },
+        erased: { type: "boolean" },
+        guildId: { type: "keyword" },
+        channelId: { type: "keyword" },
+        author: { type: "keyword" },
+        createdAt: { type: "date" },
+        deletedAt: { type: "date" },
+        current: { type: "integer" },
+        versions: {
+          type: "nested",
+          dynamic: "strict",
+          properties: {
+            revision: { type: "integer" },
+            at: { type: "date" },
+            content: {
+              type: "text",
+              analyzer: "kuromoji",
+              fields: { raw: { type: "keyword", ignore_above: 8191 } },
+            },
+            files: {
+              type: "nested",
+              dynamic: "strict",
+              properties: {
+                id: { type: "keyword" },
+                name: {
+                  type: "text",
+                  analyzer: "kuromoji",
+                  fields: { raw: { type: "keyword", ignore_above: 8191 } },
+                },
+                size: { type: "long" },
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+  assert(
+    (
+      await fetch(base + "/" + replaced, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(legacyDefinition),
+      })
+    ).ok,
+  );
   const compatible = await beginRebuild(db, base);
   assert.notEqual(compatible, replaced);
   assert.equal(await catalog.active(), name);
   await drop(name);
+  assert(
+    (
+      await fetch(base + "/" + name, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(legacyDefinition),
+      })
+    ).ok,
+  );
   assert.equal(await rebuildSearch(db, base), true);
   assert.equal(await catalog.active(), compatible);
   await drain();
-  console.log("OK: new target after loss and mapping change, rebuilt without active index");
+  const erasedDoc = await fetch(base + "/" + compatible + "/_doc/" + id);
+  assert.equal(erasedDoc.status, 404);
+  const liveId = rows[0]?.id;
+  assert(liveId);
+  const liveDoc = await (await fetch(base + "/" + compatible + "/_doc/" + liveId)).json();
+  assert.deepEqual(liveDoc._source, project(await readForIndex(db, liveId)));
+  assert.equal(liveDoc._source.versions.filter((v: { current: boolean }) => v.current).length, 1);
+  assert.ok(
+    liveDoc._source.versions.every(
+      (v: {
+        id: string;
+        author: string;
+        createdAt: string;
+        edited: boolean;
+        deleted: boolean;
+        files: { extensions: string[] }[];
+      }) =>
+        v.id === liveId &&
+        typeof v.author === "string" &&
+        typeof v.createdAt === "string" &&
+        typeof v.edited === "boolean" &&
+        typeof v.deleted === "boolean" &&
+        v.files.every((f) => Array.isArray(f.extensions)),
+    ),
+  );
+  console.log("OK: new target after loss and legacy mapping migration");
 } finally {
   await sql.end({ timeout: 2 });
 }

@@ -78,13 +78,32 @@ function inspect() {
   );
   for (const warning of report.warnings) console.warn(`::warning::${warning}`);
   if (report.errors.length) throw Error(report.errors.join("\n"));
+  // Editing the title or body leaves the code as it was tested.
+  if (event && process.env.GITHUB_EVENT_NAME === "pull_request") {
+    const { action, changes } = JSON.parse(readFileSync(event, "utf8"));
+    if (action === "edited" && !changes?.base && passed(repository, head.sha)) return "same";
+  }
   return impact(files);
+}
+// The latest finished run of this suite for the commit. An unfinished one runs again.
+function passed(repository: string, sha: string) {
+  const name = encodeURIComponent(`validate (${process.env.SUITE})`);
+  const query = `repos/${repository}/commits/${sha}/check-runs?filter=all&check_name=${name}`;
+  const { check_runs: runs } = JSON.parse(command("gh", "api", query)) as {
+    check_runs: { id: number; status: string; conclusion: string | null }[];
+  };
+  const [last] = runs.filter((r) => r.status === "completed").sort((a, b) => b.id - a.id);
+  return last?.conclusion === "success";
 }
 function pnpm(...args: string[]) {
   execFileSync("pnpm", args, { stdio: "inherit" });
 }
 const run = suite(process.env.GITHUB_ACTIONS === "true" ? process.env.SUITE : undefined);
 const selection = inspect();
+if (selection === "same") {
+  console.log("同じコミットの検査に成功しているため、記述だけを確かめました");
+  process.exit(0);
+}
 // Only the review reads these records. A push to main has no changed lines to show.
 const coverage =
   process.env.GITHUB_EVENT_NAME === "pull_request" ? resolve("coverage/raw") : undefined;

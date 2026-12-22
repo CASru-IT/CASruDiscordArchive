@@ -16,6 +16,8 @@ services:
     healthcheck:
       test: [CMD, pg_isready, -h, 127.0.0.1, -U, archive, -d, archive]
       interval: 2s
+      start_period: 60s
+      start_interval: 500ms
       timeout: 3s
       retries: 40
   search:
@@ -39,6 +41,8 @@ services:
           "http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=3s",
         ]
       interval: 5s
+      start_period: 60s
+      start_interval: 500ms
       timeout: 5s
       retries: 40
   migrate:
@@ -58,6 +62,8 @@ services:
     healthcheck:
       test: [CMD, node, -e, "require('node:fs').accessSync('/tmp/bot.ready')"]
       interval: 2s
+      start_period: 60s
+      start_interval: 500ms
       timeout: 3s
       retries: 30
     depends_on:
@@ -74,6 +80,8 @@ services:
       test:
         [CMD, node, -e, "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1))"]
       interval: 2s
+      start_period: 60s
+      start_interval: 500ms
       timeout: 3s
       retries: 30
   web:
@@ -88,6 +96,8 @@ services:
     healthcheck:
       test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1/api/health"]
       interval: 2s
+      start_period: 60s
+      start_interval: 500ms
       timeout: 3s
       retries: 30
 

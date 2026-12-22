@@ -347,3 +347,18 @@ it("サーバー全体を名前から候補として選べる", async () => {
   await nav.submit();
   expect(search.mock.calls[0]?.[0].places).toEqual([{ guildId: "2", channelId: "21" }]);
 });
+
+it("検索語の後で場所を追加しても、先に入力した条件を残す", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: {
+      search: async () => ({ status: "ok", hits: [], nextCursor: null, indexLag: false }),
+    },
+  });
+  nav.openCandidates("学祭 雑談");
+  nav.selectCandidate();
+  expect(nav.snapshot().draft.query).toBe("学祭 ");
+  expect(nav.snapshot().draft.roots).toEqual([{ guildId: "1", nodeId: "11" }]);
+});

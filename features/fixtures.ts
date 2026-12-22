@@ -37,6 +37,14 @@ export const test = base.extend<
       send?: () => Promise<unknown>;
     };
     archive: { blocked: Set<string>; calls: number; results: string[] };
+    archiveExport: {
+      state?: unknown;
+      childState?: unknown;
+      apiStatus?: number;
+      apiCalls?: number;
+      authStatuses?: number[];
+      swaggerPath?: unknown;
+    };
     scope: { guild?: import("../packages/scope/src/index.js").Guild; selected?: string[] };
   },
   { demoImage: string; sharedDemo: SharedDemo }
@@ -89,6 +97,7 @@ export const test = base.extend<
   exchange: async ({}, use) => use({}),
   delivery: async ({}, use) => use({ offline: false, erased: false, actions: [], written: [] }),
   archive: async ({}, use) => use({ blocked: new Set<string>(), calls: 0, results: [] }),
+  archiveExport: async ({}, use) => use({}),
   scope: async ({}, use) => use({}),
   healthUrl: async ({}, use) => {
     const app = await buildApp();

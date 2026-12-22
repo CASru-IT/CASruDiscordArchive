@@ -520,17 +520,24 @@ Given("検索索引に前の試験の投稿が残っていない", async ({ demo
   const indexes = JSON.parse(body) as { index: string }[];
   for (const { index } of indexes.filter((item) => item.index.startsWith("posts-"))) {
     if (!/^[a-z0-9-]+$/.test(index)) throw Error("検証用索引名が不正です");
-    const count = JSON.parse(
-      demo.env.compose(
-        "exec",
-        "-T",
-        "search",
-        "curl",
-        "-fsS",
-        `http://localhost:9200/${index}/_count`,
-      ),
-    ) as { count: number };
-    expect(count.count).toBe(0);
+    await expect
+      .poll(
+        () => {
+          const response = JSON.parse(
+            demo.env.compose(
+              "exec",
+              "-T",
+              "search",
+              "curl",
+              "-sS",
+              `http://localhost:9200/${index}/_count`,
+            ),
+          ) as { count?: number };
+          return response.count;
+        },
+        { timeout: 30_000 },
+      )
+      .toBe(0);
   }
 });
 

@@ -56,6 +56,32 @@ try {
   assert.equal(await rebuildSearch(db, base), false);
   assert.equal(await catalog.active(), name);
   console.log("OK: rebuild resumed with live changes, rejected extra document");
+  const lost = await beginRebuild(db, base);
+  assert(await catalog.enqueue(lost, 1));
+  await drain();
+  const checkpoint = (await catalog.current()).building;
+  await assert.rejects(beginRebuild(db, "http://127.0.0.1:1"));
+  assert.deepEqual((await catalog.current()).building, checkpoint);
+
+  async function drop(index: string) {
+    const removed = await fetch(base + "/" + index, { method: "DELETE" });
+    assert(removed.ok);
+  }
+  await drop(lost);
+  const replaced = await beginRebuild(db, base);
+  assert.notEqual(replaced, lost);
+  assert.equal(await catalog.active(), name);
+  assert.equal((await catalog.current()).building?.cursor, null);
+  await drop(replaced);
+  assert((await fetch(base + "/" + replaced, { method: "PUT" })).ok);
+  const compatible = await beginRebuild(db, base);
+  assert.notEqual(compatible, replaced);
+  assert.equal(await catalog.active(), name);
+  await drop(name);
+  assert.equal(await rebuildSearch(db, base), true);
+  assert.equal(await catalog.active(), compatible);
+  await drain();
+  console.log("OK: new target after loss and mapping change, rebuilt without active index");
 } finally {
   await sql.end({ timeout: 2 });
 }

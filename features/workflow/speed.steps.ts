@@ -14,9 +14,16 @@ type Step = {
 };
 const steps: Step[] = validate.steps;
 
-Then("通常検査、UIの全分割、保存先の分離検査を並行して実行できる", () => {
+Then("通常検査、UIの全分割、使い捨てのDBのシナリオ、保存先の分離検査を並行して実行できる", () => {
   const strategy = validate.strategy;
-  expect(strategy?.matrix.suite).toEqual(["check", "ui-1/3", "ui-2/3", "ui-3/3", "dev-verify"]);
+  expect(strategy?.matrix.suite).toEqual([
+    "check",
+    "ui-1/3",
+    "ui-2/3",
+    "ui-3/3",
+    "integration",
+    "dev-verify",
+  ]);
   expect(strategy["fail-fast"]).toBe(false);
   expect(steps.find((s) => s.run?.includes("node tools/ci.ts"))?.env?.SUITE).toContain(
     "matrix.suite",

@@ -37,6 +37,15 @@ Given("管理者がログインし、サーバー「CASる」の保存を有効�
   await signIn(demo);
   expect((await request(demo, "PUT", "guilds/1", { enabled: true })).status).toBe(200);
 });
+Given("「運営」を除外し、「議事録」だけを例外として保存する", async ({ demo }) => {
+  for (const [node, rule] of [
+    ["110", "exclude"],
+    [minutes, "include"],
+  ] as const) {
+    const response = await request(demo, "PUT", `guilds/1/channels/${node}/rule`, { rule });
+    expect(response.status).toBe(200);
+  }
+});
 Given("「議事録」の過去の投稿12件を手動取得で保存している", async ({ demo, archivedPosts }) => {
   await fetchHistory(demo, minutes, null);
   archivedPosts.push(...(await posts(demo)));
@@ -56,7 +65,6 @@ When("管理者がそのうち1件を通常削除する", async ({ demo }) => {
 When("「議事録」をもう一度、全期間で手動取得する", async ({ demo }) => {
   await fetchHistory(demo, minutes, null);
 });
-Then("消した投稿は一覧にも履歴にも現れない", ({ demo }) => expectUnlisted(demo));
 // Reads hide a blocked post, so also look for content that was saved again.
 function expectNoContent(demo: Demo) {
   const id = target(demo);
@@ -138,6 +146,30 @@ Then("添付の本体が保存先から消え、未完了の消去はなくな�
   expect(stored(demo)).toBe("0");
 });
 
+async function capture(demo: Demo) {
+  inBot(demo, "node", "tools/transfer.integration.ts", "capture", minutes, target(demo));
+  expect((await posts(demo)).map((p) => p.id)).toEqual([demo.messageId]);
+  const path = `${place(minutes)}/${target(demo)}/attachments/11`;
+  const file = await request(demo, "GET", path);
+  expect(file.status).toBe(200);
+  expect(await file.text()).toBe("AB");
+  expect(stored(demo)).toBe("1");
+}
+Given("「議事録」の添付のある投稿を手動取得で保存している", async ({ demo }) => {
+  demo.messageId = "9302";
+  await capture(demo);
+});
+When("管理者がその投稿を通常削除する", async ({ demo }) => {
+  const response = await erase(demo, "通常");
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ blocked: false, pending: 0 });
+});
+When("同じ投稿をもう一度、手動取得で保存する", ({ demo }) => capture(demo));
+Then("投稿も添付も再び開ける", async ({ demo }) => {
+  const path = `${place(minutes)}/${target(demo)}`;
+  expect((await request(demo, "GET", path)).status).toBe(200);
+  expect((await request(demo, "GET", `${path}/attachments/11`)).status).toBe(200);
+});
 Given("「議事録」に添付のある投稿が保存されている", async ({ demo, archivedPosts }) => {
   expect((await request(demo, "POST", `guilds/1/channels/${minutes}/simulate`)).status).toBe(200);
   archivedPosts.push(...(await posts(demo)));

@@ -54,4 +54,4 @@
 
 [添付の保存と取り出し](attachments.md) は `pnpm check` と `pnpm dev:verify` で確認します。
 
-[投稿の通常削除と再取得禁止](erasure.md) は[消去後の結果のシナリオ](../features/archive/erasure.feature)から読み、`pnpm test:bdd` と `pnpm test:acceptance` で確認します。
+[投稿の通常削除と再取得禁止](erasure.md) は[消去後の結果のシナリオ](../features/archive/erasure.feature)から読み、`pnpm test:acceptance` と `pnpm dev:verify` で確認します。

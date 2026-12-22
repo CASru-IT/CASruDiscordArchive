@@ -37,8 +37,11 @@ const post: IncomingObservation = {
 const save = (event: IncomingObservation, source: "live" | "manual") =>
   db.transaction((tx) => persist(tx, event, source, (guild) => readGuild(tx, guild)));
 try {
-  if (action === "hold") {
-    const { transfers } = await save(post, "live");
+  if (action === "hold" || action === "capture") {
+    const manual = action === "capture";
+    if (manual) writeFileSync("/tmp/transfer.release", "");
+    const { status, transfers } = await save(post, manual ? "manual" : "live");
+    if (status !== "new") throw Error(status);
     await completeFiles(db, volume("/attachments"), transfers);
     writeFileSync("/tmp/transfer.finished", "");
   } else if (action === "replay") {
@@ -52,7 +55,7 @@ try {
       await save(post, "manual"),
     ];
     console.log(results.map((r) => r.status).join(","));
-  } else throw Error("hold / replay");
+  } else throw Error("hold / capture / replay");
 } finally {
   await sql.end();
 }

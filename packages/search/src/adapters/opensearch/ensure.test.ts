@@ -99,3 +99,8 @@ it("版ごとの情報を持たない旧定義の索引は不一致として拒�
   );
   await expect(ensureIndex("http://search:9200", "posts", false)).rejects.toThrow(InvalidIndex);
 });
+it("再構築中に旧索引が消えたことを新旧定義の不一致と区別する", async () => {
+  const { indexGeneration } = await import("./index.js");
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
+  await expect(indexGeneration("http://search:9200", "posts")).resolves.toBe("missing");
+});

@@ -36,7 +36,7 @@ const service = createSearch(
   {
     guilds: () => listGuilds(db),
     pending: () => indexPending(db),
-    posts: (ids) => findPosts(db, ids),
+    posts: (ids, includeVersions) => findPosts(db, ids, includeVersions),
     index: searchIndex(base, async () => name),
   },
   { pageSize: 2 },
@@ -166,6 +166,331 @@ try {
   );
   assert.ok(deletedPage.hits[0]?.deletedAt);
   assert.deepEqual(await listed(deleted), ["9614"]);
+  // Raw keyword fields omit this body. Results must be checked against stored versions,
+  // even when a wildcard field makes every body available as an index candidate.
+  const longBody = "a".repeat(40000) + "末尾印";
+  assert(Buffer.byteLength(longBody) > 32766);
+  const file = (id: string, name: string) => ({
+    id,
+    name,
+    size: 1,
+    open: async () => {
+      throw Error("本文のみの試験");
+    },
+  });
+  for (const [id, oldName, currentContent, currentName] of [
+    ["9710", "same.pdf", longBody, "same.pdf"],
+    ["9711", "old.pdf", "別の本文", "new.pdf"],
+  ] as const) {
+    const key = { id, guildId: d, channelId: `${d}1` };
+    await db.transaction((tx) =>
+      persist(
+        tx,
+        {
+          ...key,
+          kind: "create",
+          author: "合成",
+          content: longBody,
+          createdAt: "2026-05-01T10:00:00.000Z",
+          reference: null,
+          attachments: [file(`${id}1`, oldName)],
+        },
+        "manual",
+        (g) => readGuild(tx, g),
+      ),
+    );
+    await db.transaction((tx) =>
+      persist(
+        tx,
+        {
+          ...key,
+          kind: "edit",
+          content: currentContent,
+          editedAt: "2026-05-01T10:01:00.000Z",
+          attachments: [file(`${id}2`, currentName)],
+        },
+        "manual",
+        (g) => readGuild(tx, g),
+      ),
+    );
+    await reflect(id);
+  }
+  const regex = { type: "regex", value: "末尾印$" } as unknown as SearchCriteria["condition"];
+  const cases = {
+    type: "or",
+    clauses: ["9710", "9711"].map((value) => ({ type: "messageId" as const, value })),
+  } as const;
+  const and = (...clauses: SearchCriteria["condition"][]): SearchCriteria["condition"] => ({
+    type: "and",
+    clauses,
+  });
+  const request = (
+    condition: SearchCriteria["condition"],
+    includeHistory = true,
+  ): SearchCriteria => ({
+    scope: { selection: [channel(d)] },
+    condition: and(cases, condition),
+    includeHistory,
+  });
+  for (const [query, expected] of [
+    [
+      request(regex),
+      [
+        ["9710", longBody],
+        ["9711", "別の本文"],
+      ],
+    ],
+    [request(regex, false), [["9710", longBody]]],
+    [request({ type: "not", clause: regex }, false), [["9711", "別の本文"]]],
+    [request({ type: "not", clause: regex }), [["9711", "別の本文"]]],
+    [request(and(regex, { type: "attachmentName", value: "same.pdf" })), [["9710", longBody]]],
+    [request(and(regex, { type: "attachmentName", value: "old.pdf" })), [["9711", "別の本文"]]],
+    [request(and(regex, { type: "attachmentName", value: "new.pdf" })), []],
+  ] as const) {
+    const hits: { id: string; content: string }[] = [];
+    let cursor: string | null = null;
+    do {
+      const found = await page(query, cursor);
+      hits.push(...found.hits);
+      cursor = found.nextCursor;
+    } while (cursor !== null);
+    assert.deepEqual(hits.map((post) => [post.id, post.content]).sort(), [...expected].sort());
+    assert.deepEqual((await listed(query)).sort(), expected.map(([id]) => id).sort());
+  }
+  // Keep the indexed candidate, then change its long current version only in the DB.
+  // The pending indicator signals the stale index; this checks filtering of an existing
+  // candidate, not completeness for newly matching posts.
+  const changedBody = "a".repeat(40000) + "別の末尾";
+  await db.transaction((tx) =>
+    persist(
+      tx,
+      {
+        kind: "edit",
+        id: "9710",
+        guildId: d,
+        channelId: `${d}1`,
+        content: changedBody,
+        editedAt: "2026-05-01T10:02:00.000Z",
+        attachments: [file("97103", "new.pdf")],
+      },
+      "manual",
+      (g) => readGuild(tx, g),
+    ),
+  );
+  for (const [query, expected] of [
+    [request(regex, false), []],
+    [
+      request({ type: "not", clause: regex }, false),
+      [
+        ["9710", changedBody],
+        ["9711", "別の本文"],
+      ],
+    ],
+    [request(and(regex, { type: "attachmentName", value: "new.pdf" })), []],
+    [request(and(regex, { type: "attachmentName", value: "same.pdf" })), [["9710", changedBody]]],
+  ] as const) {
+    const hits: { id: string; content: string }[] = [];
+    let cursor: string | null = null;
+    do {
+      const result = await page(query, cursor);
+      assert.equal(result.indexPending, true);
+      hits.push(...result.hits);
+      cursor = result.nextCursor;
+    } while (cursor !== null);
+    assert.deepEqual(hits.map(({ id, content }) => [id, content]).sort(), [...expected].sort());
+    assert.deepEqual((await listed(query)).sort(), expected.map(([id]) => id).sort());
+  }
+  // Kuromoji matches both query tokens even when the phrase is not a substring.
+  await save("9721", `${d}1`, "集合 図書館 regex印", 40);
+  await reflect("9721");
+  const morphology: SearchCriteria = {
+    scope: { selection: [channel(d)] },
+    includeHistory: true,
+    condition: and(
+      { type: "messageId", value: "9721" },
+      { type: "text", value: "図書館で集合" },
+      { type: "regex", value: "regex印" },
+    ),
+  };
+  const morphologyPage = await page(morphology);
+  assert.deepEqual(
+    morphologyPage.hits.map((post) => post.id),
+    ["9721"],
+  );
+  assert.deepEqual(await listed(morphology), ["9721"]);
+
+  // Only the 130th version matches the analyzed text condition.
+  await save("9722", `${d}1`, "別の語 regex印", 41);
+  for (let revision = 2; revision <= 130; revision++) {
+    await db.transaction((tx) =>
+      persist(
+        tx,
+        {
+          kind: "edit",
+          id: "9722",
+          guildId: d,
+          channelId: `${d}1`,
+          content: revision === 130 ? "集合 図書館 regex印" : "別の語 regex印",
+          editedAt: new Date(Date.UTC(2026, 4, 1, 10, 0, 0, revision)).toISOString(),
+          attachments: [],
+        },
+        "manual",
+        (g) => readGuild(tx, g),
+      ),
+    );
+  }
+  const countVersions =
+    await sql`select count(*)::int as n from message_revisions where message_id = '9722'`;
+  assert.equal(countVersions[0]?.n, 130);
+  await reflect("9722");
+  const manyVersions: SearchCriteria = {
+    scope: { selection: [channel(d)] },
+    includeHistory: true,
+    condition: and(
+      { type: "messageId", value: "9722" },
+      { type: "text", value: "図書館で集合" },
+      { type: "regex", value: "regex印" },
+    ),
+  };
+  assert.deepEqual(
+    (await page(manyVersions)).hits.map((post) => post.id),
+    ["9722"],
+  );
+  assert.deepEqual(await listed(manyVersions), ["9722"]);
+
+  // A version not yet indexed cannot safely be evaluated for analyzed text.
+  await save("9723", `${d}1`, "a 集合 図書館", 42);
+  await reflect("9723");
+  await db.transaction((tx) =>
+    persist(
+      tx,
+      {
+        kind: "edit",
+        id: "9723",
+        guildId: d,
+        channelId: `${d}1`,
+        content: "x 集合 図書館",
+        editedAt: "2026-05-01T10:02:00.000Z",
+        attachments: [],
+      },
+      "manual",
+      (g) => readGuild(tx, g),
+    ),
+  );
+  const pendingVersion: SearchCriteria = {
+    scope: { selection: [channel(d)] },
+    condition: and(
+      { type: "messageId", value: "9723" },
+      {
+        type: "or",
+        clauses: [
+          { type: "regex", value: "^a" },
+          { type: "text", value: "図書館で集合" },
+        ],
+      },
+    ),
+  };
+  assert.equal(await indexPending(db), true);
+  assert.deepEqual(await service.page(pendingVersion), { ok: false, code: "unavailable" });
+
+  // The PIT still contains deleted=false; the canonical row now says deleted=true.
+  await save("9724", `${d}1`, "正本印", 43);
+  await reflect("9724");
+  await db.transaction((tx) =>
+    persist(tx, { kind: "delete", id: "9724", guildId: d, channelId: `${d}1` }, "manual", (g) =>
+      readGuild(tx, g),
+    ),
+  );
+  const deletedAfterSnapshot: SearchCriteria = {
+    scope: { selection: [channel(d)] },
+    condition: and(
+      { type: "messageId", value: "9724" },
+      { type: "regex", value: "印" },
+      {
+        type: "or",
+        clauses: [
+          { type: "deleted", value: false },
+          { type: "text", value: "存在しない語" },
+        ],
+      },
+    ),
+  };
+  assert.deepEqual((await page(deletedAfterSnapshot)).hits, []);
+  assert.deepEqual(await listed(deletedAfterSnapshot), []);
+
+  // A delayed edit updates inherited fields while retaining the current revision number.
+  await save("9725", `${d}1`, "古い語 正本印", 44);
+  await db.transaction((tx) =>
+    persist(
+      tx,
+      {
+        kind: "edit",
+        id: "9725",
+        guildId: d,
+        channelId: `${d}1`,
+        editedAt: "2026-05-01T10:02:00.000Z",
+      },
+      "manual",
+      (g) => readGuild(tx, g),
+    ),
+  );
+  await reflect("9725");
+  await db.transaction((tx) =>
+    persist(
+      tx,
+      {
+        kind: "edit",
+        id: "9725",
+        guildId: d,
+        channelId: `${d}1`,
+        content: "新しい語 正本印",
+        editedAt: "2026-05-01T10:01:00.000Z",
+        attachments: [file("97251", "new.pdf")],
+      },
+      "manual",
+      (g) => readGuild(tx, g),
+    ),
+  );
+  const canonical = await readForIndex(db, "9725");
+  assert(!("erased" in canonical));
+  assert.equal(canonical.current, 2);
+  assert.equal(canonical.versions.find((v) => v.revision === 2)?.content, "新しい語 正本印");
+  assert.deepEqual(
+    canonical.versions.find((v) => v.revision === 2)?.files.map((f) => f.name),
+    ["new.pdf"],
+  );
+  const late: SearchCriteria = {
+    scope: { selection: [channel(d)] },
+    condition: and(
+      { type: "messageId", value: "9725" },
+      { type: "regex", value: "印" },
+      { type: "text", value: "古い語" },
+    ),
+  };
+  assert.deepEqual(await service.page(late), { ok: false, code: "unavailable" });
+  await reflect("9725");
+  assert.deepEqual((await page(late)).hits, []);
+
+  // The OpenSearch candidate may overmatch an empty Unicode class; the source removes it.
+  const emptySet = `[^\u0000-\u{10ffff}]`;
+  const impossible: SearchCriteria = {
+    scope: { selection: [channel(d)] },
+    condition: and({ type: "messageId", value: "9721" }, { type: "regex", value: emptySet }),
+  };
+  const candidateIndex = searchIndex(base, async () => name);
+  const candidateQuery = {
+    places: [{ guildId: d, channelId: `${d}1` }],
+    includeHistory: false,
+    condition: impossible.condition,
+  };
+  const pit = await candidateIndex.open(true);
+  const candidates = await candidateIndex.read(pit, candidateQuery, null, 10);
+  assert(candidates.candidates.some((item: { id: string }) => item.id === "9721"));
+  await candidateIndex.close(candidates.snapshot);
+  assert.deepEqual((await page(impossible)).hits, []);
+  assert.deepEqual(await listed(impossible), []);
+
+  console.log("OK: long version bodies are verified for page and ZIP listing");
 
   const first = await page(criteria(mixed));
   assert.deepEqual(

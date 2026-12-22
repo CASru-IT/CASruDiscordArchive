@@ -8,6 +8,10 @@ const query: ResolvedSearchQuery = {
   condition: { type: "text", value: "学祭" },
   includeHistory: false,
 };
+const regexQuery = {
+  ...query,
+  condition: { type: "regex", value: "学祭" },
+} as unknown as ResolvedSearchQuery;
 type Call = { method: string; path: string; params: URLSearchParams; body: unknown };
 type Stall = "応答待ち" | "本文の途中";
 type Reply = { status?: number; body: unknown } | Error | Stall;
@@ -153,6 +157,25 @@ describe("検索候補の読み出し", () => {
 
   it.each<[string, Reply, string]>([
     ["検索側の時間切れ", found([], { timed_out: true }), "timeout"],
+    [
+      "部分ヒットを伴う検索側の時間切れ",
+      found([{ _id: "9", sort: [2000, "9"] }], { timed_out: true }),
+      "timeout",
+    ],
+    [
+      "HTTP 500の検索時間切れ",
+      {
+        status: 500,
+        body: {
+          error: {
+            type: "search_phase_execution_exception",
+            root_cause: [{ type: "time_exceeded_exception" }],
+          },
+          status: 500,
+        },
+      },
+      "timeout",
+    ],
     ["通信の時間切れ", new DOMException("timed out", "TimeoutError"), "timeout"],
     ["一部の失敗", found([], { _shards: { ...shards, failed: 1 } }), "unavailable"],
     ["停止", new TypeError("fetch failed"), "unavailable"],
@@ -163,9 +186,32 @@ describe("検索候補の読み出し", () => {
     ["切り替え後の索引の片付け", failure(404, "index_not_found_exception"), "expired"],
   ])("%sを該当なしにせず、条件の内容も漏らさない", async (_, reply, code) => {
     const { index } = prepare(reply);
-    const error: unknown = await index.read("pit-1", query, null, 2).catch((reason) => reason);
+    const error: unknown = await index
+      .read(
+        "pit-1",
+        ["部分ヒットを伴う検索側の時間切れ", "HTTP 500の検索時間切れ"].includes(_)
+          ? regexQuery
+          : query,
+        null,
+        2,
+      )
+      .catch((reason) => reason);
     expect(error).toMatchObject({ code });
     expect(String((error as Error).stack)).not.toContain("学祭");
+  });
+
+  it("後続ページが時間切れなら前のページの成功を検索全体の完了にしない", async () => {
+    const { index } = prepare(
+      found([{ _id: "9", sort: [2000, "9"] }]),
+      found([{ _id: "10", sort: [1000, "10"] }], { timed_out: true }),
+    );
+    const first = await index.read("pit-1", query, null, 1);
+    expect(first.candidates).toEqual([{ id: "9", position: [2000, "9"] }]);
+    const candidate = first.candidates[0];
+    if (!candidate) throw Error("最初の候補がありません");
+    await expect(index.read(first.snapshot, query, candidate.position, 1)).rejects.toMatchObject({
+      code: "timeout",
+    });
   });
 });
 
@@ -197,6 +243,24 @@ describe("通信の時間の上限", () => {
       const milliseconds = Number(timeout.mock.calls.at(-1)?.[0]);
       expect(milliseconds).toBeGreaterThan(0);
       expect(Number.isFinite(milliseconds)).toBe(true);
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
+  it("正規表現を含む条件は検索を1秒、通信をそれより長い短い期限にする", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    try {
+      const nested = {
+        ...regexQuery,
+        condition: { type: "not", clause: regexQuery.condition },
+      } as unknown as ResolvedSearchQuery;
+      const { calls, index } = prepare(found([]));
+      await index.read("pit-1", nested, null, 2);
+      expect(calls[0]?.body).toHaveProperty("timeout", "1s");
+      const transport = timeout.mock.calls.at(-1)?.[0] ?? 0;
+      expect(transport).toBeGreaterThan(1000);
+      expect(transport).toBeLessThan(10000);
     } finally {
       timeout.mockRestore();
     }
@@ -262,4 +326,265 @@ it.each([
 ])("シャード数が欠落または不正なら障害を返す: %j", async (invalid) => {
   const { index } = prepare(found([], { _shards: invalid }), { body: {} });
   await expect(index.read("pit-1", query, null, 2)).rejects.toMatchObject({ code: "unavailable" });
+});
+
+it("版別照合は64件ずつ分割し、正規表現の真偽ごとに同一版の検索結果を返す", async () => {
+  const calls: string[][] = [];
+  const request: typeof fetch = async (_url, init) => {
+    const lines = String(init?.body).trim().split("\n");
+    calls.push(lines);
+    const responses = lines
+      .filter((_, index) => index % 2 === 1)
+      .map((line) => {
+        const body = JSON.parse(line);
+        const named = JSON.stringify(body.query).includes('"match_all"');
+        return {
+          pit_id: "pit-1",
+          timed_out: false,
+          _shards: shards,
+          hits: { hits: [{ _id: "1", matched_queries: named ? ["matches"] : [] }] },
+        };
+      });
+    return Response.json({ responses });
+  };
+  const index = opensearch.searchIndex(base, async () => "posts-v2", { request });
+  const versions = Array.from({ length: 130 }, (_, revision) => ({
+    id: "1",
+    revision,
+    regexValue: revision % 2 === 0,
+  }));
+  const found = await index.verifyVersions("pit-1", regexQuery, versions);
+  expect(calls.map((lines) => lines.length / 2)).toEqual([64, 64, 2]);
+  expect(found.results.map((r) => r.matches)).toEqual(versions.map((v) => v.regexValue));
+});
+
+it("版別照合の部分的な時間切れは結果として返さない", async () => {
+  const request: typeof fetch = async () =>
+    Response.json({
+      responses: [{ pit_id: "pit-1", timed_out: true, _shards: shards, hits: { hits: [] } }],
+    });
+  const index = opensearch.searchIndex(base, async () => "posts-v2", { request });
+  await expect(
+    index.verifyVersions("pit-1", regexQuery, [{ id: "1", revision: 1, regexValue: true }]),
+  ).rejects.toMatchObject({ code: "timeout" });
+});
+it("版別照合の部分失敗で返された検索位置をすべて解放する", async () => {
+  const released: string[] = [];
+  const request: typeof fetch = async (_url, init) => {
+    if (init?.method === "DELETE") {
+      released.push(JSON.parse(String(init.body)).pit_id[0]);
+      return Response.json({});
+    }
+    return Response.json({
+      responses: [
+        { pit_id: "pit-2", timed_out: true, _shards: shards, hits: { hits: [] } },
+        { pit_id: "pit-3", timed_out: false, _shards: shards, hits: { hits: [] } },
+      ],
+    });
+  };
+  const index = opensearch.searchIndex(base, async () => "posts-v2", { request });
+  await expect(
+    index.verifyVersions("pit-1", regexQuery, [
+      { id: "1", revision: 1, regexValue: true },
+      { id: "1", revision: 2, regexValue: false },
+    ]),
+  ).rejects.toMatchObject({ code: "timeout" });
+  expect(released.sort()).toEqual(["pit-2", "pit-3"]);
+});
+
+it("PITを開く対象の索引を正規表現の対応可否として検証する", async () => {
+  const checked: string[] = [];
+  const names = ["old", "new"];
+  const index = opensearch.searchIndex(base, async () => names.shift() ?? "new", {
+    validateRegex: async (name: string) => {
+      checked.push(name);
+    },
+    request: async (input) =>
+      new URL(String(input)).pathname.endsWith("_refresh")
+        ? Response.json({ _shards: shards })
+        : Response.json({ pit_id: "pit-1", _shards: shards }),
+  });
+  await index.open(true);
+  expect(checked).toEqual(["old"]);
+});
+
+it.each([
+  [504, "timeout"],
+  [410, "expired"],
+  [503, "unavailable"],
+] as const)("版別照合のHTTP %iを%sに分類する", async (status, code) => {
+  const index = opensearch.searchIndex(base, async () => "posts-v2", {
+    request: async () => Response.json({ error: { type: "failure" } }, { status }),
+  });
+  await expect(
+    index.verifyVersions("pit-1", regexQuery, [
+      { id: "1", revision: 1, regexValue: true, known: {} },
+    ]),
+  ).rejects.toMatchObject({ code });
+});
+
+it("版別照合の最後の応答が共通期限を過ぎたら結果を破棄し新PITを解放する", async () => {
+  let now = 0;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+  const released: string[] = [];
+  const request: typeof fetch = async (_url, init) => {
+    if (init?.method === "DELETE") {
+      released.push(JSON.parse(String(init.body)).pit_id[0]);
+      return Response.json({});
+    }
+    now = 1001;
+    return Response.json({
+      responses: [
+        { pit_id: "pit-2", timed_out: false, _shards: shards, hits: { hits: [{ _id: "1" }] } },
+      ],
+    });
+  };
+  try {
+    const index = opensearch.searchIndex(base, async () => "posts-v2", { request });
+    await expect(
+      index.verifyVersions("pit-1", regexQuery, [
+        { id: "1", revision: 1, regexValue: true, known: {} },
+      ]),
+    ).rejects.toMatchObject({ code: "timeout" });
+    expect(released).toEqual(["pit-2"]);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it("版別照合では正本で確定した条件をPITの古い値より優先する", async () => {
+  let body = "";
+  const request: typeof fetch = async (_url, init) => {
+    body = String(init?.body);
+    return Response.json({
+      responses: [{ pit_id: "pit-1", timed_out: false, _shards: shards, hits: { hits: [] } }],
+    });
+  };
+  const queryWithDeleted: ResolvedSearchQuery = {
+    ...regexQuery,
+    condition: {
+      type: "and",
+      clauses: [
+        { type: "regex", value: "学祭" },
+        {
+          type: "or",
+          clauses: [
+            { type: "deleted", value: false },
+            { type: "text", value: "存在しない語" },
+          ],
+        },
+      ],
+    },
+  };
+  const index = opensearch.searchIndex(base, async () => "posts-v2", { request });
+  await index.verifyVersions("pit-1", queryWithDeleted, [
+    {
+      id: "1",
+      revision: 1,
+      regexValue: true,
+      known: { [JSON.stringify({ type: "deleted", value: false })]: false },
+    },
+  ]);
+  const subquery = JSON.parse(body.trim().split("\n")[1]!);
+  expect(JSON.stringify(subquery)).not.toContain('"versions.deleted"');
+  expect(JSON.stringify(subquery)).toContain('"match_none"');
+});
+it("候補検索の応答が共有期限を超えたら空結果も時間切れとしてPITを解放する", async () => {
+  let now = 0;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+  const released: string[] = [];
+  const request: typeof fetch = async (_url, init) => {
+    if (init?.method === "DELETE") {
+      released.push(JSON.parse(String(init.body)).pit_id[0]);
+      return Response.json({});
+    }
+    now = 1000;
+    return Response.json({
+      pit_id: "pit-2",
+      timed_out: false,
+      _shards: shards,
+      hits: { hits: [] },
+    });
+  };
+  try {
+    const index = opensearch.searchIndex(base, async () => "posts-v2", { request });
+    await expect(index.read("pit-1", regexQuery, null, 10, 1000)).rejects.toMatchObject({
+      code: "timeout",
+    });
+    expect(released).toEqual(["pit-2"]);
+  } finally {
+    clock.mockRestore();
+  }
+});
+it.each([
+  [504, "timeout"],
+  [410, "expired"],
+  [503, "unavailable"],
+] as const)("版別照合の部分応答HTTP %iを%sに分類する", async (status, code) => {
+  const index = opensearch.searchIndex(base, async () => "posts-v2", {
+    request: async () => Response.json({ responses: [{ status, error: { type: "failure" } }] }),
+  });
+  await expect(
+    index.verifyVersions("pit-1", regexQuery, [{ id: "1", revision: 1, regexValue: true }]),
+  ).rejects.toMatchObject({ code });
+});
+it("形態素照合は同じ版番号と正本の本文・添付の照合値に限定する", async () => {
+  let body = "";
+  const request: typeof fetch = async (_url, init) => {
+    body = String(init?.body);
+    return Response.json({
+      responses: [{ pit_id: "pit-1", timed_out: false, _shards: shards, hits: { hits: [] } }],
+    });
+  };
+  const index = opensearch.searchIndex(base, async () => "posts-v2", { request });
+  await index.verifyVersions("pit-1", regexQuery, [
+    { id: "1", revision: 3, regexValue: true, fingerprint: "synthetic-fingerprint" },
+  ]);
+  const bodyLine = JSON.parse(body.trim().split("\n")[1]!);
+  expect(JSON.stringify(bodyLine)).toContain(
+    '"versions.contentFingerprint":"synthetic-fingerprint"',
+  );
+});
+it("同一条件の多数版は100件未満ずつ集約し最後の版だけの一致を返す", async () => {
+  let offset = 0;
+  const counts: number[] = [];
+  const request: typeof fetch = async (_url, init) => {
+    const lines = String(init?.body).trim().split("\n");
+    counts.push(lines.length / 2);
+    const size = Math.min(64, 130 - offset);
+    const revisions = Array.from({ length: size }, (_, i) => offset + i + 1);
+    offset += size;
+    const hit = (values: number[]) => ({
+      _id: "1",
+      inner_hits: {
+        verified: {
+          hits: {
+            hits: values.map((revision) => ({ fields: { "versions.revision": [revision] } })),
+          },
+        },
+      },
+    });
+    return Response.json({
+      responses: [
+        { pit_id: "pit-1", timed_out: false, _shards: shards, hits: { hits: [hit(revisions)] } },
+        {
+          pit_id: "pit-1",
+          timed_out: false,
+          _shards: shards,
+          hits: { hits: revisions.includes(130) ? [hit([130])] : [] },
+        },
+      ],
+    });
+  };
+  const index = opensearch.searchIndex(base, async () => "posts-v2", { request });
+  const versions = Array.from({ length: 130 }, (_, i) => ({
+    id: "1",
+    revision: i + 1,
+    regexValue: true,
+    fingerprint: `fp-${i + 1}`,
+  }));
+  const result = await index.verifyVersions("pit-1", regexQuery, versions);
+  expect(counts).toEqual([2, 2, 2]);
+  expect(result.results.every((item) => item.exists)).toBe(true);
+  expect(result.results.flatMap((item, index) => (item.matches ? [index + 1] : []))).toEqual([130]);
 });

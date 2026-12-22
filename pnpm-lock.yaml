@@ -327,6 +327,9 @@ importers:
       '@casru/archive':
         specifier: workspace:*
         version: link:../archive
+      '@casru/scope':
+        specifier: workspace:*
+        version: link:../scope
     devDependencies:
       '@casru/tsconfig':
         specifier: workspace:*

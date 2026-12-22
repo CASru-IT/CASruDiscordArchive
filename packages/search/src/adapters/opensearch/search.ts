@@ -1,11 +1,6 @@
+import { SearchError } from "../../application/search.js";
 import type { ResolvedSearchQuery } from "../../domain/query.js";
 import { buildVersionQuery } from "./query.js";
-
-export class SearchError extends Error {
-  constructor(public readonly code: "timeout" | "unavailable" | "expired") {
-    super(code);
-  }
-}
 
 type Position = readonly [number, string];
 type Options = { request?: typeof fetch };

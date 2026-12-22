@@ -78,6 +78,8 @@ export function writer(
   };
 }
 
+export class InvalidIndex extends Error {}
+
 async function lookup(base: string, name: string) {
   const url = endpoint(base, name);
   url.pathname += "/_mapping";
@@ -91,14 +93,16 @@ async function lookup(base: string, name: string) {
     throw Error("索引を確認できませんでした");
   }
   const indexes = (await response.json()) as Record<string, { mappings: unknown }>;
-  if (!isDeepStrictEqual(indexes[name]?.mappings, definition.mappings))
-    throw Error("索引定義が一致しません");
+  const mappings = indexes[name]?.mappings;
+  if (!mappings || typeof mappings !== "object") throw Error("マッピングを確認できません");
+  if (!isDeepStrictEqual(mappings, definition.mappings))
+    throw new InvalidIndex("索引定義が一致しません");
   return true;
 }
 
 export async function ensureIndex(base: string, name: string, create = true) {
   if (await lookup(base, name)) return;
-  if (!create) throw Error("既存の索引がありません");
+  if (!create) throw new InvalidIndex("既存の索引がありません");
   try {
     await createIndex(base, name);
   } catch (error) {

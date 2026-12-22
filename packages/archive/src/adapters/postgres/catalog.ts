@@ -44,6 +44,14 @@ export function indexCatalog(db: Database) {
       if (!target) throw Error("再構築先がありません");
       return target;
     },
+    async abandon(name: string) {
+      const rows = await db
+        .update(indexes)
+        .set({ state: "failed", removeAfter: sql`now()+interval '1 minute'` })
+        .where(and(eq(indexes.name, name), eq(indexes.state, "building")))
+        .returning({ name: indexes.name });
+      if (!rows.length) throw Error("再構築先が変わりました");
+    },
     async pendingBatch() {
       const [row] = await db.execute<{ until: string }>(sql`select now()::text as until`);
       if (!row) throw Error("DBの時刻を取得できません");

@@ -4,14 +4,23 @@ import { pathToFileURL } from "node:url";
 import { indexCatalog, readForIndex } from "@casru/archive/postgres";
 import { connect, type Database } from "@casru/db";
 import { rebuild } from "@casru/search";
-import { ensureIndex, inspection } from "@casru/search/opensearch";
+import { ensureIndex, InvalidIndex, inspection } from "@casru/search/opensearch";
 
 export async function beginRebuild(db: Database, base: string) {
   const catalog = indexCatalog(db);
-  const target = await catalog.reserve("posts-" + randomUUID());
-  await ensureIndex(base, target.name, !target.initialized);
-  if (!target.initialized) await catalog.prepared(target.name);
-  return target.name;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const target = await catalog.reserve("posts-" + randomUUID());
+    try {
+      await ensureIndex(base, target.name, !target.initialized);
+    } catch (error) {
+      if (!(error instanceof InvalidIndex)) throw error;
+      await catalog.abandon(target.name);
+      continue;
+    }
+    if (!target.initialized) await catalog.prepared(target.name);
+    return target.name;
+  }
+  throw Error("新しい索引を準備できません");
 }
 
 export async function rebuildSearch(db: Database, base: string) {

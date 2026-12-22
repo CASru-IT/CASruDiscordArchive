@@ -65,11 +65,10 @@ export function useConversation(
                 requested = anchor;
                 return api.messages(guildId, id, anchor);
               },
-              reading?.(),
+              reading,
             )
           : undefined;
         if (!current()) return false;
-        if (refilled) reading?.();
         reads.invalidate();
         setWindow((previous) => {
           const range = refilled ?? refreshRange(previous.rows ?? [], data, around);

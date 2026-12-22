@@ -31,8 +31,9 @@ export async function reloadBackfill<T extends { id: string }>(
   data: T[],
   around: string | undefined,
   read: (anchor: string) => Promise<T[]>,
-  reading = old[0]?.id,
+  getReading: () => string | undefined = () => old[0]?.id,
 ) {
+  const reading = getReading();
   // A large import can leave the entire fresh page outside the reader's viewport.
   // Start at the visible post so the work limit cannot drop it from the result.
   const recenter = reading && !data.some((row) => row.id === reading);
@@ -59,5 +60,15 @@ export async function reloadBackfill<T extends { id: string }>(
       page[side] = batch.more;
     }
   }
-  return page;
+  // A scroll during the fetch takes precedence over the initial reading position.
+  let visible = getReading();
+  if (!visible || ids.has(visible)) return page;
+  for (;;) {
+    const anchor = visible;
+    const current = await read(anchor);
+    if (!current.some((row) => row.id === anchor)) throw new Error("閲覧中の投稿が見つかりません");
+    visible = getReading();
+    if (!visible || current.some((row) => row.id === visible))
+      return refreshRange([], current, anchor);
+  }
 }

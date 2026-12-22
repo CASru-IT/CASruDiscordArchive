@@ -13,7 +13,7 @@ import { Simulation } from "./Simulation";
 import { Search } from "./search/Search";
 import { useConversation } from "./useConversation";
 
-type ReadingPosition = { node: HTMLElement; offset: number };
+type ReadingPosition = { node: HTMLElement; offset: number; scrollTop?: number };
 
 type Props = {
   guilds: Guild[];
@@ -53,7 +53,7 @@ export function Timeline({
     const top = viewport.getBoundingClientRect().top;
     for (const node of viewport.querySelectorAll("article")) {
       if (node.getBoundingClientRect().bottom <= top) continue;
-      reading.current = { node, offset: node.offsetTop };
+      reading.current = { node, offset: node.offsetTop, scrollTop: viewport.scrollTop };
       return node.dataset.messageId;
     }
   }, []);
@@ -305,10 +305,13 @@ function useMessageList(
     if (
       anchor &&
       content.contains(anchor.node) &&
-      (anchor.node !== row || anchor.offset !== anchor.node.offsetTop)
+      (anchor.scrollTop !== undefined ||
+        anchor.node !== row ||
+        anchor.offset !== anchor.node.offsetTop)
     ) {
       // Compensate only for rows inserted above the reader, even if both ends load.
-      viewport.scrollTop += anchor.node.offsetTop - anchor.offset;
+      viewport.scrollTop =
+        (anchor.scrollTop ?? viewport.scrollTop) + anchor.node.offsetTop - anchor.offset;
     } else if (
       latest &&
       count &&

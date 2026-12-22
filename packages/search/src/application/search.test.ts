@@ -361,3 +361,35 @@ it.each(["empty", "erased"] as const)(
     }
   },
 );
+
+it("ZIPの対象固定には全ページの生候補を順序どおり渡し、正本照合は呼び出し側で行う", async () => {
+  const { service, open, ports } = prepare();
+  let reads = 0;
+  const wrapped = search.createSearch(
+    {
+      ...ports,
+      posts: async (ids) => {
+        reads++;
+        return ports.posts(ids);
+      },
+    },
+    { pageSize: 2 },
+  );
+  const candidates = (
+    wrapped as unknown as {
+      candidates?: (
+        query: search.ResolvedSearchQuery,
+      ) => Promise<{ ok: true; ids: AsyncIterable<string>; indexPending: boolean }>;
+    }
+  ).candidates;
+  expect(candidates).toEqual(expect.any(Function));
+  if (!candidates) throw Error("候補列挙がありません");
+  const result = await candidates(query);
+  expect(result.ok).toBe(true);
+  const ids: string[] = [];
+  for await (const id of result.ids) ids.push(id);
+  expect(ids).toEqual(["5", "4", "3", "2", "1"]);
+  expect(reads).toBe(0);
+  expect(open.size).toBe(0);
+  void service;
+});

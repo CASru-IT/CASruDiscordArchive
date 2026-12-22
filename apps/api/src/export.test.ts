@@ -175,3 +175,38 @@ it("クライアント切断で出力処理のAbortSignalを発火し、途中�
     await app.close();
   }
 });
+
+it("検索条件とスレッド・履歴指定を全ページZIP出力へ渡す", async () => {
+  let received: unknown;
+  const app = await asAdmin({
+    exportArchive: async (input: unknown) => {
+      received = input;
+      return {
+        kind: "stream",
+        output: (async function* () {
+          yield Buffer.from("PK");
+        })(),
+      };
+    },
+  });
+  const payload = {
+    mode: "search",
+    selection: [{ guildId: "1", nodeId: "11" }],
+    includeThreads: false,
+    condition: { type: "text", value: "学祭" },
+    includeHistory: true,
+  };
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/exports",
+      headers: { host: "127.0.0.1:8123", "x-casru": "1" },
+      cookies: { casru_session_8123: "synthetic" },
+      payload,
+    });
+    expect(response.statusCode).toBe(200);
+    expect(received).toEqual(payload);
+  } finally {
+    await app.close();
+  }
+});

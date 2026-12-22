@@ -114,3 +114,6 @@
   opacity: 0;
   pointer-events: none;
 }
+.search-status {
+  min-height: 20px;
+}

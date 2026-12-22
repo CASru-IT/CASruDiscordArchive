@@ -1,5 +1,7 @@
 /// <reference lib="dom" />
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import type { Message, Revision } from "../../packages/api-client/src/index.js";
 import type { Demo } from "../deployment.ts";
@@ -333,4 +335,54 @@ When("「議事録」の書き出しで通信が失敗する", async ({ page }) 
 Then("書き出しの失敗が分かり、完全保存とは表示されない", async ({ page }) => {
   await expect(outcome(page)).toContainText(/失敗|中断|通信/);
   await expect(outcome(page)).not.toContainText(/完全に保存|保存が完了|保存しました/);
+});
+
+When("「議事録」の書き出しで欠損情報のないmanifestを含むZIPを受け取る", async ({ page }) => {
+  const directory = mkdtempSync(join(process.cwd(), ".export-fixture-"));
+  let zip: Buffer;
+  try {
+    writeFileSync(join(directory, "messages.json"), "[]");
+    writeFileSync(
+      join(directory, "manifest.json"),
+      JSON.stringify({
+        version: 1,
+        source: "hierarchy",
+        exportedAt: "2026-01-01T00:00:00.000Z",
+        selection: [{ guildId: "1", nodeId: "111" }],
+        includeThreads: true,
+        places: [],
+        messageCount: 0,
+        fileCount: 0,
+      }),
+    );
+    zip = execFileSync("zip", ["-q", "-", "manifest.json", "messages.json"], { cwd: directory });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+  await mode(page, "書き出し");
+  await check(page, "議事録", "書き出す").check();
+  await page.route(
+    exportRoute,
+    (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/zip",
+        headers: { "content-disposition": 'attachment; filename="archive.zip"' },
+        body: zip,
+      }),
+    { times: 1 },
+  );
+  const response = page.waitForResponse((result) => result.url().endsWith("/api/exports"));
+  const archive = await saveArchive(page);
+  expect((await response).status()).toBe(200);
+  expect(archive.manifest).not.toHaveProperty("complete");
+  expect(archive.manifest).not.toHaveProperty("missingAttachments");
+  expect(archive.manifest).not.toHaveProperty("indexPending");
+  expect(archive.messages).toEqual([]);
+});
+Then("ZIPを保存でき、欠損の有無は不明と分かりmanifestの確認を案内する", async ({ page }) => {
+  await expect(outcome(page)).toContainText(/不明|分から|わから|判別でき|確認でき/);
+  await expect(outcome(page)).toContainText(/manifest\.json/);
+  await expect(outcome(page)).toContainText(/確認/);
+  await expect(outcome(page)).not.toContainText(/完全に保存|保存が完了|欠損なし|欠けなし/);
 });

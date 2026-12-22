@@ -344,95 +344,106 @@ Then("失敗が表示され、消去した投稿は検索し直しても見つ�
   expect((await searchAll(demo, both)).ids).toEqual(["151", "152"].map((c) => postIn(c).id));
 });
 
-Then("合成検索の保留、失敗、遅延応答とログアウト後に以前の条件を送信できない", async ({ page }) => {
-  const url = process.env.CASRU_MOCK_WEB_URL;
-  if (!url) throw new Error("CASRU_MOCK_WEB_URL に起動済みの web 開発サーバーを指定してください");
-  let release!: () => void;
-  let observed!: () => void;
-  let completed!: () => void;
-  const started = new Promise<void>((resolve) => {
-    observed = resolve;
-  });
-  const finished = new Promise<void>((resolve) => {
-    completed = resolve;
-  });
-  const exports: unknown[] = [];
-  await page.route("**/api/**", async (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path === "/api/guilds")
-      return route.fulfill({
-        json: [
-          {
-            id: "1",
-            name: "合成",
-            enabledSince: "2026-01-01T00:00:00.000Z",
-            nodes: [
-              {
-                id: "11",
-                name: "雑談",
-                parentId: null,
-                kind: "channel",
-                rule: "inherit",
-                accessible: true,
-                decision: "included",
-              },
-            ],
-          },
-        ],
-      });
-    if (path === "/api/exports") {
-      exports.push(route.request().postDataJSON());
-      return route.fulfill({ status: 200, contentType: "application/zip", body: "zip" });
-    }
-    if (path === "/api/search") {
-      const body = JSON.stringify(route.request().postDataJSON());
-      if (body.includes("遅延")) {
-        observed();
-        await new Promise<void>((resolve) => {
-          release = resolve;
+Then(
+  "合成検索の保留、失敗、遅延応答とログアウト後に以前の条件を送信できない",
+  async ({ page, demo }) => {
+    const url = demo.url;
+    let release!: () => void;
+    let observed!: () => void;
+    let completed!: () => void;
+    const started = new Promise<void>((resolve) => {
+      observed = resolve;
+    });
+    const finished = new Promise<void>((resolve) => {
+      completed = resolve;
+    });
+    const exports: unknown[] = [];
+    await page.route("**/api/**", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/api/guilds")
+        return route.fulfill({
+          json: [
+            {
+              id: "1",
+              name: "合成",
+              enabledSince: "2026-01-01T00:00:00.000Z",
+              nodes: [
+                {
+                  id: "11",
+                  name: "雑談",
+                  parentId: null,
+                  kind: "channel",
+                  rule: "inherit",
+                  accessible: true,
+                  decision: "included",
+                },
+              ],
+            },
+          ],
         });
-        await route
-          .fulfill({ json: { hits: [], nextCursor: null, indexPending: false } })
-          .catch(() => {});
-        completed();
-        return;
+      if (path === "/api/exports") {
+        exports.push(route.request().postDataJSON());
+        return route.fulfill({ status: 200, contentType: "application/zip", body: "zip" });
       }
-      if (body.includes("失敗")) return route.fulfill({ status: 500, json: {} });
-      return route.fulfill({ json: { hits: [], nextCursor: null, indexPending: false } });
-    }
-    return route.fulfill({ json: [] });
-  });
-  await page.goto(url);
-  const input = searchBar(page);
-  const exportButton = button(page, "検索結果を書き出す");
-  const save = button(page, "ZIPを保存");
-  const search = async (term: string) => {
-    await input.fill(term);
-    await input.press("Escape");
-    await input.press("Enter");
-  };
-  await search("最初");
-  await expect(exportButton).toBeVisible();
-  await exportButton.click();
-  await expect(save).toBeEnabled();
-  await search("遅延");
-  await started;
-  await expect(exportButton).toHaveCount(0);
-  await expect(save).toBeDisabled();
-  await search("失敗");
-  await expect(page.getByRole("alert").filter({ hasText: "検索" })).toBeVisible();
-  await expect(exportButton).toHaveCount(0);
-  await expect(save).toBeDisabled();
-  release();
-  await finished;
-  await expect(exportButton).toHaveCount(0);
-  await expect(save).toBeDisabled();
-  await search("新規");
-  await expect(exportButton).toBeVisible();
-  await exportButton.click();
-  await expect(save).toBeEnabled();
-  await button(page, "ログアウト").click();
-  await expect(page.getByRole("heading", { name: "管理画面にログイン" })).toBeVisible();
-  await expect(save).toHaveCount(0);
-  expect(exports).toEqual([]);
-});
+      if (path === "/api/search") {
+        const body = JSON.stringify(route.request().postDataJSON());
+        if (body.includes("遅延")) {
+          observed();
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          await route
+            .fulfill({ json: { hits: [], nextCursor: null, indexPending: false } })
+            .catch(() => {});
+          completed();
+          return;
+        }
+        if (body.includes("失敗")) return route.fulfill({ status: 500, json: {} });
+        return route.fulfill({ json: { hits: [], nextCursor: null, indexPending: false } });
+      }
+      return route.fulfill({ json: [] });
+    });
+    await page.goto(url);
+    const input = searchBar(page);
+    const exportButton = button(page, "検索結果を書き出す");
+    const save = button(page, "ZIPを保存");
+    const search = async (term: string) => {
+      await input.fill(term);
+      await input.press("Escape");
+      await input.press("Enter");
+    };
+    await button(page, "手動取得").click();
+    await search("最初");
+    await expect(exportButton).toBeVisible();
+    await exportButton.click();
+    await expect(button(page, "手動取得")).toHaveAttribute("aria-pressed", "false");
+    await expect(button(page, "書き出し")).toHaveAttribute("aria-pressed", "true");
+    await expect(save).toBeEnabled();
+    await search("id:abc");
+    await expect(input).toHaveAttribute("aria-invalid", "true");
+    await expect(exportButton).toHaveCount(0);
+    await expect(save).toBeDisabled();
+    await search("再検索");
+    await exportButton.click();
+    await search("遅延");
+    await started;
+    await expect(exportButton).toHaveCount(0);
+    await expect(save).toBeDisabled();
+    await search("失敗");
+    await expect(page.getByRole("alert").filter({ hasText: "検索" })).toBeVisible();
+    await expect(exportButton).toHaveCount(0);
+    await expect(save).toBeDisabled();
+    release();
+    await finished;
+    await expect(exportButton).toHaveCount(0);
+    await expect(save).toBeDisabled();
+    await search("新規");
+    await expect(exportButton).toBeVisible();
+    await exportButton.click();
+    await expect(save).toBeEnabled();
+    await button(page, "ログアウト").click();
+    await expect(page.getByRole("heading", { name: "管理画面にログイン" })).toBeVisible();
+    await expect(save).toHaveCount(0);
+    expect(exports).toEqual([]);
+  },
+);

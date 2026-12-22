@@ -130,6 +130,7 @@ it("確定検索を全範囲のZIP要求に使い、解除後は再利用しな�
     includeHistory: false,
     indexPending: false,
   };
+  controller.toggle("1", "3");
   controller.chooseSearch(confirmed);
   await controller.start();
   expect(JSON.parse(fetcher.mock.calls[0]![1]!.body as string)).toEqual({
@@ -141,7 +142,43 @@ it("確定検索を全範囲のZIP要求に使い、解除後は再利用しな�
   });
   controller.clearSearch();
   expect(controller.snapshot().source).toBe("places");
+  expect(controller.snapshot().selection).toEqual([{ guildId: "1", nodeId: "3" }]);
+  controller.chooseSearch(confirmed);
+  controller.toggle("1", "2");
+  expect(controller.snapshot().source).toBe("places");
   controller.chooseSearch(confirmed);
   controller.invalidateSession();
   expect(controller.snapshot().source).toBe("places");
+});
+
+it("検索の失効後に返ってきた保存先では別の範囲を送信しない", async () => {
+  const fetcher = vi.fn(async () => new Response(null, { status: 500 }));
+  const controller = createExportController({
+    guilds: () =>
+      [
+        {
+          id: "1",
+          name: "合成",
+          nodes: [{ id: "3", name: "雑談", kind: "channel", parentId: null }],
+        },
+      ] as never,
+    onChange: vi.fn(),
+    onUnauthorized: vi.fn(),
+    fetcher,
+    open: async () => ({ write: async () => {}, close: async () => {}, abort: async () => {} }),
+  });
+  controller.chooseSearch({
+    selection: [{ guildId: "1", nodeId: "2" }],
+    places: [{ guildId: "1", channelId: "2" }],
+    condition: { type: "text", value: "demo" },
+    includeThreads: true,
+    includeHistory: false,
+    indexPending: false,
+  });
+  const ticket = controller.beginPicking();
+  expect(ticket).toBeTruthy();
+  controller.clearSearch();
+  controller.toggle("1", "3");
+  await controller.start(ticket);
+  expect(fetcher).not.toHaveBeenCalled();
 });

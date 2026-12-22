@@ -8,7 +8,37 @@ async function archive(manifest?: string, messages = true) {
   if (manifest !== undefined) await writer.add("manifest.json", new TextReader(manifest));
   return writer.close();
 }
-const base = { source: "hierarchy", selection: [{ guildId: "1", nodeId: "2" }], messageCount: 0 };
+const base = {
+  source: "hierarchy",
+  exportedAt: "2026-01-01T00:00:00.000Z",
+  selection: [{ guildId: "1", nodeId: "2" }],
+  places: [{ guildId: "1", channelId: "2" }],
+  includeThreads: true,
+  messageCount: 0,
+  fileCount: 0,
+};
+it.each([
+  { selection: [] },
+  { selection: [{ guildId: "", nodeId: null }] },
+  { places: [{ guildId: "1", channelId: null }] },
+  { places: "bad" },
+  { includeThreads: "false" },
+  { fileCount: -1 },
+  { fileCount: 1 },
+  { exportedAt: "bad" },
+])("不正な出力情報を完全保存としない %j", async (patch) => {
+  const zip = await archive(
+    JSON.stringify({
+      ...base,
+      version: 1,
+      complete: true,
+      indexPending: false,
+      missingAttachments: [],
+      ...patch,
+    }),
+  );
+  expect(await readManifest(zip, signal())).toEqual({ status: "unverified" });
+});
 const signal = () => new AbortController().signal;
 it("ZIP64のmanifestを読み完全保存を確認する", async () => {
   const zip = await archive(
@@ -118,7 +148,10 @@ it.skipIf(!process.env.CASRU_MEASURE_ZIP)("多数添付ZIP64の部分読み取�
     indexPending: false,
     missingAttachments: missing,
   });
-  await writer.add("manifest.json", new TextReader(json));
+  await writer.add(
+    "manifest.json",
+    new TextReader(JSON.stringify({ ...JSON.parse(json), fileCount: 1000 })),
+  );
   const source = await writer.close();
   let read = 0;
   let peak = process.memoryUsage().heapUsed;

@@ -768,6 +768,9 @@ it("新しい検索中と失敗後には古い検索の書き出し範囲を使�
   nav.updateDraft({ query: "first" });
   await nav.submit();
   expect(nav.snapshot().exportScope).not.toBeNull();
+  nav.updateDraft({ query: "id:abc" });
+  expect(await nav.submit()).toBe(false);
+  expect(nav.snapshot().exportScope).toBeNull();
   nav.updateDraft({ query: "second" });
   const task = nav.submit();
   expect(nav.snapshot().exportScope).toBeNull();

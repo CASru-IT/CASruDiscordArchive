@@ -1,3 +1,4 @@
+import type { paths } from "@casru/api-client";
 import type { SearchOutcome, SearchRequest } from "./types";
 
 export async function searchGateway(request: SearchRequest): Promise<SearchOutcome> {
@@ -43,20 +44,8 @@ export async function searchGateway(request: SearchRequest): Promise<SearchOutco
       return { status: "rejected", reason: "検索条件を確認して、もう一度検索してください。" };
     if (response.status === 504) return { status: "timeout" };
     if (!response.ok) return { status: "unavailable" };
-    const data = (await response.json()) as {
-      hits: Array<{
-        id: string;
-        guildId: string;
-        channelId: string;
-        author: string;
-        content: string;
-        createdAt: string;
-        edited: boolean;
-        deletedAt: string | null;
-      }>;
-      nextCursor: string | null;
-      indexPending: boolean;
-    };
+    const data =
+      (await response.json()) as paths["/api/search"]["post"]["responses"][200]["content"]["application/json"];
     return {
       status: "ok",
       hits: data.hits.map(({ content, ...hit }) => ({ ...hit, snippet: content })),

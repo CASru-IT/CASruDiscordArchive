@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { fetchHistory, query, request, signIn } from "../deployment.ts";
-import { Then, When } from "../fixtures.ts";
+import { Given, Then, When } from "../fixtures.ts";
 import { button, expectReducedMotion, modal, open } from "./interaction.ts";
 import { choose, settings } from "./settings.steps.ts";
 
@@ -500,4 +500,30 @@ Then("遅れた検索応答が届いても消去した投稿は一覧に現れ�
   held.release();
   await completed;
   await expect(searchResults(page)).not.toContainText(held.term);
+});
+
+Given("検索索引に前の試験の投稿が残っていない", async ({ demo }) => {
+  const body = demo.env.compose(
+    "exec",
+    "-T",
+    "search",
+    "curl",
+    "-fsS",
+    "http://localhost:9200/_cat/indices?format=json&h=index",
+  );
+  const indexes = JSON.parse(body) as { index: string }[];
+  for (const { index } of indexes.filter((item) => item.index.startsWith("posts-"))) {
+    if (!/^[a-z0-9-]+$/.test(index)) throw Error("検証用索引名が不正です");
+    const count = JSON.parse(
+      demo.env.compose(
+        "exec",
+        "-T",
+        "search",
+        "curl",
+        "-fsS",
+        `http://localhost:9200/${index}/_count`,
+      ),
+    ) as { count: number };
+    expect(count.count).toBe(0);
+  }
 });

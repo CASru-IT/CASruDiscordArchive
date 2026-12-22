@@ -123,3 +123,70 @@ Then("セッションが残る可能性を知らせ再試行後はログイン�
   await page.reload();
   await expect(page.getByRole("heading", { name: "管理画面にログイン" })).toBeVisible();
 });
+
+When("ログアウト失敗後に誤ったパスワードと保留された再試行を行う", async ({ page }) => {
+  let attempts = 0;
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/session", async (route) => {
+    if (route.request().method() !== "DELETE") return route.continue();
+    attempts++;
+    if (attempts === 2) await gate;
+    await route.fulfill({
+      status: 500,
+      contentType: "application/json",
+      body: JSON.stringify({ error: "failed" }),
+    });
+  });
+  await page.getByRole("button", { name: "ログアウト", exact: true }).click();
+  await expect(page.getByRole("button", { name: "ログアウトを再試行" })).toBeVisible();
+  await page.getByLabel("パスワード").fill("wrong-password");
+  await page.getByRole("button", { name: "ログイン", exact: true }).click();
+  await expect(page.getByText("パスワードを確認してください。")).toBeVisible({ timeout: 5000 });
+  const retry = page.getByRole("button", { name: "ログアウトを再試行" });
+  await retry.click();
+  await expect(retry).toBeVisible();
+  await expect(retry).toBeDisabled();
+  await expect(
+    page.getByText(
+      "ログアウトに失敗しました。セッションが有効な可能性があります。再試行してください。",
+    ),
+  ).toBeVisible();
+  release();
+});
+Then("両方のエラーを確認でき再試行中も操作位置を保つ", async ({ page }) => {
+  await expect(page.getByRole("button", { name: "ログアウトを再試行" })).toBeEnabled();
+  await expect(page.getByText("パスワードを確認してください。")).toBeVisible();
+  await expect(
+    page.getByText(
+      "ログアウトに失敗しました。セッションが有効な可能性があります。再試行してください。",
+    ),
+  ).toBeVisible();
+});
+
+When("ログアウト失敗後の再試行を保留する", async ({ page }) => {
+  let attempts = 0;
+  await page.route("**/api/session", async (route) => {
+    if (route.request().method() !== "DELETE") return route.continue();
+    attempts++;
+    if (attempts === 1) return route.fulfill({ status: 500, body: "failed" });
+    return new Promise<void>(() => {});
+  });
+  await page.getByRole("button", { name: "ログアウト", exact: true }).click();
+  const retry = page.getByRole("button", { name: "ログアウトを再試行" });
+  await expect(retry).toBeVisible();
+  await retry.click();
+});
+Then("再試行の応答待ちに警告と無効なボタンが見える", async ({ page }) => {
+  await expect(page.getByRole("button", { name: "ログアウトを再試行" })).toBeVisible({
+    timeout: 5000,
+  });
+  await expect(page.getByRole("button", { name: "ログアウトを再試行" })).toBeDisabled();
+  await expect(
+    page.getByText(
+      "ログアウトに失敗しました。セッションが有効な可能性があります。再試行してください。",
+    ),
+  ).toBeVisible();
+});

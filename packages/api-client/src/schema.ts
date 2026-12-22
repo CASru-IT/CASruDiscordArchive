@@ -122,6 +122,183 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "x-casru": "1";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        scope: {
+                            selection: {
+                                guildId: string;
+                                nodeId: string | null;
+                            }[];
+                            includeThreads?: boolean;
+                        };
+                        condition: unknown;
+                        includeHistory?: boolean;
+                        cursor?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {boolean} */
+                            ok: true;
+                            hits: {
+                                id: string;
+                                guildId: string;
+                                channelId: string;
+                                author: string;
+                                content: string;
+                                /** Format: date-time */
+                                createdAt: string;
+                                deletedAt: string | null;
+                                edited: boolean;
+                            }[];
+                            nextCursor: string | null;
+                            indexPending: boolean;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            ok: boolean;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            ok: boolean;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            ok: boolean;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {boolean} */
+                            ok: false;
+                            /** @enum {string} */
+                            code: "expired";
+                        };
+                    };
+                };
+                /** @description Default Response */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {boolean} */
+                            ok: false;
+                            /** @enum {string} */
+                            code: "invalid_cursor";
+                        } | {
+                            /** @enum {boolean} */
+                            ok: false;
+                            /** @enum {string} */
+                            code: "invalid_condition";
+                            issues: {
+                                code: string;
+                                path: string;
+                                message: string;
+                            }[];
+                        } | {
+                            /** @enum {boolean} */
+                            ok: false;
+                            /** @enum {string} */
+                            code: "invalid_scope";
+                            reason: "empty" | "unknown";
+                            unknown: {
+                                guildId: string;
+                                nodeId: string | null;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {boolean} */
+                            ok: false;
+                            /** @enum {string} */
+                            code: "unavailable";
+                        };
+                    };
+                };
+                /** @description Default Response */
+                504: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {boolean} */
+                            ok: false;
+                            /** @enum {string} */
+                            code: "timeout";
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/capture-gaps": {
         parameters: {
             query?: never;

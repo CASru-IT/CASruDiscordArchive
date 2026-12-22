@@ -1,11 +1,11 @@
 import type { Database, Transaction } from "@casru/db";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { type StorePort, store } from "../../application/store.js";
 import type { IncomingFile, Transfer } from "../../application/transfer.js";
 import type { Observation } from "../../domain/observation.js";
 import { allowed, lock, visible } from "./access.js";
-import { blocked, messages, outbox, revisions } from "./schema.js";
+import { blocked, indexes, messages, outbox, revisions } from "./schema.js";
 import { appendVersion } from "./versions.js";
 
 export { indexCatalog } from "./catalog.js";
@@ -90,4 +90,39 @@ export function timeline(db: Database, guildId: string, channelId: string) {
     .where(visible(db, guildId, channelId))
     .orderBy(desc(messages.createdAt), desc(messages.id))
     .limit(100);
+}
+
+export async function findPosts(db: Database, ids: string[]) {
+  if (!ids.length) return [];
+  return db
+    .select({
+      id: messages.id,
+      guildId: messages.guildId,
+      channelId: messages.channelId,
+      author: messages.author,
+      content: revisions.content,
+      createdAt: messages.createdAt,
+      deletedAt: messages.deletedAt,
+      edited: sql<boolean>`${messages.current} > 1 OR ${revisions.at} <> ${messages.createdAt}`,
+    })
+    .from(messages)
+    .innerJoin(
+      revisions,
+      and(eq(messages.id, revisions.id), eq(messages.current, revisions.revision)),
+    )
+    .where(and(inArray(messages.id, ids), allowed(db)));
+}
+
+export async function indexPending(db: Database) {
+  const jobs = await db.select({ id: outbox.id }).from(outbox).limit(1);
+  if (jobs.length) return true;
+  return (
+    (
+      await db
+        .select({ name: indexes.name })
+        .from(indexes)
+        .where(eq(indexes.state, "building"))
+        .limit(1)
+    ).length > 0
+  );
 }

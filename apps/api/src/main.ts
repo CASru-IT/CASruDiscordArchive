@@ -2,8 +2,11 @@ import { readFileSync } from "node:fs";
 import {
   erase,
   findFile,
+  findPosts,
   getPolicy,
   history,
+  indexCatalog,
+  indexPending,
   pendingRemovals,
   retryRemovals,
   setPolicy,
@@ -13,6 +16,8 @@ import { volume } from "@casru/archive/volume";
 import { listJobs, requestJob, resumeJob } from "@casru/backfill/postgres";
 import { connect } from "@casru/db";
 import { enable, listGaps, listGuilds, readGuild, setRule } from "@casru/scope/postgres";
+import { createSearch } from "@casru/search";
+import { searchIndex } from "@casru/search/opensearch";
 import { openSimulator } from "@casru/simulator";
 import { hash } from "@node-rs/argon2";
 import { buildApp } from "./app.js";
@@ -28,7 +33,15 @@ const passwordHash = await hash(password, {
   parallelism: 1,
 });
 const storage = volume("/attachments");
+const searchUrl = process.env.OPENSEARCH_URL || "http://search:9200";
+const search = createSearch({
+  guilds: () => listGuilds(db),
+  pending: () => indexPending(db),
+  posts: (ids) => findPosts(db, ids),
+  index: searchIndex(searchUrl, indexCatalog(db).active),
+});
 const app = await buildApp({
+  searchPosts: search.page,
   listGaps: () => listGaps(db),
   listJobs: () => listJobs(db),
   resumeJob: (id) => resumeJob(db, id),

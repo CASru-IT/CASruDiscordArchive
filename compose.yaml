@@ -70,7 +70,7 @@ services:
       migrate: { condition: service_completed_successfully }
   api:
     <<: *runtime
-    environment: { APP_ENV: local }
+    environment: { APP_ENV: local, OPENSEARCH_URL: "${OPENSEARCH_URL:-http://search:9200}" }
     secrets: [db_password, admin_password]
     command: [node, apps/api/dist/main.js]
     depends_on:

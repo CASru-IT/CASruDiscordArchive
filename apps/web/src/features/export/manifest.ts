@@ -1,12 +1,12 @@
 import { BlobReader, Uint8ArrayWriter, ZipReader } from "@zip.js/zip.js";
 import type { ExportOutcome, MissingFile } from "./contract";
 
-const limit = 1024 * 1024;
+const limit = 8 * 1024 * 1024;
 class BoundedReader extends BlobReader {
   private readBytes = 0;
   override async readUint8Array(offset: number, length: number) {
     this.readBytes += length;
-    if (length > 8 * limit || this.readBytes > 16 * limit)
+    if (length > 16 * 1024 * 1024 || this.readBytes > 32 * 1024 * 1024)
       throw new Error("ZIPの検査上限を超えました");
     return super.readUint8Array(offset, length);
   }
@@ -26,15 +26,21 @@ export async function readManifest(file: Blob, signal: AbortSignal): Promise<Exp
   try {
     let found: Awaited<ReturnType<typeof zip.getEntries>>[number] | undefined;
     let count = 0;
-    for await (const entry of zip.getEntriesGenerator()) {
+    let messages = false;
+    for await (const entry of zip.getEntriesGenerator({ signal })) {
       if (signal.aborted) return { status: "interrupted" };
       if (++count > 100000) throw new Error("項目数の上限を超えました");
+      if (entry.filename === "messages.json") {
+        if (messages || entry.directory) throw new Error("messagesが不正です");
+        messages = true;
+      }
       if (entry.filename === "manifest.json") {
         if (found) throw new Error("manifestが重複しています");
         found = entry;
       }
     }
     if (
+      !messages ||
       !found ||
       found.directory ||
       found.uncompressedSize > limit ||
@@ -43,6 +49,7 @@ export async function readManifest(file: Blob, signal: AbortSignal): Promise<Exp
     )
       throw new Error("manifestを読めません");
     const bytes = await found.getData(new BoundedWriter(), {
+      signal,
       checkSignature: true,
       useWebWorkers: false,
     });
@@ -52,6 +59,18 @@ export async function readManifest(file: Blob, signal: AbortSignal): Promise<Exp
     const value = data as Record<string, unknown>;
     if (
       value.version !== 1 ||
+      value.source !== "hierarchy" ||
+      !Array.isArray(value.selection) ||
+      !value.selection.every(
+        (item: unknown) =>
+          !!item &&
+          typeof item === "object" &&
+          typeof (item as Record<string, unknown>).guildId === "string" &&
+          (typeof (item as Record<string, unknown>).nodeId === "string" ||
+            (item as Record<string, unknown>).nodeId === null),
+      ) ||
+      !Number.isSafeInteger(value.messageCount) ||
+      (value.messageCount as number) < 0 ||
       typeof value.complete !== "boolean" ||
       typeof value.indexPending !== "boolean" ||
       !Array.isArray(value.missingAttachments)
@@ -84,6 +103,10 @@ export async function readManifest(file: Blob, signal: AbortSignal): Promise<Exp
   } catch {
     return { status: signal.aborted ? "interrupted" : "unverified" };
   } finally {
-    await zip.close();
+    try {
+      await zip.close();
+    } catch {
+      /* cleanup must not hide the result */
+    }
   }
 }

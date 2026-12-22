@@ -18,9 +18,14 @@ export function createExportGateway({ fetcher = fetch, open, readManifest }: Opt
         signal,
       });
       const status = await receiveArchive(response, open, signal);
-      if (signal.aborted) return { status: "interrupted" };
       if (status !== "saved") return { status };
-      return readManifest ? await readManifest(signal) : { status: "unverified" };
+      if (signal.aborted || !readManifest) return { status: "unverified" };
+      try {
+        const outcome = await readManifest(signal);
+        return outcome.status === "interrupted" ? { status: "unverified" } : outcome;
+      } catch {
+        return { status: "unverified" };
+      }
     } catch (error) {
       return {
         status:

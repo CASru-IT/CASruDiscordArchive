@@ -20,7 +20,12 @@ export async function receiveArchive(
     return "unavailable";
   let sink: ArchiveSink | undefined;
   const reader = response.body.getReader();
+  const cancelRead = () => {
+    void reader.cancel().catch(() => {});
+  };
+  signal?.addEventListener("abort", cancelRead, { once: true });
   try {
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
     sink = await open();
     const checkAbort = () => {
       if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
@@ -34,8 +39,8 @@ export async function receiveArchive(
       await sink.write(chunk.value);
     }
     checkAbort();
+    // close開始後は取り消せないため、成功したcloseを保存確定とする。
     await sink.close();
-    checkAbort();
     return "saved";
   } catch {
     try {
@@ -50,6 +55,7 @@ export async function receiveArchive(
     }
     return "interrupted";
   } finally {
+    signal?.removeEventListener("abort", cancelRead);
     reader.releaseLock();
   }
 }

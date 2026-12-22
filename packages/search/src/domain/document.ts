@@ -17,6 +17,23 @@ type Post<T> = {
 type Erased = { id: string; erased: true };
 export type Snapshot = Post<Date> | Erased;
 export type SearchDocument = (Post<string> & { erased: false }) | Erased;
-export function project(_snapshot: Snapshot): SearchDocument {
-  throw new Error("検索記録への投影は未実装");
+export function project(snapshot: Snapshot): SearchDocument {
+  if ("erased" in snapshot) return { id: snapshot.id, erased: true };
+  const { id, guildId, channelId, author, createdAt, deletedAt, current, versions } = snapshot;
+  return {
+    id,
+    guildId,
+    channelId,
+    author,
+    createdAt: createdAt.toISOString(),
+    deletedAt: deletedAt?.toISOString() ?? null,
+    current,
+    erased: false,
+    versions: versions.map(({ revision, at, content, files }) => ({
+      revision,
+      at: at.toISOString(),
+      content,
+      files: files.map(({ id, name, size }) => ({ id, name, size })),
+    })),
+  };
 }

@@ -151,21 +151,6 @@ try {
   assert.equal(await save({ ...firstPost, id: "9108", createdAt }), "skipped");
   assert.equal(await save({ ...event, id: "9106", createdAt }), "skipped");
   assert.equal(await save({ ...event, id: "9106" }, "manual"), "new");
-  for (const state of ["unavailable", "left", "removed"] as const) {
-    await markSource(db, { guildId, channelId, state });
-    const guild = await db.transaction((tx) => readGuild(tx, guildId));
-    assert.ok(guild);
-    if (state === "removed")
-      assert.equal(guild.nodes.find((n) => n.id === channelId)?.removed, true);
-    else assert.equal(guild.source, state);
-    assert.equal(guild.nodes.find((n) => n.id === channelId)?.name, "試験");
-    assert.equal(
-      (await timeline(db, guildId, channelId)).find((row) => row.id === "9106")?.deletedAt,
-      null,
-    );
-    assert.equal((await history(db, guildId, channelId, event.id)).length, 3);
-    assert.equal(await save({ ...event, id: "9120" }, "manual"), "skipped");
-  }
   // 100件より古い合成投稿を中心に、その前後を読み直す。
   for (let i = 0; i < 120; i++) {
     assert.equal(
@@ -186,6 +171,21 @@ try {
   assert.equal(await timeline(db, guildId, "999999", "980005"), null);
   await sql`DELETE FROM messages WHERE id = ${"980005"}`;
   assert.equal(await timeline(db, guildId, channelId, "980005"), null);
+  for (const state of ["unavailable", "left", "removed"] as const) {
+    await markSource(db, { guildId, channelId, state });
+    const guild = await db.transaction((tx) => readGuild(tx, guildId));
+    assert.ok(guild);
+    if (state === "removed")
+      assert.equal(guild.nodes.find((n) => n.id === channelId)?.removed, true);
+    else assert.equal(guild.source, state);
+    assert.equal(guild.nodes.find((n) => n.id === channelId)?.name, "試験");
+    assert.equal(
+      (await timeline(db, guildId, channelId)).find((row) => row.id === "9106")?.deletedAt,
+      null,
+    );
+    assert.equal((await history(db, guildId, channelId, event.id)).length, 3);
+    assert.equal(await save({ ...event, id: "9120" }, "manual"), "skipped");
+  }
 } finally {
   await sql.end();
 }

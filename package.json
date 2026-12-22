@@ -21,7 +21,7 @@
     "dev:verify": "node tools/local.ts verify",
     "preview:pr": "node tools/local.ts preview",
     "preview:stop": "node tools/local.ts stop",
-    "test:tools": "vitest run tools",
+    "test:tools": "vitest run --dir tools",
     "bdd:gen": "bddgen",
     "test:bdd": "pnpm bdd:gen && playwright test --project=domain --project=api",
     "test:acceptance": "pnpm bdd:gen && playwright test",
@@ -49,6 +49,7 @@
     "@casru/db": "workspace:*",
     "@casru/archive": "workspace:*",
     "@casru/scope": "workspace:*",
-    "openapi-typescript": "7.13.0"
+    "openapi-typescript": "7.13.0",
+    "yaml": "2.9.1"
   }
 }

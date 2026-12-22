@@ -1,6 +1,6 @@
 # PRの検査
 
-[Validation](../../.github/workflows/pr.yml) はmain向けのPRを開いたとき、コミットを追加したとき、本文やタイトルを更新したとき、再開・レビュー可能にしたときに実行する。mainへの反映後は全体を検査する。権限はコードとIssueの読み取りだけに限定する。
+[Validation](../../.github/workflows/pr.yml) はmain向けのPRを開いたとき、コミットを追加したとき、本文やタイトルを更新したとき、再開したときに実行する。mainへの反映後は全体を検査する。権限はコードとIssueの読み取りだけに限定する。
 
 ## ローカルで再現する
 
@@ -11,6 +11,24 @@
 - `pnpm arch` と開発ツールのテストは常に実行する。機能の公開入口は `src/index.ts` に限定し、PostgreSQL用の組み立て入口はアプリの起動処理と同じ機能内のアダプターに限定する。ドメインから外部への依存とアプリ間の参照は禁止する。
 - アプリやパッケージのソースだけを変更した場合はTurborepoでその依存先のビルドと影響を受ける利用側を含める。WebだけならUI試験を行い、API・Bot・共有機能の変更には受け入れ試験と保存先の分離試験を加える。共通設定や依存定義の変更、判別できない範囲は全体を検査する。
 - 集約ジョブ `pr-ci` は検証が成功した場合だけ通る。失敗、スキップ、中断を成功にしない。実装とGitHubの保護設定は別の作業で、保護設定を有効化する前に人間が初回の実行を確認する。
+
+## 画面試験と検査の重複を調べる
+
+同じコミットのPR検査が複数あるときは、まず「Actions」で発火した時刻とPRの操作を照合する。[PRのイベント](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)のうち、作成時にはドラフトでも検査する。レビュー可能への変更だけなら検査済みの内容は変わらない。ドラフトを理由に作成時の検査を省かない。新しいコミットとタイトル・本文の編集はそれぞれ検査対象にする。
+
+UIシナリオは[専用のCompose環境](../../features/fixtures.ts)を一つずつ作り、失敗時も破棄する。あるシナリオの遷移中に別のシナリオがネットワークを変更する状況を避けるため、[UIプロジェクトの同時実行数](https://playwright.dev/docs/api/class-testproject#test-project-workers)を1にする。ドメインとAPIはDocker環境を作らず、並列実行を維持する。接続エラーも操作や検証の失敗もそのまま報告する。`pnpm test:tools` は作業中の `tools/` に限定し、起動中のPRのコピーを実行しない。
+
+[起動条件と並列数の例](../../features/workflow/validation.feature)は `pnpm test:bdd` で確認する。実行時の切り分けは次のとおり。
+
+1. DockerとChromiumを準備し、別の試験の開始や終了が重ならないようにする。同じPC、同じDockerキャッシュ条件で変更前後を比較する。初回ビルドに時間がかかる場合は各版を一度実行してから測る。
+2. 次のコマンドで初回表示・再読み込みを含む3件を2回ずつ実行する。全体に2枠を渡しても、変更後はUIが1枠のみ使うことを最初の行で確認する。
+
+```sh
+pnpm bdd:gen
+time pnpm exec playwright test --project=ui --workers=2 --repeat-each=2 'web/(motion|roundtrip)\.feature'
+```
+
+3. 成否と所要時間を記録する。ログの各環境の `_frontend Created` から `_frontend Removed` が重なるかを調べる。失敗したら、操作名・時刻と別環境の作成・破棄の時刻も照合する。ネットワークの変更とエラーが近いだけで原因を断定しない。
 
 ## テストと実装の順序
 

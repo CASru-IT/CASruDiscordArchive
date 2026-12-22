@@ -5,14 +5,19 @@ import { join } from "node:path";
 const failed = (raw: string) => join(raw, "failed");
 export const incomplete = (raw: string) => existsSync(failed(raw));
 
-// Measuring must not change the result of the checks, but partial records must not pass as whole.
+// Partial records must not pass as whole.
+export function markIncomplete(raw: string) {
+  mkdirSync(raw, { recursive: true });
+  writeFileSync(failed(raw), "");
+}
+
+// Measuring must not change the result of the checks.
 export function attempt(raw: string, run: () => void) {
   try {
     run();
     return true;
   } catch {
-    mkdirSync(raw, { recursive: true });
-    writeFileSync(failed(raw), "");
+    markIncomplete(raw);
     return false;
   }
 }

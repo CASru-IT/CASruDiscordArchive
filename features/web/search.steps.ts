@@ -745,3 +745,39 @@ When("編集済み投稿と時間切れ、接続障害を順に検索結果で�
 Then("編集済みの表示とそれぞれ異なる障害理由が分かる", async ({ page }) => {
   await expect(searchResults(page)).toContainText("検索サービスに接続できません");
 });
+
+When("検索欄のエラーを出して消し、範囲を外して会話を開く", async ({ page, demo }) => {
+  await sendPost(page, "議事録");
+  await waitForSearchIndex(demo);
+  const input = searchBar(page);
+  const before = await input.boundingBox();
+  await input.fill("id:abc");
+  await expect(input).toHaveAttribute("aria-invalid", "true");
+  const after = await input.boundingBox();
+  expect(after?.y).toBe(before?.y);
+  await input.fill(await displayedTerm(page));
+  await expect(input).toHaveAttribute("aria-invalid", "false");
+  const scope = page.getByRole("region", { name: "検索範囲" });
+  const initialHeight = await scope.evaluate((el) => el.getBoundingClientRect().height);
+  const remove = scope.getByRole("button").first();
+  await remove.click();
+  const leaving = scope.locator('[data-leaving="true"]');
+  await expect(leaving).toHaveCount(1);
+  await expect(leaving).toHaveAttribute("inert", "");
+  expect(
+    await leaving.evaluate((el) => el.getAnimations().some((a) => a.playState === "running")),
+  ).toBe(true);
+  await expect
+    .poll(() => scope.evaluate((el) => el.getBoundingClientRect().height))
+    .toBe(initialHeight);
+  await expect(leaving).toHaveCount(0);
+});
+Then("入力位置が飛ばず、範囲と戻る導線が途中も滑らかに切り替わる", async ({ page }) => {
+  const back = page.locator(".search-return");
+  await expect(back).toHaveCount(1);
+  expect(await back.evaluate((el) => getComputedStyle(el).transitionProperty)).toContain(
+    "grid-template-rows",
+  );
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expectReducedMotion(back);
+});

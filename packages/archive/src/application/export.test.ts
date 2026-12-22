@@ -557,3 +557,35 @@ it("ZIP処理を開けない場合も開始済みの照合状態を解放する"
   ).rejects.toMatchObject({ name: "ExportAbortedError", reason: "failed" });
   expect(close).toHaveBeenCalledOnce();
 });
+
+it("照合状態の準備中に切断されたらZIPを起動せず解放する", async () => {
+  const controller = new AbortController();
+  const close = vi.fn(async () => {});
+  const open = vi.fn(() => {
+    throw new Error("unexpected");
+  });
+  const { output } = await exportArchive()(
+    {
+      listGuilds: async () => [sampleGuild],
+      async *listPlaceMessageIds() {},
+      readMessage: async () => undefined,
+      exists: async () => true,
+      prepareErasureGuard: async () => {
+        controller.abort();
+        return { check: async () => false, close };
+      },
+      openFile: async () => undefined,
+      zipper: { open },
+    },
+    { mode: "hierarchy", selection: [{ guildId: "1", nodeId: "11" }] },
+    { signal: controller.signal },
+  );
+  await expect(
+    (async () => {
+      for await (const _ of output) {
+      }
+    })(),
+  ).rejects.toMatchObject({ name: "ExportAbortedError", reason: "cancelled" });
+  expect(open).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledOnce();
+});

@@ -7,6 +7,7 @@ import { LoadStatus } from "../components/LoadStatus";
 import { ChannelIcon } from "./ChannelIcon";
 import { EraseMessage } from "./EraseMessage";
 import { MessageHistory } from "./MessageHistory";
+import { Avatar, PostIdentity } from "./PostIdentity";
 import { Simulation } from "./Simulation";
 import { Search } from "./search/Search";
 import { useConversation } from "./useConversation";
@@ -22,12 +23,6 @@ type Props = {
   fail: (error: unknown) => void;
 };
 
-const time = new Intl.DateTimeFormat("ja-JP", {
-  month: "numeric",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
 export function Timeline({
   guilds,
   select,
@@ -240,14 +235,9 @@ function MessageItem({
         data-deleted={!!row.deletedAt}
         className="enter"
       >
-        <span className="avatar" aria-hidden="true">
-          {row.author.slice(0, 1)}
-        </span>
+        <Avatar author={row.author} />
         <div className="post">
-          <b>{row.author}</b>
-          <time dateTime={row.createdAt}>{time.format(new Date(row.createdAt))}</time>
-          {row.edited && <small>編集済み</small>}
-          {row.deletedAt && <small className="removed">Discordで削除済み</small>}
+          <PostIdentity post={row} />
           {row.referenceKind && (
             <button
               type="button"
@@ -261,9 +251,13 @@ function MessageItem({
           )}
           <p>{row.content}</p>
           <div className="post-actions">
-            <button type="button" onClick={() => open("history")}>
-              <History size={13} />
-              履歴と添付
+            <button
+              type="button"
+              aria-label="履歴と添付"
+              title="履歴と添付"
+              onClick={() => open("history")}
+            >
+              <History size={15} />
             </button>
             <button
               type="button"
@@ -272,7 +266,7 @@ function MessageItem({
               title="投稿を削除"
               onClick={() => open("erase")}
             >
-              <Trash2 size={14} />
+              <Trash2 size={15} />
             </button>
           </div>
         </div>

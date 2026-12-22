@@ -32,7 +32,8 @@ export function Search({
     }),
   );
   const [view, setView] = useState(nav.snapshot);
-  const list = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const refresh = () => setView(nav.snapshot());
   useEffect(() => {
     nav.setCurrentLocation(guild.id, node.id);
@@ -56,11 +57,10 @@ export function Search({
     requestAnimationFrame(() => {
       if (list.current && position) {
         list.current.scrollTop = position.scrollTop;
-        list.current
-          .querySelector<HTMLButtonElement>(
-            `[data-hit="${CSS.escape(position.focusedHitId ?? "")}"]`,
-          )
-          ?.focus({ preventScroll: true });
+        const focusTarget = list.current.querySelector<HTMLButtonElement>(
+          `[data-hit="${CSS.escape(position.focusedHitId ?? "")}"]`,
+        );
+        (focusTarget ?? searchInput.current)?.focus({ preventScroll: true });
       }
     });
   };
@@ -73,41 +73,36 @@ export function Search({
         }}
       >
         <TextField
-          label="保存した投稿を検索"
+          ref={searchInput}
+          label="投稿を検索"
           value={view.draft.query}
+          role="combobox"
+          aria-expanded={view.candidates.open}
+          aria-controls="search-candidates"
           onChange={(e) => {
             nav.updateDraft({ query: e.target.value });
+            nav.openCandidates(e.target.value);
             refresh();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              nav.moveCandidate(e.key === "ArrowDown" ? 1 : -1);
+              refresh();
+            } else if (e.key === "Enter" && view.candidates.open) {
+              e.preventDefault();
+              nav.selectCandidate();
+              refresh();
+            } else if (e.key === "Escape") {
+              nav.closeCandidates();
+              refresh();
+            }
           }}
         />
         <button type="submit">検索</button>
       </form>
-      <TextField
-        label="検索範囲を追加"
-        role="combobox"
-        aria-expanded={view.candidates.open}
-        aria-controls="search-candidates"
-        onChange={(e) => {
-          nav.openCandidates(e.target.value);
-          refresh();
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-            e.preventDefault();
-            nav.moveCandidate(e.key === "ArrowDown" ? 1 : -1);
-            refresh();
-          } else if (e.key === "Enter" && view.candidates.open) {
-            e.preventDefault();
-            nav.selectCandidate();
-            refresh();
-          } else if (e.key === "Escape") {
-            nav.closeCandidates();
-            refresh();
-          }
-        }}
-      />
       {view.candidates.open && (
-        <div id="search-candidates" role="listbox">
+        <div id="search-candidates" role="listbox" aria-label="検索候補">
           {view.candidates.items.map((item, i) => (
             <div
               key={item.key}
@@ -129,6 +124,92 @@ export function Search({
           ))}
         </div>
       )}
+      <section className="search-scopes" aria-label="検索範囲">
+        {(view.draft.roots ?? [{ guildId: guild.id, nodeId: node.id }]).map((root) => {
+          const g = guilds.find((item) => item.id === root.guildId);
+          const n = g?.nodes.find((item) => item.id === root.nodeId);
+          return (
+            <button
+              type="button"
+              key={`${root.guildId}/${root.nodeId}`}
+              onClick={() => {
+                nav.updateDraft({
+                  roots: (view.draft.roots ?? [{ guildId: guild.id, nodeId: node.id }]).filter(
+                    (item) => item.guildId !== root.guildId || item.nodeId !== root.nodeId,
+                  ),
+                });
+                refresh();
+              }}
+              aria-label={`${g?.name ?? root.guildId} ${n?.name ?? "全体"}を範囲から外す`}
+            >
+              {g?.name} / {n?.name ?? "全体"} ×
+            </button>
+          );
+        })}
+      </section>
+      <details className="search-options">
+        <summary>検索条件</summary>
+        <label>
+          <input
+            type="checkbox"
+            checked={view.draft.includeThreads}
+            onChange={(e) => {
+              nav.updateDraft({ includeThreads: e.target.checked });
+              refresh();
+            }}
+          />
+          配下のスレッドを含む
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={view.draft.history}
+            onChange={(e) => {
+              nav.updateDraft({ history: e.target.checked });
+              refresh();
+            }}
+          />
+          編集前の履歴を含む
+        </label>
+        <TextField
+          label="投稿者"
+          value={view.draft.author ?? ""}
+          onChange={(e) => {
+            nav.updateDraft({ author: e.target.value });
+            refresh();
+          }}
+        />
+        <TextField
+          label="投稿ID"
+          value={view.draft.messageId ?? ""}
+          onChange={(e) => {
+            nav.updateDraft({ messageId: e.target.value });
+            refresh();
+          }}
+        />
+        <TextField
+          label="開始日時"
+          type="datetime-local"
+          value={view.draft.from?.slice(0, 16) ?? ""}
+          onChange={(e) => {
+            nav.updateDraft({
+              from: e.target.value ? new Date(e.target.value).toISOString() : undefined,
+            });
+            refresh();
+          }}
+        />
+        <TextField
+          label="終了日時"
+          type="datetime-local"
+          value={view.draft.to?.slice(0, 16) ?? ""}
+          onChange={(e) => {
+            nav.updateDraft({
+              to: e.target.value ? new Date(e.target.value).toISOString() : undefined,
+            });
+            refresh();
+          }}
+        />
+      </details>
       {view.validationError && <p role="alert">{view.validationError}</p>}
       {view.canReturn && view.mode === "conversation" && (
         <button type="button" onClick={back}>

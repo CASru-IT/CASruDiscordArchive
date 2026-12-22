@@ -72,12 +72,11 @@ function App() {
   if (guilds === null) return <Login refresh={refresh} />;
   const { guild, node } = selectLocation(guilds ?? [], selected);
   async function logout() {
-    const active = session.track();
+    endSession();
     try {
       await api.logout();
-      if (active()) endSession();
     } catch (error) {
-      if (active()) fail(error);
+      fail(error);
     }
   }
   const servers = guild && (

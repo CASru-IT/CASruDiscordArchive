@@ -61,10 +61,10 @@ const app = await buildApp({
           readMessage: (id) => readForExport(db, id),
           exists: (id) => exportMessageExists(db, id),
           anyErased: erasureGuard(db),
-          prepareErasureGuard: async (places) => {
+          prepareErasureGuard: async (places, signal) => {
             const client = connect().sql;
             try {
-              const guard = await prepareExportGuard(client, places);
+              const guard = await prepareExportGuard(client, places, signal);
               return {
                 check: guard.check,
                 ids: guard.ids,

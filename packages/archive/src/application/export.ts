@@ -36,7 +36,10 @@ export type ExportPort = {
   exists: (id: string) => Promise<boolean>;
   // Replaces one `exists` query per sent post. Receives every post sent so far on each call.
   anyErased?: (ids: ReadonlySet<string>) => Promise<boolean>;
-  prepareErasureGuard?: (places: CapturePlace[]) => Promise<{
+  prepareErasureGuard?: (
+    places: CapturePlace[],
+    signal?: AbortSignal,
+  ) => Promise<{
     check: () => Promise<boolean>;
     close: () => Promise<void>;
     ids?: () => AsyncIterable<string>;
@@ -247,7 +250,7 @@ export async function exportArchive(
   async function* output() {
     let guard: Awaited<ReturnType<NonNullable<ExportPort["prepareErasureGuard"]>>> | undefined;
     try {
-      guard = await port.prepareErasureGuard?.(places);
+      guard = await port.prepareErasureGuard?.(places, signal);
     } catch {
       throw new ExportAbortedError(signal?.aborted ? "cancelled" : "failed");
     }

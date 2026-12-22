@@ -1038,9 +1038,15 @@ try {
       await Promise.race([serverCancelled, stalled]);
       resume();
       await Promise.race([guardReleased, stalled]);
-      const [connection] =
-        await sql`select exists (select 1 from pg_stat_activity where pid = ${guardBackend}) as exists`;
-      assert.equal(connection?.exists, false, "専用DB接続を終了すること");
+      assert.ok(guardBackend > 0);
+      let connected = true;
+      while (connected) {
+        const rows = await Promise.race([
+          sql`select exists (select 1 from pg_stat_activity where pid = ${guardBackend}) as exists`,
+          stalled,
+        ]);
+        connected = !!rows[0]?.exists;
+      }
       assert.equal(zipOpened, 0, "切断後にZIPを起動しないこと");
       if (stage === "page") {
         assert.deepEqual(closed, [latest], "最新PITを解放すること");

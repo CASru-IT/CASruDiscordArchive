@@ -21,6 +21,7 @@ export function environment(id: string) {
   const image = `${project}:local`;
   const secret = resolve(dir, "db_password");
   const adminSecret = resolve(dir, "admin_password");
+  let searchUrl = "";
   let activeImage = image;
   const compose = (...args: string[]) =>
     execFileSync(
@@ -32,6 +33,7 @@ export function environment(id: string) {
         env: {
           ...process.env,
           BOT_NODE_OPTIONS: id.startsWith("verify-") ? "--import=/app/tools/history-probe.ts" : "",
+          OPENSEARCH_URL: searchUrl,
           LOCAL_IMAGE: activeImage,
           SECRETS_DIR: dir,
         },
@@ -66,12 +68,13 @@ export function environment(id: string) {
     },
     async up(useImage = image, services: string[] = []) {
       activeImage = useImage;
+      const withSearch = !services.length || services.includes("search");
+      searchUrl = withSearch ? "http://search:9200" : "";
       mkdirSync(dir, { mode: 0o700, recursive: true });
       for (const file of [secret, adminSecret])
         if (!existsSync(file))
           writeFileSync(file, randomBytes(32).toString("base64url"), { flag: "wx", mode: 0o444 });
-      if (useImage === image && (!services.length || services.includes("search")))
-        compose("build", "search");
+      if (useImage === image && withSearch) compose("build", "search");
       compose("up", "--no-build", "--wait", "--wait-timeout", "210", ...services);
       const address = compose("port", "web", "80");
       if (!/^127\.0\.0\.1:\d+$/.test(address))

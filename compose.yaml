@@ -50,6 +50,7 @@ services:
     <<: *runtime
     environment:
       APP_ENV: local
+      OPENSEARCH_URL: ${OPENSEARCH_URL:-}
       NODE_OPTIONS: ${BOT_NODE_OPTIONS:-}
     command: [node, apps/bot/dist/main.js]
     volumes: [attachments:/attachments]

@@ -6,6 +6,7 @@ import { environment, sessionId } from "./environment.ts";
 import { verifyGaps } from "./gaps.integration.ts";
 import { verifyHistory } from "./history.integration.ts";
 import { verifyResume } from "./resume.integration.ts";
+import { verifySearch } from "./search-recovery.integration.ts";
 
 export async function verify() {
   const first = environment(sessionId("verify"));
@@ -80,6 +81,7 @@ export async function verify() {
     );
     const secondUrl = await second.up(first.image);
     assert.notEqual(firstUrl, secondUrl);
+    await verifySearch(second, secondUrl, (sql) => query(second, sql));
     await verifyHistory(secondUrl, readFileSync(second.adminSecret, "utf8").trim(), (sql) =>
       query(second, sql),
     );

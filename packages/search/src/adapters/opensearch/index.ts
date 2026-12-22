@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { Write } from "../../application/sync.js";
 import { definition } from "./mapping.js";
 
@@ -75,4 +76,34 @@ export function writer(
     const failure = results.find((r) => r.status === "rejected");
     if (failure) throw failure.reason;
   };
+}
+
+async function lookup(base: string, name: string) {
+  const url = endpoint(base, name);
+  url.pathname += "/_mapping";
+  const response = await fetch(url, { signal: AbortSignal.timeout(5000), redirect: "error" });
+  if (response.status === 404) {
+    await response.body?.cancel();
+    return false;
+  }
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw Error("索引を確認できませんでした");
+  }
+  const indexes = (await response.json()) as Record<string, { mappings: unknown }>;
+  if (!isDeepStrictEqual(indexes[name]?.mappings, definition.mappings))
+    throw Error("索引定義が一致しません");
+  return true;
+}
+
+export async function ensureIndex(base: string, name: string) {
+  if (await lookup(base, name)) return;
+  try {
+    await createIndex(base, name);
+  } catch (error) {
+    // A competing process may have created it even when our response was lost.
+    if (!(await lookup(base, name))) throw error;
+    return;
+  }
+  if (!(await lookup(base, name))) throw Error("作成した索引を確認できませんでした");
 }

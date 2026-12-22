@@ -59,8 +59,15 @@ export function buildVersionQuery(query: ResolvedSearchQuery): BuiltQuery {
   const versions = query.includeHistory
     ? matching
     : { bool: { filter: [{ term: { "versions.current": true } }], must: [matching] } };
-  const places = query.places.map(({ guildId, channelId }) => ({
-    bool: { filter: [{ term: { guildId } }, { term: { channelId } }] },
+  // A clause per channel would exceed OpenSearch's clause limit on servers with many threads.
+  const guilds = new Map<string, string[]>();
+  for (const { guildId, channelId } of query.places) {
+    const channels = guilds.get(guildId);
+    if (channels) channels.push(channelId);
+    else guilds.set(guildId, [channelId]);
+  }
+  const places = [...guilds].map(([guildId, channels]) => ({
+    bool: { filter: [{ term: { guildId } }, { terms: { channelId: channels } }] },
   }));
   const filter = [
     { term: { erased: false } },

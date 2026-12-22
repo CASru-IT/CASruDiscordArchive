@@ -278,7 +278,10 @@ async function expectNothingLeft(page: Page) {
 Then("直ちに書き出す対象が消え、遅れて応答が届いても対象もZIPも現れない", async ({ page }) => {
   const late = pending.get(page);
   if (!late) throw Error("応答を保留していません");
-  await expectNothingLeft(page);
+  expect(await login(page).isVisible()).toBe(true);
+  expect(await targets(page).count()).toBe(0);
+  expect(await outcome(page).count()).toBe(0);
+  expect(late.downloads).toEqual([]);
   await late.settle();
   await expectNothingLeft(page);
   expect(late.downloads).toEqual([]);

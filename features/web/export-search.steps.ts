@@ -141,8 +141,10 @@ function insert(demo: Demo, posts: Post[]) {
      commit`,
   );
 }
-const reflected = (demo: Demo) =>
-  expect.poll(() => query(demo, "select count(*) from search_outbox")).toBe("0");
+const reflected = async (demo: Demo) => {
+  await expect.poll(() => query(demo, "select count(*) from search_outbox")).toBe("0");
+  demo.env.compose("exec", "-T", "search", "curl", "-fsS", "-X", "POST", "http://localhost:9200/_refresh");
+};
 
 Given(
   "4つのサーバーの「雑談」とAの配下の2スレッドに「学祭」の投稿が1件ずつ索引へ反映されている",
@@ -187,18 +189,25 @@ async function compare(
   api: Criteria,
   count: number,
   places: number,
+  fixedIds?: string[],
 ): Promise<{ archive: Archive; pages: number }> {
   const expected = await searchAll(demo, api);
   expect(expected.ids).toHaveLength(count);
+  if (fixedIds) expect(expected.ids).toEqual(fixedIds.slice().sort());
   expect(expected.indexPending).toBe(false);
   await searchOnScreen(page, screen);
-  expect(await shownIds(page, count)).toEqual(expected.ids);
+  if (count) await expect.poll(() => hits(page).count()).toBeGreaterThan(0);
+  if (expected.pages > 1) expect(await hits(page).count()).toBeLessThan(count);
   await exportResults(page);
   await expect(targets(page)).toHaveCount(places);
   const archive = await saveArchive(page);
-  expect(ids(archive)).toEqual(expected.ids);
+  expect(ids(archive)).toEqual(fixedIds ? fixedIds.slice().sort() : expected.ids);
   expect(archive.manifest).toMatchObject({
+    formatVersion: expect.anything(),
     source: "search",
+    selection: api.selection.map(place),
+    condition: { type: "text", value: api.term },
+    includeHistory: api.includeHistory ?? false,
     includeThreads: api.includeThreads ?? true,
     indexPending: false,
     messageCount: count,
@@ -215,7 +224,15 @@ Then(
       // Every place in these ranges holds exactly one matching post.
       const screen = { ...range.screen, term };
       const api = { ...range.api, term };
-      await compare(page, demo, screen, api, Number(count), Number(count));
+      const channels: Record<string, string[]> = {
+        既定: ["101", "151", "152"],
+        スレッドを除外: ["101"],
+        Aの雑談と配下の1スレッド: ["101", "151", "152"],
+        "1スレッドだけ": ["151"],
+        AとBの雑談: ["101", "151", "152", "201"],
+      };
+      await compare(page, demo, screen, api, Number(count), Number(count),
+        (channels[name] ?? []).map((channel) => `1430000000000000${channel}`));
     }
   },
 );

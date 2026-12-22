@@ -357,6 +357,9 @@ When("書き出し中に「{word}」で閲覧できなくなる", async ({ scope
   else {
     state.exporter.invalidateSession();
     expect(state.requests[0]?.signal.aborted).toBe(true);
+    expect(state.exporter.snapshot()).toMatchObject({
+      source: "places", selection: [], places: [], pending: false, result: null,
+    });
     state.finish(complete);
   }
   expect(await state.started).toBe(false);

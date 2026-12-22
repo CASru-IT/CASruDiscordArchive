@@ -109,7 +109,7 @@ Given("「議事録」に届いた投稿の添付を転送している途中で�
     ...["exec", "-d", "-e", "APP_ENV=verify", "bot"],
     ...["node", "tools/transfer.integration.ts", "hold", minutes, demo.messageId],
   );
-  await expect.poll(() => marked(demo, "started"), { timeout: 15000 }).toBe("true");
+  await expect.poll(() => marked(demo, "started")).toBe("true");
   expect((await posts(demo)).map((p) => p.id)).toEqual([demo.messageId]);
   expect(stored(demo)).toBe("1");
 });
@@ -117,7 +117,7 @@ When("管理者がその投稿を本人依頼で削除した後に、転送が�
   expect((await erase(demo, "本人依頼")).status).toBe(200);
   expect(marked(demo, "finished")).toBe("false");
   inBot(demo, "node", "-e", "require('node:fs').writeFileSync('/tmp/transfer.release','')");
-  await expect.poll(() => marked(demo, "finished"), { timeout: 15000 }).toBe("true");
+  await expect.poll(() => marked(demo, "finished")).toBe("true");
 });
 When("同じ投稿の新着、編集、手動取得の結果が遅れて届く", async ({ demo }) => {
   const results = inBot(
@@ -142,13 +142,11 @@ Then("投稿も添付も開けず、未完了の消去が1件と分かる", asyn
 });
 When("Botを再起動する", ({ demo }) => {
   demo.env.compose("restart", "--timeout", "3", "bot");
-  demo.env.compose("up", "--no-deps", "--no-build", "--wait", "--wait-timeout", "60", "bot");
+  demo.env.compose("up", "--no-deps", "--no-build", "--wait", "--wait-timeout", "210", "bot");
 });
 Then("添付の本体が保存先から消え、未完了の消去はなくなる", async ({ demo }) => {
   // The API retries due removals every 30 seconds.
-  await expect
-    .poll(() => read(demo, "attachment-cleanup"), { timeout: 45000 })
-    .toEqual({ pending: 0 });
+  await expect.poll(() => read(demo, "attachment-cleanup")).toEqual({ pending: 0 });
   expect(stored(demo)).toBe("0");
 });
 

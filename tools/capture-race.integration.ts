@@ -1,6 +1,5 @@
 import { strict as assert } from "node:assert";
 import { randomUUID } from "node:crypto";
-import { setTimeout as delay } from "node:timers/promises";
 import { erase, persist } from "@casru/archive/postgres";
 import { volume } from "@casru/archive/volume";
 import type { Post } from "@casru/backfill";
@@ -36,8 +35,9 @@ const collect = async (page: Services["source"]["page"]) =>
   });
 try {
   await enable(db, guildId, true);
-  await delay(10);
-  const at = Date.now();
+  // The first instant that counts as captured after enabling.
+  const guild = await db.transaction((tx) => readGuild(tx, guildId));
+  const at = Date.parse(guild?.enabledSince ?? "");
   const post = (n: number): Post => ({
     guildId,
     channelId,

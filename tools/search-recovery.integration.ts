@@ -1,17 +1,9 @@
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
-import { setTimeout as wait } from "node:timers/promises";
 import { login } from "./auth.integration.ts";
 import type { environment } from "./environment.ts";
-
-async function until(condition: () => boolean, reason: string, timeout = 90000) {
-  const end = Date.now() + timeout;
-  while (Date.now() < end) {
-    if (condition()) return;
-    await wait(400);
-  }
-  assert.fail(reason);
-}
+import { holdIndexing, indexingHeld } from "./hold.integration.ts";
+import { until } from "./until.integration.ts";
 
 export async function verifySearch(
   env: ReturnType<typeof environment>,
@@ -65,7 +57,7 @@ export async function verifySearch(
     )._source;
   }
   const original = await post("401");
-  await until(empty, "初回の反映が完了しません", 30000);
+  await until(empty, "初回の反映が完了する");
   assert.equal(document(original.id).current, 2);
   env.compose("stop", "search");
   const saved = await post("402");
@@ -80,7 +72,7 @@ export async function verifySearch(
   );
   assert(!empty());
   env.compose("up", "--wait", "--no-deps", "--no-build", "search");
-  await until(empty, "検索復帰後に依頼が残りました");
+  await until(empty, "検索の復帰後に反映が完了する");
   assert.deepEqual(document(original.id), { id: original.id, erased: true });
   const live = document(saved.id);
   assert.equal(live.current, 2);
@@ -89,25 +81,20 @@ export async function verifySearch(
     saved.rows,
   );
   console.log("OK: saved both versions offline and recovered without erased content");
-  env.compose("pause", "search");
-  let interrupted: Awaited<ReturnType<typeof post>>;
-  try {
-    interrupted = await post("411");
-    await until(
-      () =>
-        query(
-          `select count(*) from search_outbox where message_id='${interrupted.id}' and attempts=1 and last_failure is null and next_attempt>now()+interval '30 seconds'`,
-        ) !== "0",
-      "処理中の依頼なし",
-      7000,
-    );
-    env.compose("kill", "-s", "SIGKILL", "bot");
-    assert(!empty());
-  } finally {
-    env.compose("unpause", "search");
-  }
+  holdIndexing(env);
+  const interrupted = await post("411");
+  await until(() => indexingHeld(env), "検索への反映が始まる");
+  env.compose("kill", "-s", "SIGKILL", "bot");
+  assert.equal(
+    query(
+      `select count(*) from search_outbox where message_id='${interrupted.id}' and attempts=1 and last_failure is null`,
+    ),
+    "1",
+  );
   env.compose("up", "--no-deps", "--no-build", "--wait", "bot");
-  await until(empty, "Botの再起動後に反映が完了しません");
+  // Move the lease of the killed process into the past instead of waiting for it.
+  query("update search_outbox set next_attempt=clock_timestamp()");
+  await until(empty, "Botの再起動後に反映が完了する");
   assert.equal(document(interrupted.id).current, 2);
   const logs = env.compose("logs", "--no-color", "bot");
   for (const sample of samples)

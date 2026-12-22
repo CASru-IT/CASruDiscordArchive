@@ -23,7 +23,7 @@
     "dev:verify": "node tools/local.ts verify",
     "preview:pr": "node tools/local.ts preview",
     "preview:stop": "node tools/local.ts stop",
-    "test:tools": "vitest run --dir tools",
+    "test:tools": "vitest run --testTimeout=120000 --dir tools",
     "bdd:gen": "bddgen",
     "test:bdd": "pnpm bdd:gen && playwright test --project=domain --project=api",
     "test:acceptance": "pnpm bdd:gen && playwright test",

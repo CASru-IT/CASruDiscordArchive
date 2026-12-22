@@ -1,5 +1,6 @@
 import type { Database, Transaction } from "@casru/db";
 import { desc, eq, sql } from "drizzle-orm";
+import { missed } from "../../domain/gap.js";
 import { type CaptureGap, decide, type Guild } from "../../domain/selection.js";
 import { checkpoints, gaps } from "./schema.js";
 
@@ -16,12 +17,12 @@ export async function checkpoint(tx: Transaction, guilds: Guild[], interrupted: 
     sql`select floor(extract(epoch from clock_timestamp())*1000) as ms`,
   );
   const at = new Date(Number(clock?.ms));
-  if (last && (interrupted || at.getTime() - last.at.getTime() > 9000) && at > last.at) {
+  const period = missed(last?.at, at, interrupted);
+  if (last && period) {
     const places = new Map(
       [...last.places, ...current].map((p) => [p.guildId + "/" + p.channelId, p]),
     );
-    if (places.size)
-      await tx.insert(gaps).values({ from: last.at, to: at, places: [...places.values()] });
+    if (places.size) await tx.insert(gaps).values({ ...period, places: [...places.values()] });
   }
   const entry = { id, at, places: current };
   await tx

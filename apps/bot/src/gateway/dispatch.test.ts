@@ -82,11 +82,16 @@ it("同じ投稿の削除は作成の確定を待つが別の投稿を待たせ�
   const pending = new Promise<boolean>((resolve) => {
     finish = resolve;
   });
+  let deleted!: () => void;
+  const reached = new Promise<void>((resolve) => {
+    deleted = resolve;
+  });
   const events: string[] = [];
   bindGateway(
     client as unknown as Client,
     async (event) => {
       events.push(event.kind + event.id);
+      if (event.kind === "delete" && event.id === "3") deleted();
       return event.kind === "create" ? pending : true;
     },
     async () => {},
@@ -102,5 +107,6 @@ it("同じ投稿の削除は作成の確定を待つが別の投稿を待たせ�
   ws.emit("MESSAGE_DELETE_BULK", { guild_id: "1", channel_id: "2", ids: ["3", "4"] });
   expect(events).toEqual(["create3", "delete4"]);
   finish(true);
-  await vi.waitFor(() => expect(events).toEqual(["create3", "delete4", "delete3"]));
+  await reached;
+  expect(events).toEqual(["create3", "delete4", "delete3"]);
 });

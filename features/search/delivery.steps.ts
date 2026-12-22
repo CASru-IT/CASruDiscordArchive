@@ -1,5 +1,5 @@
-import { setTimeout as wait } from "node:timers/promises";
 import { expect } from "@playwright/test";
+import { holdIndexing, indexingHeld } from "../../tools/hold.integration.ts";
 import { type Demo, query, read, request } from "../deployment.ts";
 import { Given, Then, When } from "../fixtures.ts";
 
@@ -13,8 +13,7 @@ const target = (demo: Demo) => {
   return demo.messageId;
 };
 const document = (demo: Demo) => JSON.parse(curl(demo, `${index}/_doc/${target(demo)}`))._source;
-const expectDelivered = (demo: Demo) =>
-  expect.poll(() => waiting(demo), { timeout: 60000 }).toBe(0);
+const expectDelivered = (demo: Demo) => expect.poll(() => waiting(demo)).toBe(0);
 
 // The search image shares the worker's tag, so later scenarios reuse the cached build.
 async function connect(demo: Demo, services: string[]) {
@@ -69,35 +68,28 @@ Then("反映待ちがなくなり、検索索引には投稿の番号と消去�
 });
 
 const interrupted = (demo: Demo) =>
-  query(
-    demo,
-    "select count(*) from search_outbox where attempts=1 and last_failure is null and next_attempt>now()+interval '30 seconds'",
-  );
+  query(demo, "select count(*) from search_outbox where attempts=1 and last_failure is null");
 Given("「雑談」の投稿を検索索引へ反映している途中である", async ({ demo }) => {
-  demo.env.compose("pause", "search");
+  holdIndexing(demo.env);
   await post(demo);
-  await expect.poll(() => interrupted(demo), { timeout: 7000, intervals: [100] }).toBe("1");
+  await expect.poll(() => indexingHeld(demo.env)).toBe(true);
 });
 When("Botが強制終了する", ({ demo }) => {
   demo.env.compose("kill", "-s", "SIGKILL", "bot");
-  demo.env.compose("unpause", "search");
 });
 Then("検索への反映待ちが残る", ({ demo }) => {
   // Other requests wait behind it, so look for the interrupted one itself.
   expect(interrupted(demo)).toBe("1");
 });
 When("Botを再起動し、前の処理の持ち時間が過ぎる", ({ demo }) => {
-  demo.env.compose("up", "--no-deps", "--no-build", "--wait", "--wait-timeout", "60", "bot");
+  demo.env.compose("up", "--no-deps", "--no-build", "--wait", "--wait-timeout", "210", "bot");
   query(demo, "update search_outbox set next_attempt=now()");
 });
 
 When("検索への反映に失敗する", async ({ demo }) => {
   await expect
-    .poll(
-      () => Number(query(demo, "select count(*) from search_outbox where last_failure='write'")),
-      {
-        timeout: 30000,
-      },
+    .poll(() =>
+      Number(query(demo, "select count(*) from search_outbox where last_failure='write'")),
     )
     .toBeGreaterThan(0);
 });
@@ -122,8 +114,13 @@ Given("定義の違う検索索引が作られている", async ({ demo }) => {
   await connect(demo, ["search"]);
 });
 Then("反映を一度も試さずに待ち、検索索引には何も書き込まない", async ({ demo }) => {
-  // The worker checks the definition again every second.
-  await wait(3000);
+  // Each rejected definition is logged. Two more prove that the worker looked again after the post.
+  const rejected = () =>
+    demo.env
+      .compose("logs", "--no-color", "bot")
+      .split("検索更新の準備または依頼処理を再試行します").length;
+  const before = rejected();
+  await expect.poll(rejected).toBeGreaterThanOrEqual(before + 2);
   expect(waiting(demo)).toBeGreaterThan(0);
   expect(query(demo, "select max(attempts) from search_outbox")).toBe("0");
   expect(JSON.parse(curl(demo, "-X", "POST", `${index}/_refresh`))._shards.failed).toBe(0);

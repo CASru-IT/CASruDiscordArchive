@@ -1,23 +1,21 @@
 import { strict as assert } from "node:assert";
-import { setTimeout as wait } from "node:timers/promises";
 import { erase, indexCatalog, readForIndex } from "@casru/archive/postgres";
 import { volume } from "@casru/archive/volume";
 import { connect } from "@casru/db";
 import { project } from "@casru/search";
 import { openSimulator } from "@casru/simulator";
 import { beginRebuild, rebuildSearch } from "./rebuild.ts";
+import { until } from "./until.integration.ts";
 
 if (process.env.APP_ENV !== "verify") throw Error("隔離環境専用");
 const { db, sql } = connect();
 const base = "http://search:9200";
 const catalog = indexCatalog(db);
-async function drain() {
-  for (let i = 0; i < 120; i++) {
-    if (!(await sql`select 1 from search_outbox limit 1`).length) return;
-    await wait(250);
-  }
-  throw Error("依頼が残っています");
-}
+const drain = () =>
+  until(
+    async () => !(await sql`select 1 from search_outbox limit 1`).length,
+    "検索への反映待ちがなくなる",
+  );
 try {
   const old = await catalog.active();
   const name = await beginRebuild(db, base);

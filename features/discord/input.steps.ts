@@ -71,6 +71,6 @@ When("サーバーで1件の削除と2件の一括削除が届き、続いてDM�
 });
 Then("サーバー内の3件だけが本文のない削除通知として保存先へ渡る", async ({ discord }) => {
   await expect
-    .poll(() => discord.event, { timeout: 600 })
+    .poll(() => discord.event)
     .toEqual(["121", "122", "123"].map((id) => ({ ...base, id, kind: "delete" })));
 });

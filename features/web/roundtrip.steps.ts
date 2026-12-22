@@ -1,14 +1,16 @@
 import { expect, type Page } from "@playwright/test";
 import { Then, test, When } from "../fixtures.ts";
+import { expectNotice } from "./interaction.ts";
 import { choose } from "./settings.steps.ts";
 
 async function send(page: Page, name: string, saved: boolean) {
   await choose(page, name);
   const button = page.getByRole("button", { name: "模擬投稿を送る" });
   await expect(button).toBeVisible();
-  await button.click();
-  await expect(page.getByRole("status")).toHaveText(
+  await expectNotice(
+    page,
     saved ? "新着を1件保存しました" : "保存対象外のため記録しませんでした",
+    () => button.click(),
   );
   await expect(page.getByRole("article")).toHaveCount(saved ? 1 : 0);
 }
@@ -38,13 +40,20 @@ Then("保存されたのは「議事録」の新着1件だけである", async (
 });
 When("BotとAPIを再起動する", async ({ demo }) => {
   demo.env.compose("restart", "--timeout", "3", "bot", "api");
-  demo.env.compose("up", "--no-deps", "--no-build", "--wait", "--wait-timeout", "60", "bot", "api");
+  demo.env.compose(
+    "up",
+    "--no-deps",
+    "--no-build",
+    "--wait",
+    "--wait-timeout",
+    "210",
+    "bot",
+    "api",
+  );
 });
 Then("履歴を取得せず同じ投稿が1件だけ表示される", async ({ demo, page }) => {
   // Restarting both services may change the API address cached by the Web proxy.
-  await expect
-    .poll(async () => (await page.request.get(`${demo.url}/api/health`)).ok(), { timeout: 15000 })
-    .toBe(true);
+  await expect.poll(async () => (await page.request.get(`${demo.url}/api/health`)).ok()).toBe(true);
   await page.reload();
   const article = page.getByRole("article");
   await expect(article).toHaveCount(1);

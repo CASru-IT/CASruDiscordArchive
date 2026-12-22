@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
-import { setTimeout as wait } from "node:timers/promises";
 import { type SearchDocument, sync } from "@casru/search";
 import { createIndex, writer } from "@casru/search/opensearch";
+import { until } from "./until.integration.ts";
 
 if (process.env.APP_ENV !== "verify") throw Error("隔離環境専用です");
 const base = "http://search:9200";
@@ -67,10 +67,29 @@ assert.equal(await count("図書館", "地図.png"), 1);
 assert.equal(await count("図書館", "案内.pdf"), 0);
 assert.equal(await count("公園", "地図.png"), 0);
 console.log("OK: Japanese text and same-revision attachment, exact external version");
+// OpenSearch rejects older versions only until it forgets a deletion. See that happen to a later one.
+async function forgetDeletions(probe: string) {
+  const put = (version: number) =>
+    fetch(`${base}/${name}/_doc/${probe}?version=${version}&version_type=external`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: probe, erased: true }),
+    });
+  const remove = (version: number) =>
+    request(`${name}/_doc/${probe}?version=${version}&version_type=external`, "DELETE");
+  assert((await put(2)).ok);
+  await remove(3);
+  await until(async () => {
+    await request(name + "/_refresh", "POST");
+    const { ok, status } = await put(1);
+    assert(ok || status === 409);
+    return ok;
+  }, "削除の記録が期限切れになる");
+}
 for (const id of ["100", "101"]) {
   await write({ ...post, id }, high);
   await write({ id, erased: true }, high + 1n);
-  await wait(150);
+  await forgetDeletions("9" + id);
   await write({ ...post, id }, high);
   assert.deepEqual(await source(id), { id, erased: true });
 }

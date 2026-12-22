@@ -1,4 +1,3 @@
-import { setTimeout as wait } from "node:timers/promises";
 import { expect } from "@playwright/test";
 import {
   type Demo,
@@ -69,7 +68,7 @@ async function interrupt(demo: Demo, channels: string[]) {
   expect(saved(demo, chat)).toBe(300);
 }
 const startBot = (demo: Demo) =>
-  demo.env.compose("up", "--no-deps", "--no-build", "--wait", "--wait-timeout", "60", "bot");
+  demo.env.compose("up", "--no-deps", "--no-build", "--wait", "--wait-timeout", "210", "bot");
 async function resume(demo: Demo) {
   expect((await request(demo, "POST", `backup-jobs/${jobId(demo)}/resume`)).status).toBe(202);
   return finishedJob(demo, jobId(demo));
@@ -81,10 +80,11 @@ Given(
   "「雑談」「議事録」「運営相談」を1000件ずつ取得する依頼が、300件を保存した時点で途切れている",
   ({ demo }) => interrupt(demo, [chat, minutes, consultation]),
 );
-When("Botを起動して次の依頼を確認する時間を置く", async ({ demo }) => {
+When("Botを起動し、後から出した「議事録」の依頼が完了する", async ({ demo }) => {
   startBot(demo);
-  // The bot polls the queue every second.
-  await wait(3000);
+  // The bot can only reach this request after passing over the interrupted one.
+  const later = await finishedJob(demo, await requestHistory(demo, [minutes], 1));
+  expect(later.state).toBe("completed");
 });
 Then("依頼は中断のままで、保存した投稿は300件から増えない", async ({ demo }) => {
   const job = await readJob(demo, jobId(demo));

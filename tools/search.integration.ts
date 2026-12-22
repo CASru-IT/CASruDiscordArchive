@@ -572,6 +572,36 @@ try {
   const manifest = JSON.parse(zip.get("manifest.json")?.toString() ?? "{}");
   assert.equal(manifest.source, "search");
   assert.equal(manifest.messageCount, expected.length);
+  // Kuromojiの原形一致は単純な部分文字列評価と一致しない。
+  await save("97999", `${a}1`, "林檎を食べました", 51);
+  await apiWrite(project(await readForIndex(db, "97999")), ++sequence);
+  const inflected = { type: "text", value: "食べる" };
+  assert.equal("林檎を食べました".includes(inflected.value), false);
+  const inflectedSearch = await fetch("http://127.0.0.1:3000/api/search", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-casru": "1", cookie },
+    body: JSON.stringify({ scope, condition: inflected }),
+  });
+  assert.equal(inflectedSearch.status, 200);
+  const inflectedHits = (await inflectedSearch.json()) as { hits: { id: string }[] };
+  assert.deepEqual(
+    inflectedHits.hits.map((hit) => hit.id),
+    ["97999"],
+  );
+  const inflectedExport = await fetch("http://127.0.0.1:3000/api/exports", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-casru": "1", cookie },
+    body: JSON.stringify({ mode: "search", ...scope, condition: inflected }),
+  });
+  assert.equal(inflectedExport.status, 200);
+  const inflectedZip = parseZip64(Buffer.from(await inflectedExport.arrayBuffer()));
+  const inflectedRecords = JSON.parse(inflectedZip.get("messages.json")?.toString() ?? "[]") as {
+    id: string;
+  }[];
+  assert.deepEqual(
+    inflectedRecords.map((record) => record.id),
+    ["97999"],
+  );
   console.log("OK: real Kuromoji search pages and ZIP contain the same records in order");
 
   const open = await page(criteria(mixed));

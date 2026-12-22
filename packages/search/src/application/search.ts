@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { type Guild, type Selection, searchScope } from "@casru/scope";
 import type {
   ResolvedSearchQuery,
@@ -63,6 +64,8 @@ type Cursor = {
   places: string;
   pending: boolean;
 };
+const fingerprint = (value: unknown) =>
+  createHash("sha256").update(JSON.stringify(value)).digest("base64url");
 const failure = (error: unknown): SearchFailure => ({
   ok: false,
   code: error instanceof SearchError ? error.code : "unavailable",
@@ -108,12 +111,10 @@ export function createSearch(ports: SearchPorts, { pageSize = 100 }: { pageSize?
     const rows = await ports.posts(ids);
     const byId = new Map(
       rows
-        .filter(
-          (p) =>
-            !p.deletedAt &&
-            query.places.some(
-              (place) => place.guildId === p.guildId && place.channelId === p.channelId,
-            ),
+        .filter((p) =>
+          query.places.some(
+            (place) => place.guildId === p.guildId && place.channelId === p.channelId,
+          ),
         )
         .map((p) => [p.id, p]),
     );
@@ -132,17 +133,26 @@ export function createSearch(ports: SearchPorts, { pageSize = 100 }: { pageSize?
       if (invalid) return invalid;
       const saved = cursor == null ? undefined : decode(cursor);
       if (cursor != null && !saved) return { ok: false, code: "invalid_cursor" };
-      const key = JSON.stringify(criteria);
+      const key = fingerprint(criteria);
       if (saved && saved.criteria !== key) return { ok: false, code: "invalid_cursor" };
       let snapshot: string | undefined = saved?.snapshot;
       try {
         const { places, unknown } = searchScope(await ports.guilds(), criteria.scope.selection, {
           includeThreads: criteria.scope.includeThreads,
         });
-        if (unknown.length) return { ok: false, code: "invalid_scope", reason: "unknown", unknown };
-        if (!places.length)
-          return { ok: false, code: "invalid_scope", reason: "empty", unknown: [] };
-        const placesKey = JSON.stringify(places);
+        if (unknown.length || !places.length) {
+          if (saved) {
+            await close(saved.snapshot);
+            return { ok: false, code: "expired" };
+          }
+          return {
+            ok: false,
+            code: "invalid_scope",
+            reason: unknown.length ? "unknown" : "empty",
+            unknown,
+          };
+        }
+        const placesKey = fingerprint(places);
         if (saved && saved.places !== placesKey) {
           await close(saved.snapshot);
           return { ok: false, code: "expired" };
@@ -206,6 +216,13 @@ export function createSearch(ports: SearchPorts, { pageSize = 100 }: { pageSize?
       } catch (error) {
         return failure(error);
       }
+      let closed = false;
+      const closeOnce = async () => {
+        if (!closed) {
+          closed = true;
+          await close(snapshot);
+        }
+      };
       const ids = async function* () {
         let after: Position | null = null;
         try {
@@ -224,10 +241,25 @@ export function createSearch(ports: SearchPorts, { pageSize = 100 }: { pageSize?
         } catch (error) {
           throw error instanceof SearchError ? error : new SearchError("unavailable");
         } finally {
-          await close(snapshot);
+          await closeOnce();
         }
       };
-      return { ok: true, ids: ids(), indexPending: pending };
+      const iterator = ids();
+      const iterable: AsyncIterable<string> = {
+        [Symbol.asyncIterator]() {
+          return {
+            next: () => iterator.next(),
+            async return() {
+              try {
+                return await iterator.return(undefined);
+              } finally {
+                await closeOnce();
+              }
+            },
+          };
+        },
+      };
+      return { ok: true, ids: iterable, indexPending: pending };
     },
   };
 }

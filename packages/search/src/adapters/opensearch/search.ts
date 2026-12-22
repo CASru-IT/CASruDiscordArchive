@@ -39,9 +39,14 @@ export function searchIndex(
     if (
       !data._shards ||
       data._shards.failed !== 0 ||
-      data._shards.successful + (data._shards.skipped ?? 0) !== data._shards.total
+      data._shards.successful !== data._shards.total
     )
       throw new SearchError("unavailable");
+  }
+  async function release(snapshot: string) {
+    try {
+      await call("/_search/point_in_time", "DELETE", { pit_id: [snapshot] });
+    } catch {}
   }
   return {
     async open() {
@@ -55,9 +60,14 @@ export function searchIndex(
       const refreshed = await call(`/${index}/_refresh`, "POST");
       shards(refreshed);
       const data = await call(`/${index}/_search/point_in_time?keep_alive=2m`, "POST");
-      shards(data);
-      if (typeof data.pit_id !== "string") throw new SearchError("unavailable");
-      return data.pit_id as string;
+      try {
+        shards(data);
+        if (typeof data.pit_id !== "string") throw new SearchError("unavailable");
+        return data.pit_id as string;
+      } catch (error) {
+        if (typeof data.pit_id === "string") await release(data.pit_id);
+        throw error;
+      }
     },
     async read(snapshot: string, query: ResolvedSearchQuery, after: Position | null, size: number) {
       const built = buildVersionQuery(query);
@@ -76,22 +86,27 @@ export function searchIndex(
         },
         true,
       );
-      if (data.timed_out === true) throw new SearchError("timeout");
-      shards(data);
-      if (typeof data.pit_id !== "string" || !Array.isArray(data.hits?.hits))
-        throw new SearchError("unavailable");
-      const candidates = data.hits.hits.map((hit: any) => {
-        if (
-          typeof hit._id !== "string" ||
-          !Array.isArray(hit.sort) ||
-          hit.sort.length !== 2 ||
-          typeof hit.sort[0] !== "number" ||
-          typeof hit.sort[1] !== "string"
-        )
+      try {
+        if (data.timed_out === true) throw new SearchError("timeout");
+        shards(data);
+        if (typeof data.pit_id !== "string" || !Array.isArray(data.hits?.hits))
           throw new SearchError("unavailable");
-        return { id: hit._id as string, position: hit.sort as Position };
-      });
-      return { snapshot: data.pit_id as string, candidates };
+        const candidates = data.hits.hits.map((hit: any) => {
+          if (
+            typeof hit._id !== "string" ||
+            !Array.isArray(hit.sort) ||
+            hit.sort.length !== 2 ||
+            typeof hit.sort[0] !== "number" ||
+            typeof hit.sort[1] !== "string"
+          )
+            throw new SearchError("unavailable");
+          return { id: hit._id as string, position: hit.sort as Position };
+        });
+        return { snapshot: data.pit_id as string, candidates };
+      } catch (error) {
+        if (typeof data.pit_id === "string") await release(data.pit_id);
+        throw error;
+      }
     },
     async close(snapshot: string) {
       await call("/_search/point_in_time", "DELETE", { pit_id: [snapshot] });

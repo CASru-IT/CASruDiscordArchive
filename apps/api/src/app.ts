@@ -178,7 +178,7 @@ export async function buildApp(runtime?: Runtime) {
   app.post(
     "/api/search",
     {
-      bodyLimit: 131072,
+      bodyLimit: 1048576,
       schema: {
         headers: writeHeaders,
         body: t.Object({
@@ -190,7 +190,7 @@ export async function buildApp(runtime?: Runtime) {
           }),
           condition: t.Any(),
           includeHistory: t.Optional(t.Boolean()),
-          cursor: t.Optional(t.String()),
+          cursor: t.Optional(t.Union([t.String(), t.Null()])),
         }),
         response: {
           200: t.Object({

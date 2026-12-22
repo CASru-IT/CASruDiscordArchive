@@ -1036,8 +1036,22 @@ try {
       resume();
       await Promise.race([guardReleased, stalled]);
       assert.equal(zipOpened, 0, "切断後にZIPを起動しないこと");
-      if (stage === "page") assert.deepEqual(closed, [latest], "最新PITを解放すること");
-      else assert.deepEqual(closed, [], "PIT未取得なら削除要求は不要");
+      if (stage === "page") {
+        assert.deepEqual(closed, [latest], "最新PITを解放すること");
+        await assert.rejects(
+          actual.read(
+            latest,
+            {
+              places: [{ guildId: a, channelId: boundaryChannel }],
+              condition: { type: "text", value: "境界試験" },
+              includeHistory: false,
+            },
+            null,
+            1,
+          ),
+          (error: unknown) => (error as { code?: string }).code === "expired",
+        );
+      } else assert.deepEqual(closed, [], "PIT未取得なら削除要求は不要");
     } finally {
       clearTimeout(timer);
       disconnect.abort();

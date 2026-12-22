@@ -68,7 +68,7 @@ async function searchOnScreen(page: Page, { server, channel, picks = [], term }:
     await option.click();
     await expect(candidates(page)).toHaveCount(0);
   }
-  await searchBar(page).fill(term);
+  await searchBar(page).fill(`${await searchBar(page).inputValue()} ${term}`.trim());
   await searchBar(page).press("Escape");
   await searchBar(page).press("Enter");
   await expect(results(page)).toBeVisible();
@@ -99,7 +99,7 @@ const chat = { server: "CASる", channel: "雑談" };
 const ranges: Record<string, { screen: Omit<Search, "term">; api: Omit<Criteria, "term"> }> = {
   既定: { screen: chat, api: { selection: ["101"] } },
   スレッドを除外: {
-    screen: { ...chat, picks: [{ typed: "スレッド", has: /スレッドを除外/ }] },
+    screen: { ...chat, picks: [{ typed: "threads", has: /スレッドを除外/ }] },
     api: { selection: ["101"], includeThreads: false },
   },
   Aの雑談と配下の1スレッド: {
@@ -270,7 +270,7 @@ Then(
     await expect(results(page)).toContainText(/0件|見つかりません/);
     expect(await shownIds(page, 0)).toEqual([]);
 
-    const picks = [{ typed: "履歴", has: /履歴/ }];
+    const picks = [{ typed: "history", has: /履歴/ }];
     const { archive } = await compare(
       page,
       demo,

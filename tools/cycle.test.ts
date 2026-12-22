@@ -109,3 +109,16 @@ it("資料だけの既存検証、試験削除と通常試験の取り残しを�
     expect(errors(commits)).not.toEqual([]);
   }
 });
+
+it("表示だけの調整には先行試験を求めず、業務処理の先行試験には流用しない", () => {
+  const style = {
+    ...green,
+    sha: "d".repeat(40),
+    subject: "style(web): 見出しの余白を整える",
+    files: ["apps/web/src/Header.tsx", "apps/web/src/Header.css"],
+  };
+  expect(errors([style])).toEqual([]);
+  expect(errors([red, green, style])).toEqual([]);
+  expect(errors([style, green])).not.toEqual([]);
+  expect(errors([{ ...style, files: ["packages/archive/src/delete.ts"] }])).not.toEqual([]);
+});

@@ -815,7 +815,7 @@ try {
     {
       guilds: () => listGuilds(db),
       pending: () => indexPending(db),
-      posts: (ids) => findPosts(db, ids),
+      posts: (ids, includeVersions) => findPosts(db, ids, includeVersions),
       index: controlledIndex,
     },
     { pageSize: 1 },
@@ -884,7 +884,7 @@ try {
         mode: "search",
         selection: [{ guildId: a, nodeId: boundaryChannel }],
         includeThreads: false,
-        condition: { type: "text", value: "境界試験" },
+        condition: { type: "regex", value: "境界試験" },
       }),
     });
     void pending.catch(() => {});
@@ -930,13 +930,13 @@ try {
         mode: "search",
         selection: [{ guildId: a, nodeId: boundaryChannel }],
         includeThreads: false,
-        condition: { type: "text", value: "境界試験" },
+        condition: { type: "regex", value: "境界試験" },
       }),
     });
     void beforePit.catch(() => {});
     await Promise.race([opening, stopped]);
-    await erase(db, storage, a, boundaryChannel, "98200", false);
-    await save("98200", boundaryChannel, "PIT前に再取得された合成投稿", 10);
+    await erase(db, storage, a, boundaryChannel, "98201", false);
+    await save("98201", boundaryChannel, "PIT前に再取得された合成投稿", 10);
     resumeOpen();
     let completedBeforePit = false;
     try {
@@ -1010,7 +1010,7 @@ try {
       {
         guilds: () => listGuilds(db),
         pending: () => indexPending(db),
-        posts: (ids) => findPosts(db, ids),
+        posts: (ids, includeVersions) => findPosts(db, ids, includeVersions),
         index: cancellableIndex,
       },
       { pageSize: 1 },

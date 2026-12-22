@@ -11,6 +11,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --testTimeout=120000"
   },
+  "dependencies": {
+    "@casru/archive": "workspace:*"
+  },
   "devDependencies": {
     "@casru/tsconfig": "workspace:*",
     "@types/node": "24.10.1",

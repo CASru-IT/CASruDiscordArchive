@@ -1,5 +1,6 @@
 const keyword = { type: "keyword" };
 const date = { type: "date" };
+const boolean = { type: "boolean" };
 const text = {
   type: "text",
   analyzer: "kuromoji",
@@ -11,7 +12,7 @@ export const definition = {
     dynamic: "strict",
     properties: {
       id: keyword,
-      erased: { type: "boolean" },
+      erased: boolean,
       guildId: keyword,
       channelId: keyword,
       author: keyword,
@@ -23,12 +24,23 @@ export const definition = {
         dynamic: "strict",
         properties: {
           revision: { type: "integer" },
+          current: boolean,
+          id: keyword,
+          author: keyword,
+          createdAt: date,
+          edited: boolean,
+          deleted: boolean,
           at: date,
           content: text,
           files: {
             type: "nested",
             dynamic: "strict",
-            properties: { id: keyword, name: text, size: { type: "long" } },
+            properties: {
+              id: keyword,
+              name: text,
+              size: { type: "long" },
+              extensions: keyword,
+            },
           },
         },
       },

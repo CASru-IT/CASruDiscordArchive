@@ -59,7 +59,7 @@ export async function readManifest(file: Blob, signal: AbortSignal): Promise<Exp
     const value = data as Record<string, unknown>;
     if (
       value.version !== 1 ||
-      value.source !== "hierarchy" ||
+      (value.source !== "hierarchy" && value.source !== "search") ||
       !Array.isArray(value.selection) ||
       !value.selection.every(
         (item: unknown) =>

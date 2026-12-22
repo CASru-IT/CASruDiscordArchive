@@ -32,6 +32,13 @@ it("専用ランナーでは担当分だけを実行する", () => {
     verify: false,
     shard: [],
   });
+  expect(suite("integration-2/2")).toEqual({
+    check: false,
+    ui: false,
+    integration: true,
+    verify: false,
+    shard: ["--shard=2/2"],
+  });
   expect(suite("ui-2/3")).toEqual({
     check: false,
     ui: true,
@@ -41,6 +48,6 @@ it("専用ランナーでは担当分だけを実行する", () => {
   });
 });
 it("未知の検査を空の成功にしない", () => {
-  for (const name of ["", "other", "ui-0/3", "ui-4/3", "ui-1/0"])
+  for (const name of ["", "other", "ui-0/3", "ui-4/3", "ui-1/0", "integration-3/2", "check-1/2"])
     expect(() => suite(name)).toThrow();
 });

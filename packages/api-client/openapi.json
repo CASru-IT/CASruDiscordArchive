@@ -2888,7 +2888,7 @@
           "400": {
             "description": "Default Response",
             "content": {
-              "application/zip": {
+              "application/json": {
                 "schema": {
                   "type": "object",
                   "required": [
@@ -2906,7 +2906,7 @@
           "401": {
             "description": "Default Response",
             "content": {
-              "application/zip": {
+              "application/json": {
                 "schema": {
                   "type": "object",
                   "required": [
@@ -2924,7 +2924,7 @@
           "403": {
             "description": "Default Response",
             "content": {
-              "application/zip": {
+              "application/json": {
                 "schema": {
                   "type": "object",
                   "required": [
@@ -2942,7 +2942,7 @@
           "410": {
             "description": "Default Response",
             "content": {
-              "application/zip": {
+              "application/json": {
                 "schema": {
                   "type": "object",
                   "required": [
@@ -2970,7 +2970,7 @@
           "422": {
             "description": "Default Response",
             "content": {
-              "application/zip": {
+              "application/json": {
                 "schema": {
                   "anyOf": [
                     {
@@ -3121,7 +3121,7 @@
           "503": {
             "description": "Default Response",
             "content": {
-              "application/zip": {
+              "application/json": {
                 "schema": {
                   "anyOf": [
                     {
@@ -3164,7 +3164,7 @@
           "504": {
             "description": "Default Response",
             "content": {
-              "application/zip": {
+              "application/json": {
                 "schema": {
                   "anyOf": [
                     {

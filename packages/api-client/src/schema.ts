@@ -1451,7 +1451,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/zip": {
+                        "application/json": {
                             ok: boolean;
                         };
                     };
@@ -1462,7 +1462,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/zip": {
+                        "application/json": {
                             ok: boolean;
                         };
                     };
@@ -1473,7 +1473,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/zip": {
+                        "application/json": {
                             ok: boolean;
                         };
                     };
@@ -1484,7 +1484,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/zip": {
+                        "application/json": {
                             /** @enum {boolean} */
                             ok: false;
                             /** @enum {string} */
@@ -1498,7 +1498,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/zip": {
+                        "application/json": {
                             /** @enum {boolean} */
                             ok: false;
                             /** @enum {string} */
@@ -1534,7 +1534,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/zip": {
+                        "application/json": {
                             /** @enum {boolean} */
                             ok: false;
                             /** @enum {string} */
@@ -1550,7 +1550,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/zip": {
+                        "application/json": {
                             /** @enum {boolean} */
                             ok: false;
                             /** @enum {string} */

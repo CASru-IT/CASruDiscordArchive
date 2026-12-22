@@ -457,7 +457,9 @@ export async function buildApp(runtime?: Runtime) {
         headers: writeHeaders,
         body: exportRequest,
         response: {
-          200: t.Unsafe<Readable>({ type: "string", format: "binary" }),
+          200: t.Unsafe<Readable>({
+            content: { "application/zip": { schema: { type: "string", format: "binary" } } },
+          }),
           400: ok,
           410: expiredSearch,
           422: t.Union([invalidCursor, invalidCondition, invalidScope, ok]),
@@ -465,7 +467,6 @@ export async function buildApp(runtime?: Runtime) {
           504: t.Union([timeoutSearch, ok]),
           ...authErrors,
         },
-        produces: ["application/zip"],
       },
     },
     async (req, reply) => {

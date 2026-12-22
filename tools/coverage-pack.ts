@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { eachMapping, type SourceMapInput, TraceMap } from "@jridgewell/trace-mapping";
 import { incomplete } from "./coverage-record.ts";
+import { inScope } from "./coverage-report.ts";
 
 // [line, column, reached] in the original TypeScript. One layout exists per compiled form.
 export type Point = [line: number, column: number, reached: boolean];
@@ -17,9 +18,6 @@ type Block = { startOffset: number; endOffset: number; count: number };
 type Script = { url: string; functions: { ranges: Block[] }[] };
 type Cached = { lineLengths: number[]; data: SourceMapInput | null };
 type Raw = { result: Script[]; "source-map-cache"?: Record<string, Cached> };
-
-const measured = /^(?:apps\/(?:api|bot)|packages\/[^/]+)\/src\/.+\.ts$/;
-export const inScope = (path: string) => measured.test(path) && !/\.(?:test|d)\.ts$/.test(path);
 
 function relative(url: string, roots: string[]) {
   if (!url.startsWith("file:")) return;

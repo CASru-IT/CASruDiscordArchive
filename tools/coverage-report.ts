@@ -4,17 +4,17 @@ export type Changed = Map<string, Set<number>>;
 export const gherkinSuites = ["check", "ui-1/3", "ui-2/3", "ui-3/3", "integration"];
 const heading = "## Gherkinだけで通らなかった分岐";
 
+const measured = /^(?:apps\/(?:api|bot)|packages\/[^/]+)\/src\/.+\.ts$/;
+export const inScope = (path: string) => measured.test(path) && !/\.(?:test|d)\.ts$/.test(path);
+
 export function changedLines(diff: string): Changed {
   const changed: Changed = new Map();
   let lines: Set<number> | undefined;
   for (const row of diff.split("\n")) {
     if (row.startsWith("+++ ")) {
       const path = row.match(/^\+\+\+ b\/(.+)$/)?.[1];
-      lines =
-        path && /^(?:apps\/(?:api|bot)|packages\/[^/]+)\/src\/.+\.ts$/.test(path)
-          ? new Set()
-          : undefined;
-      if (path && lines && !/\.(?:test|d)\.ts$/.test(path)) changed.set(path, lines);
+      lines = path && inScope(path) ? new Set() : undefined;
+      if (path && lines) changed.set(path, lines);
     }
     const hunk = row.match(/^@@ -\S+ \+(\d+)(?:,(\d+))? @@/);
     if (hunk && lines)

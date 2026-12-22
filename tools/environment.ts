@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const root = process.cwd();
@@ -21,12 +21,30 @@ export function environment(id: string) {
   const image = `${project}:local`;
   const secret = resolve(dir, "db_password");
   const adminSecret = resolve(dir, "admin_password");
+  // Disposable environments only: collect which code the scenarios reach.
+  const coverage = id.startsWith("verify-") ? process.env.GHERKIN_COVERAGE : undefined;
+  if (coverage) {
+    mkdirSync(coverage, { recursive: true });
+    chmodSync(coverage, 0o777);
+  }
+  const files = ["compose.yaml", ...(coverage ? ["compose.coverage.yaml"] : [])];
   let searchUrl = "";
   let activeImage = image;
-  const compose = (...args: string[]) =>
-    execFileSync(
+  const compose = (...args: string[]) => {
+    // A killed process cannot write its record.
+    if (coverage && args[0] === "kill")
+      writeFileSync(resolve(coverage, `killed-${randomBytes(4).toString("hex")}`), "");
+    return execFileSync(
       "docker",
-      ["compose", "--env-file", "/dev/null", "-f", resolve("compose.yaml"), "-p", project, ...args],
+      [
+        "compose",
+        "--env-file",
+        "/dev/null",
+        ...files.flatMap((file) => ["-f", resolve(file)]),
+        "-p",
+        project,
+        ...args,
+      ],
       {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "inherit"],
@@ -36,9 +54,11 @@ export function environment(id: string) {
           OPENSEARCH_URL: searchUrl,
           LOCAL_IMAGE: activeImage,
           SECRETS_DIR: dir,
+          ...(coverage ? { COVERAGE_DIR: coverage } : {}),
         },
       },
     ).trim();
+  };
   const down = () => compose("down");
   return {
     dir,
@@ -60,6 +80,7 @@ export function environment(id: string) {
             resolve("Dockerfile"),
             "--tag",
             target === "local" ? image : `${image}-web`,
+            ...(coverage ? ["--build-arg", "COVERAGE=1"] : []),
             source,
           ],
           { stdio: "inherit" },
@@ -95,6 +116,8 @@ export function environment(id: string) {
     dispose() {
       if (id === "dev") throw Error("通常環境のデータを削除できません");
       if (existsSync(secret)) {
+        // Records are written when the processes exit.
+        if (coverage) compose("stop", "web", "api", "bot");
         compose("down", "--volumes");
         unlinkSync(secret);
       }

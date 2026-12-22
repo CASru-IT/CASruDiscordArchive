@@ -1,0 +1,6 @@
+# Added only while measuring Gherkin coverage in disposable environments.
+services:
+  bot: &measured
+    environment: { NODE_V8_COVERAGE: /coverage }
+    volumes: ["${COVERAGE_DIR:?}:/coverage"]
+  api: *measured

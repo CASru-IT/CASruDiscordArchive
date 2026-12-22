@@ -36,6 +36,20 @@ time pnpm exec playwright test --project=ui --workers=2 --repeat-each=2 'web/(mo
 
 3. 成否と所要時間を記録する。ログの各環境の `_frontend Created` から `_frontend Removed` が重なるかを調べる。失敗したら、操作名・時刻と別環境の作成・破棄の時刻も照合する。ネットワークの変更とエラーが近いだけで原因を断定しない。
 
+## シナリオが通らない分岐を調べる
+
+PRの検査では、Gherkinだけで動かしたAPI・Bot・共通パッケージの通過を記録する。Vitestと `*.integration.ts` だけの検査は含めない。`coverage` ジョブの概要に、PRで変えた行のうちどのシナリオも通らない部分を場所付きで示す。[独立レビュー](../../.agents/skills/casru-development/SKILL.md#ないシナリオを探す)で、シナリオを足すか、内部の守りとして残すかを決める。
+
+- 割合に目標を置かず、合否にも使わない。必須検査は `pr-ci` のまま変えない。
+- 担当の1つでも記録がなければ「計測できず」と示す。0%や漏れなしとは扱わない。シナリオがコンテナを強制終了した分は残らないため、その回数を添える。
+- 通過しても結果を確かめたとは限らない。`else` を書かない条件の、成り立たない側は表示できない。画面のコードは対象外で、仕様との照合で補う。
+- コンテナの記録は[追加の設定](../../compose.coverage.yaml)で使い捨ての環境からだけ取り、ソースマップも計測用のイメージだけに入れる。ローカルでは次のように試す。
+
+```sh
+rm -rf coverage && pnpm build:maps && GHERKIN_COVERAGE="$PWD/coverage/raw" pnpm test:bdd
+node tools/coverage.ts pack check && node tools/coverage.ts report origin/main check
+```
+
 ## テストと実装の順序
 
 「変更内容」は理由と変更点を一行にまとめ、「検証」は確認できた振る舞いだけを書く。いずれも短い箇条書きにする。コメントや空の項目だけでは検査を通らない。

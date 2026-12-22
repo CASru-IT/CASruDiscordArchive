@@ -126,7 +126,19 @@ When("新索引に正本と異なる本文が残っていた", async ({ search: 
 When(
   "新索引に版ごとの情報や拡張子を持たない旧形式の文書が残っていた",
   async ({ search: state }) => {
-    scenario(state).docs.set("1", {
+    const s = scenario(state);
+    const attachment = { id: "10", name: "配布.TAR.gz", size: 64 };
+    s.rows.set("1", {
+      id: "1",
+      guildId: "4",
+      channelId: "411",
+      createdAt: at,
+      author: "合成",
+      deletedAt: null,
+      current: 1,
+      versions: [{ revision: 1, at, content: "初版", files: [attachment] }],
+    });
+    s.docs.set("1", {
       id: "1",
       guildId: "4",
       channelId: "411",
@@ -135,7 +147,7 @@ When(
       deletedAt: null,
       current: 1,
       erased: false,
-      versions: [{ revision: 1, at: at.toISOString(), content: "初版", files: [] }],
+      versions: [{ revision: 1, at: at.toISOString(), content: "初版", files: [attachment] }],
     });
   },
 );

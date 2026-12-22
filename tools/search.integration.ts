@@ -727,6 +727,42 @@ try {
   assert.equal(splitExport.status, 200);
   const splitZip = parseZip64(Buffer.from(await splitExport.arrayBuffer()));
   assert.deepEqual(JSON.parse(splitZip.get("messages.json")?.toString() ?? "[]"), []);
+  // 正規表現を含む条件も、一覧の全ページとZIPで同じ版・順序を使う。
+  await save("97998", `${a}1`, `${"長".repeat(1200)}完全終端`, 49);
+  await apiWrite(project(await readForIndex(db, "97998")), ++sequence);
+  for (const [caseScope, caseCondition, includeHistory] of [
+    [scope, { type: "regex", value: "合成投稿" }, false],
+    [scope, { type: "regex", value: "完全終端" }, false],
+    [scope, { type: "and", clauses: [
+      { type: "regex", value: "林檎" },
+      { type: "text", value: "食べる" },
+      { type: "not", clause: { type: "text", value: "梨" } },
+    ] }, false],
+    [historyScope, { type: "regex", value: "花見" }, true],
+  ] as const) {
+    const ids: string[] = [];
+    let next: string | null = null;
+    do {
+      const pageResponse: Response = await fetch("http://127.0.0.1:3000/api/search", {
+        method: "POST", headers: { "content-type": "application/json", "x-casru": "1", cookie },
+        body: JSON.stringify({ scope: caseScope, condition: caseCondition, includeHistory, cursor: next }),
+      });
+      assert.equal(pageResponse.status, 200);
+      const page = await pageResponse.json() as { hits: { id: string }[]; nextCursor: string | null };
+      ids.push(...page.hits.map((hit) => hit.id));
+      next = page.nextCursor;
+    } while (next !== null);
+    const output = await fetch("http://127.0.0.1:3000/api/exports", {
+      method: "POST", headers: { "content-type": "application/json", "x-casru": "1", cookie },
+      body: JSON.stringify({ mode: "search", ...caseScope, condition: caseCondition, includeHistory }),
+    });
+    assert.equal(output.status, 200);
+    const archive = parseZip64(Buffer.from(await output.arrayBuffer()));
+    const messages = JSON.parse(archive.get("messages.json")?.toString() ?? "[]") as { id: string }[];
+    assert.deepEqual(messages.map((message) => message.id), ids, "正規表現の一覧とZIPが一致すること");
+    if (caseCondition.type === "regex" && caseCondition.value === "合成投稿") assert.ok(ids.length > 100);
+    if (caseCondition.type === "regex" && caseCondition.value === "完全終端") assert.deepEqual(ids, ["97998"]);
+  }
   console.log("OK: real Kuromoji search pages and ZIP contain the same records in order");
 
   // 実OSの次ページだけをイベントで停止し、実API検索ZIP中に未列挙の対象を消去する。
@@ -759,12 +795,12 @@ try {
   });
   const controlledIndex = {
     ...realIndex,
-    async open(signal?: AbortSignal) {
+    async open(regex?: boolean, signal?: AbortSignal) {
       if (holdOpen) {
         openReached();
         await openGate;
       }
-      return realIndex.open(signal);
+      return realIndex.open(regex, signal);
     },
     async read(...args: Parameters<typeof realIndex.read>) {
       if (args[2] && !blocked) {
@@ -796,12 +832,13 @@ try {
     prepareErasureGuard: async (
       places: Parameters<typeof prepareExportGuard>[1],
       signal?: AbortSignal,
+      searchSnapshot?: boolean,
     ) => {
       const client = connect().sql;
       try {
         const [backend] = await client`select pg_backend_pid() as pid`;
         guardBackend = Number(backend?.pid);
-        const guard = await prepareExportGuard(client, places, signal);
+        const guard = await prepareExportGuard(client, places, signal, searchSnapshot);
         return {
           ...guard,
           check: async () => {
@@ -947,7 +984,7 @@ try {
     const closed: string[] = [];
     const cancellableIndex = {
       ...actual,
-      async open(signal?: AbortSignal) {
+      async open(regex?: boolean, signal?: AbortSignal) {
         if (stage === "open") {
           reached();
           await gate;
@@ -984,9 +1021,10 @@ try {
       prepareErasureGuard: async (
         places: Parameters<typeof prepareExportGuard>[1],
         signal?: AbortSignal,
+        searchSnapshot?: boolean,
       ) => {
         signal?.addEventListener("abort", cancelled, { once: true });
-        const guard = await port.prepareErasureGuard(places, signal);
+        const guard = await port.prepareErasureGuard(places, signal, searchSnapshot);
         return {
           ...guard,
           close: async () => {

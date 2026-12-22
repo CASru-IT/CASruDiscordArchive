@@ -409,7 +409,7 @@ it("PIT取得中の切断を伝え、取得が完了したPITを閉じる", asyn
   const { ports } = prepare();
   const index = {
     ...ports.index,
-    open: async (signal?: AbortSignal) => {
+    open: async (_regex?: boolean, signal?: AbortSignal) => {
       observed = signal;
       started();
       await gate;
@@ -456,6 +456,7 @@ it("PITの次ページ待ちで切断されたら後続を読まず最新のPIT�
       _query: search.ResolvedSearchQuery,
       _after: unknown,
       _size: number,
+      _deadline?: number,
       signal?: AbortSignal,
     ) => {
       reads++;

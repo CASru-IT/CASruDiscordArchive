@@ -462,3 +462,68 @@ it("圧縮済みの未送出データを渡す直前に消去されたらZIP終�
   expect(received).toHaveLength(0);
   expect(flags.aborted).toBe(true);
 });
+
+it("出力中の消去による中断理由をZIP処理の失敗で上書きしない", async () => {
+  const at = new Date("2026-03-01T00:00:00Z");
+  const records = new Set(["70"]);
+  const { output } = await exportArchive()(
+    {
+      listGuilds: async () => [sampleGuild],
+      async *listPlaceMessageIds() {
+        yield "70";
+      },
+      readMessage: async (id) => ({
+        id,
+        guildId: "1",
+        channelId: "11",
+        author: "葵",
+        createdAt: at,
+        deletedAt: null,
+        current: 1,
+        reference: null,
+        versions: [{ revision: 1, at, current: true, content: "本文", attachments: [] }],
+      }),
+      exists: async (id) => records.has(id),
+      anyErased: async (ids) => [...ids].some((id) => !records.has(id)),
+      openFile: async () => undefined,
+      zipper: {
+        open() {
+          let ready!: () => void;
+          const prepared = new Promise<void>((resolve) => {
+            ready = resolve;
+          });
+          let fail!: (error: unknown) => void;
+          const pending = new Promise<void>((_, reject) => {
+            fail = reject;
+          });
+          pending.catch(() => {});
+          return {
+            output: (async function* () {
+              await prepared;
+              records.delete("70");
+              yield Buffer.from("圧縮データ");
+            })(),
+            async addEntry(_name, content) {
+              if (typeof content !== "string" && !(content instanceof Uint8Array))
+                for await (const _ of content) {
+                }
+              ready();
+              await pending;
+            },
+            async finish() {},
+            async abort() {
+              fail(new Error("ZIP aborted"));
+            },
+          };
+        },
+      },
+    },
+    { mode: "hierarchy", selection: [{ guildId: "1", nodeId: "11" }] },
+  );
+  await expect(
+    (async () => {
+      for await (const _ of output) {
+      }
+    })(),
+  ).rejects.toMatchObject({ name: "ExportAbortedError", reason: "erased" });
+});

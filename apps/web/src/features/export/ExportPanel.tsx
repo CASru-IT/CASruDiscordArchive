@@ -1,6 +1,6 @@
 import { CrossfadeText } from "../../components/CrossfadeText";
-import { useExport } from "./ExportContext";
 import type { ExportView } from "./contract";
+import { useExport } from "./ExportContext";
 
 type Props = {
   view: ExportView;
@@ -10,7 +10,11 @@ type Props = {
 
 function ClearSelection({ pending }: { pending: boolean }) {
   const { exporter } = useExport();
-  return <button type="button" disabled={pending} onClick={() => exporter.clearSelection()}>選択を解除</button>;
+  return (
+    <button type="button" disabled={pending} onClick={() => exporter.clearSelection()}>
+      選択を解除
+    </button>
+  );
 }
 
 export function ExportPanel({ view, start, active = true }: Props) {

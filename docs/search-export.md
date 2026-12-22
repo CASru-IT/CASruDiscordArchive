@@ -161,4 +161,3 @@ OpenSearch 3.3.2、隔離した合成データで測定した。100万投稿の�
 ブラウザー側の保存は `close()` 開始前の中断では書き込み先を abort する。close が成功した場合は確定済みとして扱い、その間に中断された場合も未保存とは判定しない。manifest は ZIP の中央ディレクトリと当該エントリだけを読み、ZIP 読み取りは累計32 MiB・1回16 MiB、manifest は圧縮前後とも8 MiB、エントリは10万件を上限とする。上限超過や契約不正は未確認とする。
 
 合成データの再計測はリポジトリのルートで `CASRU_MEASURE_ZIP=1 node --expose-gc node_modules/vitest/vitest.mjs run src/features/export/manifest.test.ts -t '多数添付ZIP64' --silent=false` を実行する。ZIP64、非圧縮64 KiBの添付1,000件、欠損1万件の manifest を使用する。2026-12-23 の Node/Vitest 実行では ZIP 65,774,655 bytes、manifest 1,537,935 bytes、Blob の slice 後の stream/arrayBuffer から実際に取得した累計 210,163 bytes、GC 後の JS heap 23,352,752 bytes、サンプル最大 48,023,224 bytes（増分 24,670,472 bytes）だった。heap は読み取り時と1 ms間隔のサンプリング値であり、短時間の真のピークや Blob 等の外部メモリは含まない。環境によって値は変動する。
-

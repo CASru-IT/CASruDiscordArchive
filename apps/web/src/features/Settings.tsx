@@ -148,7 +148,11 @@ export function Settings({ guild, node, open, busy, fail, close, enable, change 
           <AttachmentSettings fail={fail} />
         </div>
         <ManualPanel />
-        <ExportPanel view={exporter.snapshot()} start={() => void startExport()} active={exportMode} />
+        <ExportPanel
+          view={exporter.snapshot()}
+          start={() => void startExport()}
+          active={exportMode}
+        />
       </div>
     </aside>
   );

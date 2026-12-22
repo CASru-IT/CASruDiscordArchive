@@ -23,8 +23,18 @@ function label(place: CapturePlace, guilds: Guild[]): string {
 function resultFor(outcome: ExportOutcome): ExportView["result"] {
   if (outcome.status === "saved") {
     if (outcome.missingFiles.length || outcome.indexPending) {
-      const labels = { oversize: "サイズ超過", pending: "保存待ち", excluded: "保存対象外", failed: "保存失敗", interrupted: "保存中断", full: "容量不足", missing: "ファイルなし" } as const;
-      const reasons = [...new Set(outcome.missingFiles.map((file) => labels[file.status]))].join("、");
+      const labels = {
+        oversize: "サイズ超過",
+        pending: "保存待ち",
+        excluded: "保存対象外",
+        failed: "保存失敗",
+        interrupted: "保存中断",
+        full: "容量不足",
+        missing: "ファイルなし",
+      } as const;
+      const reasons = [...new Set(outcome.missingFiles.map((file) => labels[file.status]))].join(
+        "、",
+      );
       return {
         kind: "partial",
         message: `${outcome.missingFiles.length ? `未保存の添付 ${outcome.missingFiles.length}件（${reasons}）。` : ""}${outcome.indexPending ? "索引の反映待ちがあります。" : ""}`,
@@ -33,7 +43,10 @@ function resultFor(outcome: ExportOutcome): ExportView["result"] {
     return { kind: "complete", message: "保存しました" };
   }
   if (outcome.status === "unverified")
-    return { kind: "unverified", message: "欠損の有無は不明です。ZIP内のmanifest.jsonで確認してください" };
+    return {
+      kind: "unverified",
+      message: "欠損の有無は不明です。ZIP内のmanifest.jsonで確認してください",
+    };
   const message =
     outcome.status === "interrupted"
       ? "書き出しが中断されました"

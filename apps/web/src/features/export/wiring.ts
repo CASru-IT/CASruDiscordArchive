@@ -38,7 +38,10 @@ export function createExportController({
       onChange();
       return true;
     },
-    cancelPicking() { picking = false; onChange(); },
+    cancelPicking() {
+      picking = false;
+      onChange();
+    },
     toggle(guildId: string, nodeId: string | null) {
       if (picking) return;
       exporter.toggle(guildId, nodeId);

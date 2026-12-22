@@ -236,3 +236,36 @@ it.each([422, 503, 504] as const)(
     }
   },
 );
+
+it.each([
+  {
+    failure: {
+      ok: false,
+      code: "invalid_condition",
+      issues: [{ code: "invalid_type", path: "$.type", message: "合成" }],
+    },
+    status: 422,
+  },
+  { failure: { ok: false, code: "invalid_scope", reason: "empty", unknown: [] }, status: 422 },
+  { failure: { ok: false, code: "unavailable" }, status: 503 },
+  { failure: { ok: false, code: "timeout" }, status: 504 },
+] as const)("検索ZIPも通常検索の失敗理由を保持する: $failure.code", async ({ failure, status }) => {
+  const app = await asAdmin({ exportArchive: async () => ({ kind: "search_error", failure }) });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/exports",
+      headers: { host: "127.0.0.1:8123", "x-casru": "1" },
+      cookies: { casru_session_8123: "synthetic" },
+      payload: {
+        mode: "search",
+        selection: [{ guildId: "1", nodeId: "11" }],
+        condition: { type: "text", value: "学祭" },
+      },
+    });
+    expect(response.statusCode).toBe(status);
+    expect(response.json()).toEqual(failure);
+  } finally {
+    await app.close();
+  }
+});

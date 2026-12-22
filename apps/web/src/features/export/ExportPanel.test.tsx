@@ -36,3 +36,8 @@ it.each(["ZIP内のmanifest.jsonで確認してください", "書き出しが�
     expect(render({ ...base, result: { kind: "unverified", message } })).toContain(message);
   },
 );
+
+it("書き出しを離れるとパネルを維持し操作と読み上げから外す", () => {
+  const html = renderToStaticMarkup(<ExportPanel view={base} start={vi.fn()} active={false} />);
+  expect(html).toMatch(/inert="" aria-hidden="true"/);
+});

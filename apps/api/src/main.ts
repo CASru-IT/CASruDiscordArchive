@@ -15,6 +15,7 @@ import {
   prepareExportGuard,
   readForExport,
   retryRemovals,
+  searchAuthors,
   setPolicy,
   timeline,
 } from "@casru/archive/postgres";
@@ -85,6 +86,7 @@ const exportPort: ExportPort = {
 const app = await buildApp({
   searchPosts: search.page,
   exportArchive: createExportService({ port: exportPort, search }),
+  searchAuthors: (places, query) => searchAuthors(db, places, query),
   listGaps: () => listGaps(db),
   listJobs: () => listJobs(db),
   resumeJob: (id) => resumeJob(db, id),

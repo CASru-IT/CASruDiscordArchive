@@ -181,3 +181,31 @@ export async function indexPending(db: Database) {
     ).length > 0
   );
 }
+
+// Candidates come from the archive, scoped to the same saved locations as search.
+export async function searchAuthors(
+  db: Database,
+  places: { guildId: string; channelId: string }[],
+  query: string,
+) {
+  if (!places.length) return [];
+  const rows = await db
+    .selectDistinct({ name: messages.author, guildId: messages.guildId })
+    .from(messages)
+    .where(
+      and(
+        allowed(db),
+        sql`exists (select 1 from jsonb_to_recordset(${JSON.stringify(places)}::jsonb) as p("guildId" text, "channelId" text) where p."guildId" = ${messages.guildId} and p."channelId" = ${messages.channelId})`,
+        sql`position(lower(${query}) in lower(${messages.author})) > 0`,
+      ),
+    )
+    .orderBy(asc(messages.author), asc(messages.guildId))
+    .limit(200);
+  const authors = new Map<string, string[]>();
+  for (const row of rows) {
+    const ids = authors.get(row.name) ?? [];
+    ids.push(row.guildId);
+    authors.set(row.name, ids);
+  }
+  return Array.from(authors, ([name, guildIds]) => ({ name, guildIds }));
+}

@@ -11,8 +11,9 @@ type Props = {
   node: Channel;
   select: (guild: Guild, node: Channel) => void;
   onUnauthorized: () => void;
+  openMessage: (guildId: string, channelId: string, id: string) => void;
 };
-export function Search({ guilds, guild, node, select, onUnauthorized }: Props) {
+export function Search({ guilds, guild, node, select, onUnauthorized, openMessage }: Props) {
   const [nav] = useState(() =>
     createSearchNavigation({
       guilds,
@@ -146,7 +147,10 @@ export function Search({ guilds, guild, node, select, onUnauthorized }: Props) {
                     if (target) {
                       const g = guilds.find((g) => g.id === target.guildId);
                       const n = g?.nodes.find((n) => n.id === target.channelId);
-                      if (g && n) select(g, n);
+                      if (g && n) {
+                        openMessage(target.guildId, target.channelId, target.messageId);
+                        select(g, n);
+                      }
                     }
                     refresh();
                   }}

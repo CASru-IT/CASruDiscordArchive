@@ -88,5 +88,8 @@ export const api = {
     request(`${target(guild, id)}/rule`, "PUT", { rule }),
   simulate: (guild: string, id: string) =>
     request<Simulated>(`${target(guild, id)}/simulate`, "POST"),
-  messages: (guild: string, id: string) => request<Message[]>(`${target(guild, id)}/messages`),
+  messages: (guild: string, id: string, around?: string) =>
+    request<Message[]>(
+      `${target(guild, id)}/messages${around ? `?around=${encodeURIComponent(around)}` : ""}`,
+    ),
 };

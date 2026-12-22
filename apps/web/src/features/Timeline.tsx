@@ -1,6 +1,6 @@
 import type { Channel, Erasure, Guild, Message } from "@casru/api-client";
 import { History, PanelRight, Trash2 } from "lucide-react";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { CrossfadeText } from "../components/CrossfadeText";
 import { useDialog } from "../components/Dialog";
 import { ChannelIcon } from "./ChannelIcon";
@@ -37,11 +37,21 @@ export function Timeline({
   toggle,
   fail,
 }: Props) {
-  const { rows, pending, simulate, remove } = useConversation(guild.id, node, fail);
+  const [target, setTarget] = useState<{ guildId: string; channelId: string; id: string }>();
+  const highlight =
+    target?.guildId === guild.id && target.channelId === node.id ? target.id : undefined;
+  const { rows, pending, simulate, remove } = useConversation(guild.id, node, fail, highlight);
   const list = useMessageList(rows?.at(-1)?.id, rows?.length);
   const conversation = useRef<HTMLDivElement>(null);
   const restoreFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (highlight && rows?.some((row) => row.id === highlight))
+      conversation.current
+        ?.querySelector(`[data-message-id="${CSS.escape(highlight)}"]`)
+        ?.scrollIntoView({ block: "center" });
+  }, [highlight, rows]);
   function removed(id: string, result: Erasure | null) {
+    if (highlight === id) setTarget(undefined);
     restoreFocus.current = true;
     remove(id, result);
   }
@@ -80,6 +90,7 @@ export function Timeline({
         node={node}
         select={select}
         onUnauthorized={onUnauthorized}
+        openMessage={(guildId, channelId, id) => setTarget({ guildId, channelId, id })}
       />
       <section
         ref={conversation}
@@ -105,6 +116,7 @@ export function Timeline({
               guild={guild.id}
               channel={node.id}
               row={row}
+              highlighted={row.id === highlight}
               fail={fail}
               removed={removed}
             />
@@ -120,12 +132,14 @@ function MessageItem({
   guild,
   channel,
   row,
+  highlighted,
   fail,
   removed,
 }: {
   guild: string;
   channel: string;
   row: Message;
+  highlighted: boolean;
   fail: Props["fail"];
   removed: (id: string, result: Erasure | null) => void;
 }) {
@@ -134,7 +148,12 @@ function MessageItem({
     action === "source" ? row.referenceTarget : { guildId: guild, channelId: channel, id: row.id };
   return (
     <>
-      <article data-message-id={row.id} data-deleted={!!row.deletedAt} className="enter">
+      <article
+        data-highlighted={highlighted}
+        data-message-id={row.id}
+        data-deleted={!!row.deletedAt}
+        className="enter"
+      >
         <span className="avatar" aria-hidden="true">
           {row.author.slice(0, 1)}
         </span>

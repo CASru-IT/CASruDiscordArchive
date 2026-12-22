@@ -21,7 +21,12 @@ function withoutRemoved(rows: Message[], removed: Set<string>) {
     );
 }
 
-export function useConversation(guildId: string, node: Channel, fail: (error: unknown) => void) {
+export function useConversation(
+  guildId: string,
+  node: Channel,
+  fail: (error: unknown) => void,
+  around?: string,
+) {
   const [rows, setRows] = useState<Message[]>();
   const [pending, setPending] = useState(false);
   const [selection] = useState(createRequestScope);
@@ -38,7 +43,7 @@ export function useConversation(guildId: string, node: Channel, fail: (error: un
     const removed = new Set<string>();
     omissions.current = removed;
     try {
-      const data = await api.messages(guildId, id);
+      const data = await api.messages(guildId, id, around);
       if (!current()) return false;
       setRows(withoutRemoved(data, removed));
       return removed.size === 0;
@@ -46,7 +51,7 @@ export function useConversation(guildId: string, node: Channel, fail: (error: un
       if (current()) fail(e);
       return false;
     }
-  }, [guildId, id, fail, reads]);
+  }, [guildId, id, fail, reads, around]);
 
   useLayoutEffect(() => {
     setRows(undefined);

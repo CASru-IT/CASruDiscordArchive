@@ -89,17 +89,19 @@ type Runtime = {
   timeline: (
     guildId: string,
     channelId: string,
+    around?: string,
   ) => Promise<
-    {
-      id: string;
-      author: string;
-      referenceKind: "reply" | "forward" | null;
-      referenceTarget: { guildId: string; channelId: string; id: string } | null;
-      content: string;
-      createdAt: Date;
-      deletedAt: Date | null;
-      edited: boolean;
-    }[]
+    | {
+        id: string;
+        author: string;
+        referenceKind: "reply" | "forward" | null;
+        referenceTarget: { guildId: string; channelId: string; id: string } | null;
+        content: string;
+        createdAt: Date;
+        deletedAt: Date | null;
+        edited: boolean;
+      }[]
+    | null
   >;
 };
 const writeHeaders = t.Object({ "x-casru": t.Literal("1") });
@@ -357,10 +359,17 @@ export async function buildApp(runtime?: Runtime) {
   );
   app.get(
     `${nodeRoute}/messages`,
-    { schema: { params: nodePath, response: { 200: messages, ...authErrors } } },
-    async (req) => {
+    {
+      schema: {
+        params: nodePath,
+        querystring: t.Object({ around: t.Optional(t.String({ pattern: "^[0-9]+$" })) }),
+        response: { 200: messages, 404: ok, ...authErrors },
+      },
+    },
+    async (req, reply) => {
       const { guildId, channelId } = req.params;
-      const rows = await getRuntime().timeline(guildId, channelId);
+      const rows = await getRuntime().timeline(guildId, channelId, req.query.around);
+      if (!rows) return reply.code(404).send({ ok: false });
       return rows.reverse().map((row) => ({
         ...row,
         createdAt: row.createdAt.toISOString(),

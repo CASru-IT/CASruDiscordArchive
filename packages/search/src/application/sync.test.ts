@@ -6,7 +6,7 @@ const job = { id, sequence: 9007199254740993n };
 const snapshot: search.Snapshot = { id, erased: true };
 function queue() {
   return {
-    read: vi.fn(async (_id: string) => snapshot),
+    read: vi.fn(async (_id: string): Promise<search.Snapshot> => snapshot),
     complete: vi.fn(async (_sequence: bigint) => {}),
     retry: vi.fn(async (_sequence: bigint) => {}),
   };
@@ -17,7 +17,7 @@ it("検索停止中の依頼を残し、復旧時に正本を読み直して該�
     .fn(async (_doc: search.SearchDocument, _seq: bigint) => {})
     .mockRejectedValueOnce(new Error("offline"));
   expect(await search.sync(job, source, write)).toBe("retry");
-  expect(source.retry).toHaveBeenCalledWith(job.sequence);
+  expect(source.retry).toHaveBeenCalledWith(job.sequence, "write");
   expect(source.complete).not.toHaveBeenCalled();
   expect(await search.sync(job, source, write)).toBe("done");
   expect(source.read.mock.calls).toEqual([[id], [id]]);
@@ -36,5 +36,23 @@ it("正本の取得エラーを消去と見なさない", async () => {
   const write = vi.fn();
   expect(await search.sync(job, source, write)).toBe("retry");
   expect(write).not.toHaveBeenCalled();
-  expect(source.retry).toHaveBeenCalledWith(job.sequence);
+  expect(source.retry).toHaveBeenCalledWith(job.sequence, "read");
+});
+
+it("不正な日時による投影失敗は本文を含めず依頼番号と処理段階で区別する", async () => {
+  const source = queue();
+  source.read.mockResolvedValueOnce({
+    id,
+    guildId: "2",
+    channelId: "3",
+    author: "4",
+    createdAt: new Date(NaN),
+    deletedAt: null,
+    current: 1,
+    versions: [{ revision: 1, content: "合成本文", at: new Date(0), files: [] }],
+  });
+  const write = vi.fn();
+  expect(await search.sync(job, source, write)).toBe("retry");
+  expect(write).not.toHaveBeenCalled();
+  expect(source.retry.mock.calls).toEqual([[job.sequence, "project"]]);
 });

@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { project } from "../index.js";
 
 const at = new Date("2026-01-01T00:00:00Z");
-const file = { id: "7", name: "a.png", size: 10, key: "private", status: "stored" };
+const file = { id: "7", name: "a.png", size: 10, key: "private", status: "saved" };
 const message = {
   id: "1",
   guildId: "2",

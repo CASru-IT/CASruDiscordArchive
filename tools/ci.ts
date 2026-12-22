@@ -4,6 +4,8 @@ import type { Revision } from "./cycle.ts";
 import { command } from "./environment.ts";
 import { evaluate, impact, linked } from "./policy.ts";
 
+import { suite } from "./suite.ts";
+
 function history(base: string, head: string): Revision[] {
   // Inspect the PR's commits, never the synthetic merge commit from checkout.
   const hashes = command("git", "rev-list", "--reverse", "--topo-order", `${base}..${head}`);
@@ -79,28 +81,37 @@ function inspect() {
 function pnpm(...args: string[]) {
   execFileSync("pnpm", args, { stdio: "inherit" });
 }
+const run = suite(process.env.GITHUB_ACTIONS === "true" ? process.env.SUITE : undefined);
 const selection = inspect();
 // No later step needs access to GitHub.
 delete process.env.GH_TOKEN;
-if (selection === "all" || selection.some((root) => !existsSync(`${root}/package.json`))) {
-  console.log("全体検査");
-  pnpm("check");
-} else {
-  const filters = selection.map((dir) => `--filter=...{./${dir}}`);
-  console.log("影響範囲の検査", selection);
-  pnpm("arch");
-  pnpm("test:tools");
-  pnpm("exec", "biome", "check", ...selection);
-  pnpm("exec", "turbo", "run", "typecheck", "build", "test", ...filters);
-  if (selection.some((dir) => dir !== "apps/web")) pnpm("test:bdd");
-  if (selection.some((dir) => dir === "apps/api" || dir.startsWith("packages/")))
-    pnpm("api:verify");
+if (run.check) {
+  if (selection === "all" || selection.some((root) => !existsSync(`${root}/package.json`))) {
+    console.log("全体検査");
+    pnpm("check");
+  } else {
+    const filters = selection.map((dir) => `--filter=...{./${dir}}`);
+    console.log("影響範囲の検査", selection);
+    pnpm("arch");
+    pnpm("test:tools");
+    pnpm("exec", "biome", "check", ...selection);
+    pnpm("exec", "turbo", "run", "typecheck", "build", "test", ...filters);
+    if (selection.some((dir) => dir !== "apps/web")) pnpm("test:bdd");
+    if (selection.some((dir) => dir === "apps/api" || dir.startsWith("packages/")))
+      pnpm("api:verify");
+  }
 }
-if (process.env.CI === "true") pnpm("exec", "playwright", "install", "--with-deps", "chromium");
-pnpm("bdd:gen");
-pnpm("exec", "playwright", "test", "--project=ui");
-if (
-  selection === "all" ||
-  selection.some((dir) => dir.startsWith("packages/") || dir === "apps/api" || dir === "apps/bot")
-)
-  pnpm("dev:verify");
+if (run.ui) {
+  if (!run.check) pnpm("--filter", "@casru/api...", "build");
+  if (process.env.CI === "true") pnpm("exec", "playwright", "install", "--with-deps", "chromium");
+  pnpm("bdd:gen");
+  pnpm("exec", "playwright", "test", "--project=ui", ...run.shard);
+}
+if (run.verify) {
+  if (
+    selection === "all" ||
+    selection.some((dir) => dir.startsWith("packages/") || dir === "apps/api" || dir === "apps/bot")
+  )
+    pnpm("dev:verify");
+  else console.log("保存先の分離試験は対象外です");
+}

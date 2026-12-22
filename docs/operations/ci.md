@@ -16,6 +16,12 @@
 
 同じコミットのPR検査が複数あるときは、まず「Actions」で発火した時刻とPRの操作を照合する。[PRのイベント](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)のうち、作成時にはドラフトでも検査する。レビュー可能への変更だけなら検査済みの内容は変わらない。ドラフトを理由に作成時の検査を省かない。新しいコミットとタイトル・本文の編集はそれぞれ検査対象にする。
 
+GitHub Actions の `validate` は通常検査、UI 3分割、保存先の分離試験の5台で並行実行する。各台で同じ変更範囲を判定し、分離試験が不要なら理由をログに残す。UIは別々のランナーで実行し、各ワーカーが最初にビルドしたアプリとWebのイメージだけを再利用する。DB、添付、認証情報、ネットワークは共有しない。ローカルの `pnpm ci:verify <PR番号>` は全工程を順に実行する。
+
+依存キャッシュの対象は `pnpm store path` のみ。OS、CPU、Node.js、pnpm、ロックファイルごとに分け、通常検査のジョブだけが保存する。復元の成否にかかわらず全台で `pnpm install --frozen-lockfile` を行う。依存の不一致は失敗とする。
+
+速度を比較するときは全体検査同士で、起動から `pr-ci` 完了までの時間と各ジョブの合計時間を分けて記録する。復元ログのヒットの有無と各UIジョブの件数も確認する。分割を変更するときは `pnpm bdd:gen` の後に `pnpm exec playwright test --project=ui --list` と各分割の同じコマンド（例 `--shard=1/3` を追加）の一覧を比較し、重複と欠落がないことを確かめる。
+
 UIシナリオは[専用のCompose環境](../../features/fixtures.ts)を一つずつ作り、失敗時も破棄する。あるシナリオの遷移中に別のシナリオがネットワークを変更する状況を避けるため、[UIプロジェクトの同時実行数](https://playwright.dev/docs/api/class-testproject#test-project-workers)を1にする。ドメインとAPIはDocker環境を作らず、並列実行を維持する。接続エラーも操作や検証の失敗もそのまま報告する。`pnpm test:tools` は作業中の `tools/` に限定し、起動中のPRのコピーを実行しない。
 
 [起動条件と並列数の例](../../features/workflow/validation.feature)は `pnpm test:bdd` で確認する。実行時の切り分けは次のとおり。

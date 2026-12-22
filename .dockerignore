@@ -38,3 +38,4 @@
 !.agents/skills/*/SKILL.md
 !.github/**/*.md
 !drizzle.config.ts
+!.github/workflows/pr.yml

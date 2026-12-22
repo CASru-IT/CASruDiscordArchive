@@ -1,7 +1,7 @@
 import { expect } from "@playwright/test";
 import * as archive from "../../packages/archive/src/index.js";
-import { createSearch } from "../../packages/search/src/index.js";
 import type { CapturePlace, Guild, Selection } from "../../packages/scope/src/index.js";
+import { createSearch } from "../../packages/search/src/index.js";
 import { Given, Then, When } from "../fixtures.ts";
 
 type FakeFile = {

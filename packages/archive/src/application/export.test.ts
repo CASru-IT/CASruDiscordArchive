@@ -11,6 +11,9 @@ type ExportApi = {
       exists: (id: string) => Promise<boolean>;
       // Optional batch check over every post sent so far, so large exports avoid one query per post.
       anyErased?: (ids: ReadonlySet<string>) => Promise<boolean>;
+      prepareErasureGuard?: (
+        places: CapturePlace[],
+      ) => Promise<{ check: () => Promise<boolean>; close: () => Promise<void> }>;
       openFile: (key: string) => Promise<AsyncIterable<Uint8Array> | undefined>;
       zipper: {
         open: (signal: AbortSignal) => {
@@ -526,4 +529,31 @@ it("出力中の消去による中断理由をZIP処理の失敗で上書きし�
       }
     })(),
   ).rejects.toMatchObject({ name: "ExportAbortedError", reason: "erased" });
+});
+
+it("ZIP処理を開けない場合も開始済みの照合状態を解放する", async () => {
+  const close = vi.fn(async () => {});
+  const { output } = await exportArchive()(
+    {
+      listGuilds: async () => [sampleGuild],
+      async *listPlaceMessageIds() {},
+      readMessage: async () => undefined,
+      exists: async () => true,
+      prepareErasureGuard: async () => ({ check: async () => false, close }),
+      openFile: async () => undefined,
+      zipper: {
+        open() {
+          throw new Error("private path");
+        },
+      },
+    },
+    { mode: "hierarchy", selection: [{ guildId: "1", nodeId: "11" }] },
+  );
+  await expect(
+    (async () => {
+      for await (const _ of output) {
+      }
+    })(),
+  ).rejects.toMatchObject({ name: "ExportAbortedError", reason: "failed" });
+  expect(close).toHaveBeenCalledOnce();
 });

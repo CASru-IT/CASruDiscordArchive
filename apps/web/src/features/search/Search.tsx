@@ -5,7 +5,22 @@ import { CrossfadeText } from "../../components/CrossfadeText";
 import { TextField } from "../../components/TextField";
 import { searchAuthors, searchGateway } from "./gateway";
 import { createSearchNavigation } from "./navigation";
+import type { SearchDraft } from "./types";
 import "./Search.css";
+
+type ScopeRoot = NonNullable<SearchDraft["roots"]>[number];
+type LeavingScope = { root: ScopeRoot; position: number; width: number };
+const sameScope = (a: ScopeRoot, b: ScopeRoot) => a.guildId === b.guildId && a.nodeId === b.nodeId;
+function discardLeaving(items: LeavingScope[], discard: (item: LeavingScope) => boolean) {
+  const removed = items.filter(discard);
+  if (!removed.length) return items;
+  return items
+    .filter((item) => !discard(item))
+    .map((item) => ({
+      ...item,
+      position: item.position - removed.filter((old) => old.position < item.position).length,
+    }));
+}
 
 type Props = {
   guilds: Guild[];
@@ -38,14 +53,19 @@ export function Search({
     }),
   );
   const [view, setView] = useState(nav.snapshot);
-  const [leavingScopes, setLeavingScopes] = useState<
-    { root: NonNullable<typeof view.draft.roots>[number]; position: number; width: number }[]
-  >([]);
+  const [leavingScopes, setLeavingScopes] = useState<LeavingScope[]>([]);
   const [candidateError, setCandidateError] = useState("");
   const list = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const pendingRestore = useRef<{ scrollTop: number; focusedHitId: string | null } | null>(null);
-  const refresh = () => setView(nav.snapshot());
+  const refresh = () => {
+    const next = nav.snapshot();
+    const roots = next.draft.roots ?? [{ guildId: guild.id, nodeId: node.id }];
+    setLeavingScopes((items) =>
+      discardLeaving(items, (item) => roots.some((r) => sameScope(r, item.root))),
+    );
+    setView(next);
+  };
   useEffect(() => {
     nav.setGuilds(guilds);
     const current = nav.snapshot();
@@ -259,17 +279,13 @@ export function Search({
               onAnimationEnd={(event) => {
                 if (leaving && event.target === event.currentTarget)
                   setLeavingScopes((items) =>
-                    items.filter(
-                      (r) => r.root.guildId !== root.guildId || r.root.nodeId !== root.nodeId,
-                    ),
+                    discardLeaving(items, (item) => sameScope(item.root, root)),
                   );
               }}
               onClick={(event) => {
                 const width = event.currentTarget.getBoundingClientRect().width;
                 setLeavingScopes((items) => [
-                  ...items.filter(
-                    (r) => r.root.guildId !== root.guildId || r.root.nodeId !== root.nodeId,
-                  ),
+                  ...discardLeaving(items, (item) => sameScope(item.root, root)),
                   { root, position, width },
                 ]);
                 nav.updateDraft({

@@ -1416,6 +1416,16 @@ export interface paths {
                 content: {
                     "application/json": {
                         /** @enum {string} */
+                        mode: "search";
+                        selection: {
+                            guildId: string;
+                            nodeId: string | null;
+                        }[];
+                        includeThreads?: boolean;
+                        condition: unknown;
+                        includeHistory?: boolean;
+                    } | {
+                        /** @enum {string} */
                         mode: "hierarchy";
                         selection: {
                             guildId: string;
@@ -1470,6 +1480,28 @@ export interface paths {
                 };
                 /** @description Default Response */
                 422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/zip": {
+                            ok: boolean;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/zip": {
+                            ok: boolean;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                504: {
                     headers: {
                         [name: string]: unknown;
                     };

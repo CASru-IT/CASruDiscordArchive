@@ -2754,52 +2754,109 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "required": [
-                  "mode",
-                  "selection"
-                ],
-                "properties": {
-                  "mode": {
-                    "type": "string",
-                    "enum": [
-                      "hierarchy"
-                    ]
-                  },
-                  "selection": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "required": [
-                        "guildId",
-                        "nodeId"
-                      ],
-                      "properties": {
-                        "guildId": {
-                          "type": "string",
-                          "pattern": "^[1-9][0-9]{0,19}$"
-                        },
-                        "nodeId": {
-                          "anyOf": [
-                            {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "mode",
+                      "selection",
+                      "condition"
+                    ],
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "enum": [
+                          "search"
+                        ]
+                      },
+                      "selection": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "guildId",
+                            "nodeId"
+                          ],
+                          "properties": {
+                            "guildId": {
                               "type": "string",
                               "pattern": "^[1-9][0-9]{0,19}$"
                             },
-                            {
-                              "type": "null"
+                            "nodeId": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "pattern": "^[1-9][0-9]{0,19}$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             }
-                          ]
-                        }
+                          },
+                          "additionalProperties": false
+                        },
+                        "minItems": 1
                       },
-                      "additionalProperties": false
+                      "includeThreads": {
+                        "type": "boolean"
+                      },
+                      "condition": {},
+                      "includeHistory": {
+                        "type": "boolean"
+                      }
                     },
-                    "minItems": 1
+                    "additionalProperties": false
                   },
-                  "includeThreads": {
-                    "type": "boolean"
+                  {
+                    "type": "object",
+                    "required": [
+                      "mode",
+                      "selection"
+                    ],
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "enum": [
+                          "hierarchy"
+                        ]
+                      },
+                      "selection": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "guildId",
+                            "nodeId"
+                          ],
+                          "properties": {
+                            "guildId": {
+                              "type": "string",
+                              "pattern": "^[1-9][0-9]{0,19}$"
+                            },
+                            "nodeId": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "pattern": "^[1-9][0-9]{0,19}$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "minItems": 1
+                      },
+                      "includeThreads": {
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false
                   }
-                },
-                "additionalProperties": false
+                ]
               }
             }
           }
@@ -2884,6 +2941,42 @@
             }
           },
           "422": {
+            "description": "Default Response",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "504": {
             "description": "Default Response",
             "content": {
               "application/zip": {

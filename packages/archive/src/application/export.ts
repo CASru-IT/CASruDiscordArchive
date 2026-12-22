@@ -43,6 +43,7 @@ export type ExportPort = {
     check: () => Promise<boolean>;
     close: () => Promise<void>;
     ids?: () => AsyncIterable<string>;
+    select?: (ids: AsyncIterable<string>) => Promise<void>;
   }>;
   openFile: (key: string) => Promise<Bytes | undefined>;
   zipper: Zipper;
@@ -52,7 +53,7 @@ export type ExportPort = {
 // reject, not return no candidates, when the conditions are refused or time out.
 export type ExportSearch = (
   places: CapturePlace[],
-) => Promise<{ indexPending: boolean; ids: AsyncIterable<string> }>;
+) => Promise<{ indexPending: boolean; ids: AsyncIterable<string>; candidates?: boolean }>;
 export type ExportRequest = { selection: Selection[]; includeThreads?: boolean } & (
   | { mode: "hierarchy" }
   | { mode: "search"; search: ExportSearch }
@@ -239,22 +240,47 @@ export async function exportArchive(
   const { places, unknown } = searchScope(await port.listGuilds(), selection, { includeThreads });
   if (unknown.length) throw new ExportScopeError("unknown", unknown);
   // No places never means "everywhere".
-  let found = { indexPending: false, ids: nothing() as AsyncIterable<string> };
+  let found: { indexPending: boolean; ids: AsyncIterable<string>; candidates?: boolean } = {
+    indexPending: false,
+    ids: nothing(),
+  };
   if (places.length)
     found =
       request.mode === "search"
         ? await request.search(places)
         : { indexPending: false, ids: port.listPlaceMessageIds(places) };
   const { ids, indexPending } = found;
+  const closeCandidates = async () => {
+    if (found.candidates) await ids[Symbol.asyncIterator]().return?.();
+  };
+  if (signal?.aborted) {
+    await closeCandidates();
+    throw new ExportAbortedError("cancelled");
+  }
+  const abandonCandidates = () => {
+    void closeCandidates().catch(() => {});
+  };
+  if (found.candidates) signal?.addEventListener("abort", abandonCandidates, { once: true });
 
   async function* output() {
+    signal?.removeEventListener("abort", abandonCandidates);
     let guard: Awaited<ReturnType<NonNullable<ExportPort["prepareErasureGuard"]>>> | undefined;
     try {
       guard = await port.prepareErasureGuard?.(places, signal);
-    } catch {
-      throw new ExportAbortedError(signal?.aborted ? "cancelled" : "failed");
+      if (found.candidates) {
+        if (!guard?.select || !guard.ids) throw new Error("検索対象の照合がありません");
+        await guard.select(ids);
+        if (await guard.check()) throw new ExportAbortedError("erased");
+      }
+    } catch (error) {
+      await closeCandidates();
+      await guard?.close();
+      throw error instanceof ExportAbortedError
+        ? error
+        : new ExportAbortedError(signal?.aborted ? "cancelled" : "failed");
     }
     if (signal?.aborted) {
+      await closeCandidates();
       await guard?.close();
       throw new ExportAbortedError("cancelled");
     }
@@ -279,14 +305,15 @@ export async function exportArchive(
         for (const id of sent) if (!(await port.exists(id))) throw new ExportAbortedError("erased");
       }
     }
+    const snapshotIds = !!guard?.ids && (request.mode === "hierarchy" || !!found.candidates);
     const writing = compose(
       port,
       zip,
-      request.mode === "hierarchy" && guard?.ids ? guard.ids() : ids,
+      snapshotIds && guard?.ids ? guard.ids() : ids,
       request,
       { places, indexPending },
       sent,
-      request.mode === "hierarchy" && !!guard?.ids,
+      snapshotIds,
       confirm,
     ).catch(async (error: unknown) => {
       // Storage, DB and process errors can contain paths, keys or post contents.

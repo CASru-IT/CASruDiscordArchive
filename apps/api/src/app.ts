@@ -65,7 +65,11 @@ type Runtime = {
   exportArchive: (
     input: Static<typeof exportRequest>,
     signal: AbortSignal,
-  ) => Promise<{ kind: "stream"; output: Bytes } | { kind: "unknown"; unknown: Selection[] }>;
+  ) => Promise<
+    | { kind: "stream"; output: Bytes }
+    | { kind: "unknown"; unknown: Selection[] }
+    | { kind: "error"; status: 422 | 503 | 504 }
+  >;
   simulate: import("@casru/simulator").Simulate;
   db: Database;
   passwordHash: string;
@@ -451,6 +455,8 @@ export async function buildApp(runtime?: Runtime) {
           200: t.Unsafe<Readable>({ type: "string", format: "binary" }),
           400: ok,
           422: ok,
+          503: ok,
+          504: ok,
           ...authErrors,
         },
         produces: ["application/zip"],
@@ -463,6 +469,7 @@ export async function buildApp(runtime?: Runtime) {
       });
       const result = await getRuntime().exportArchive(req.body, disconnected.signal);
       if (result.kind === "unknown") return reply.code(422).send({ ok: false });
+      if (result.kind === "error") return reply.code(result.status).send({ ok: false });
       return (
         reply
           .type("application/zip")

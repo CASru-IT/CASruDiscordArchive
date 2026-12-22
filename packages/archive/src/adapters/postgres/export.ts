@@ -87,6 +87,7 @@ export async function prepareExportGuard(
     if (released) return;
     released = true;
     try {
+      await connection`drop table if exists pg_temp.export_selection`;
       await connection`drop table if exists pg_temp.export_snapshot`;
     } finally {
       connection.release();
@@ -119,8 +120,45 @@ export async function prepareExportGuard(
     throw error;
   }
   let erased = false;
+  let selected = false;
   return {
+    async select(candidates: AsyncIterable<string>) {
+      await connection`create temporary table export_selection (id text primary key, rank bigint not null) on commit preserve rows`.signal(
+        signal,
+      );
+      let rank = 0;
+      let batch: string[] = [];
+      async function insert() {
+        if (!batch.length) return;
+        await connection`insert into export_selection (id, rank)
+          select s.id, ${rank}::bigint + c.ordinality from jsonb_array_elements_text(${JSON.stringify(batch)}::jsonb) with ordinality as c(id, ordinality)
+          join export_snapshot s on s.id = c.id on conflict (id) do nothing`.signal(signal);
+        rank += batch.length;
+        batch = [];
+      }
+      for await (const id of candidates) {
+        batch.push(id);
+        if (batch.length === pageSize) await insert();
+      }
+      await insert();
+      await connection`create index on export_selection (rank)`.signal(signal);
+      selected = true;
+    },
     async *ids() {
+      if (selected) {
+        let after = "0";
+        for (;;) {
+          const rows = await connection<
+            { id: string; rank: string }[]
+          >`select id, rank::text as rank from export_selection
+            where export_selection.rank > ${after}::bigint order by export_selection.rank limit ${pageSize}`.signal(
+            signal,
+          );
+          for (const row of rows) yield row.id;
+          if (rows.length < pageSize) return;
+          after = rows.at(-1)!.rank;
+        }
+      }
       let last: { place: string; at: string; id: string } | undefined;
       for (;;) {
         const rows: { place: string; at: string; id: string }[] = last
@@ -146,11 +184,18 @@ export async function prepareExportGuard(
         );
       const current = BigInt(rows[0]?.count ?? "0");
       if (current === verified) return false;
-      const found = await connection`select exists (
-        select 1 from export_snapshot s left join messages m on m.id = s.id
-        where m.id is null or m.generation <> s.generation
-          or exists (select 1 from blocked_messages b where b.message_id = m.id and b.guild_id = m.guild_id)
-      ) as erased`.signal(signal);
+      const found = selected
+        ? await connection`select exists (
+            select 1 from export_selection e join export_snapshot s on s.id = e.id
+            left join messages m on m.id = s.id
+            where m.id is null or m.generation <> s.generation
+              or exists (select 1 from blocked_messages b where b.message_id = m.id and b.guild_id = m.guild_id)
+          ) as erased`.signal(signal)
+        : await connection`select exists (
+            select 1 from export_snapshot s left join messages m on m.id = s.id
+            where m.id is null or m.generation <> s.generation
+              or exists (select 1 from blocked_messages b where b.message_id = m.id and b.guild_id = m.guild_id)
+          ) as erased`.signal(signal);
       erased = !!found[0]?.erased;
       verified = current;
       return erased;

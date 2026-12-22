@@ -204,7 +204,7 @@ it("検索条件とスレッド・履歴指定を全ページZIP出力へ渡す"
       cookies: { casru_session_8123: "synthetic" },
       payload,
     });
-    expect(response.statusCode).toBe(200);
+    expect(response.statusCode, response.body).toBe(200);
     expect(received).toEqual(payload);
   } finally {
     await app.close();

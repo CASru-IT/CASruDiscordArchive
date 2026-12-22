@@ -431,3 +431,29 @@ Then("書き出しの通信も保存も行われない", async ({ page }) => {
   expect((pending as any).get(page).requests).toEqual([]);
   expect(await page.evaluate(() => (window as any).__archivePicker)).toMatchObject({ committed: false, bytes: [], opened: false });
 });
+
+When("書き出しで閉じたカテゴリを選び、右設定を閉じて再び開く", async ({ page }) => {
+  await mode(page, "書き出し");
+  await button(page, "コミュニティを閉じる").click();
+  await check(page, "コミュニティ", "書き出す").check();
+  await button(page, "保存設定を閉じる").click();
+  await expect(page.locator('.target-check').filter({ has: page.locator('input[aria-label="コミュニティを書き出す"]') })).toHaveAttribute("inert", "");
+  await button(page, "コミュニティ").click();
+});
+Then("カテゴリの選択は保たれ、閉じた右設定ではチェックを操作できない", async ({ page }) => {
+  await expect(check(page, "コミュニティ", "書き出す")).toBeChecked();
+});
+Then("3つのモードを連続して切り替えても選択とフォーカスを保ち、動きの軽減時にも操作できる", async ({ page }) => {
+  for (const name of ["保存設定", "手動取得", "書き出し"] as const) {
+    await button(page, name).focus();
+    await page.keyboard.press("Enter");
+    await expect(button(page, name)).toBeFocused();
+    await expect(button(page, name)).toHaveAttribute("aria-pressed", "true");
+  }
+  await expect(check(page, "コミュニティ", "書き出す")).toBeChecked();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await button(page, "手動取得").click();
+  await button(page, "書き出し").click();
+  await expect(check(page, "コミュニティ", "書き出す")).toBeChecked();
+  await expectReducedMotion(settings(page));
+});

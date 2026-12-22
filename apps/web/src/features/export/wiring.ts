@@ -29,13 +29,23 @@ export function createExportController({
       ...(fetcher ? { fetcher } : {}),
     }),
   });
+  let picking = false;
   return {
-    snapshot: exporter.snapshot,
+    snapshot: () => ({ ...exporter.snapshot(), pending: picking || exporter.snapshot().pending }),
+    beginPicking() {
+      if (picking || exporter.snapshot().pending || exporter.snapshot().problem) return false;
+      picking = true;
+      onChange();
+      return true;
+    },
+    cancelPicking() { picking = false; onChange(); },
     toggle(guildId: string, nodeId: string | null) {
+      if (picking) return;
       exporter.toggle(guildId, nodeId);
       onChange();
     },
     async start() {
+      picking = false;
       const task = exporter.start();
       onChange();
       try {
@@ -45,6 +55,7 @@ export function createExportController({
       }
     },
     invalidateSession() {
+      picking = false;
       exporter.invalidateSession();
       onChange();
     },

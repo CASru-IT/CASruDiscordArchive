@@ -1,5 +1,5 @@
 import type { Channel, Guild } from "@casru/api-client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ApiError, api } from "./client";
 import { ToastRegion } from "./components/Toast";
@@ -14,6 +14,8 @@ import { createRequestScope } from "./requestScope";
 import "./styles.css";
 
 function App() {
+  const exportInvalidation = useRef<(() => void) | null>(null);
+  const registerExport = useCallback((fn: (() => void) | null) => { exportInvalidation.current = fn; }, []);
   const [guilds, setGuilds] = useState<Guild[] | null>();
   const [selected, setSelected] = useState(() => location.hash.slice(1));
   const [open, setOpen] = useState(true);
@@ -24,6 +26,7 @@ function App() {
   const [session] = useState(createRequestScope);
   const [guildRequests] = useState(createRequestScope);
   const endSession = useCallback(() => {
+    exportInvalidation.current?.();
     session.invalidate();
     setBusy(false);
     setGuilds(null);
@@ -131,7 +134,7 @@ function App() {
   return (
     <ToastRegion location={selected}>
       <BackfillProvider guilds={guilds ?? []} open={open} fail={fail} refresh={refresh}>
-        <ExportProvider guilds={guilds ?? []} fail={fail}>
+        <ExportProvider guilds={guilds ?? []} fail={fail} register={registerExport}>
         <div className="workspace enter" data-panel={open}>
           {servers}
           <Channels

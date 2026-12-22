@@ -400,6 +400,10 @@ it("PIT取得中の切断を伝え、取得が完了したPITを閉じる", asyn
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
+  let started!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    started = resolve;
+  });
   let observed: AbortSignal | undefined;
   const closed: string[] = [];
   const { ports } = prepare();
@@ -407,6 +411,7 @@ it("PIT取得中の切断を伝え、取得が完了したPITを閉じる", asyn
     ...ports.index,
     open: async (signal?: AbortSignal) => {
       observed = signal;
+      started();
       await gate;
       return "opened";
     },
@@ -421,6 +426,7 @@ it("PIT取得中の切断を伝え、取得が完了したPITを閉じる", asyn
     }
   ).candidates;
   const pending = candidates(query, controller.signal);
+  await waiting;
   controller.abort();
   release();
   expect((await pending).ok).toBe(false);

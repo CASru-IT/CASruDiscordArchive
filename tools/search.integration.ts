@@ -610,6 +610,44 @@ try {
     inflectedRecords.map((record) => record.id),
     ["97999"],
   );
+  // 一致が過去版だけにある場合も、一覧とZIPで履歴指定を共有する。
+  await apiWrite(project(await readForIndex(db, "9613")), ++sequence);
+  const historyScope = { selection: [channel(b)], includeThreads: false };
+  const historyCondition = { type: "text", value: "花見" };
+  for (const includeHistory of [false, true]) {
+    const searchResponse = await fetch("http://127.0.0.1:3000/api/search", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-casru": "1", cookie },
+      body: JSON.stringify({ scope: historyScope, condition: historyCondition, includeHistory }),
+    });
+    assert.equal(searchResponse.status, 200);
+    const result = (await searchResponse.json()) as { hits: { id: string }[] };
+    const exportResponse = await fetch("http://127.0.0.1:3000/api/exports", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-casru": "1", cookie },
+      body: JSON.stringify({
+        mode: "search",
+        ...historyScope,
+        condition: historyCondition,
+        includeHistory,
+      }),
+    });
+    assert.equal(exportResponse.status, 200);
+    const historyZip = parseZip64(Buffer.from(await exportResponse.arrayBuffer()));
+    const records = JSON.parse(historyZip.get("messages.json")?.toString() ?? "[]") as {
+      id: string;
+      versions: unknown[];
+    }[];
+    assert.deepEqual(
+      records.map((record) => record.id),
+      result.hits.map((hit) => hit.id),
+    );
+    assert.deepEqual(
+      records.map((record) => record.id),
+      includeHistory ? ["9613"] : [],
+    );
+    if (includeHistory) assert.equal(records[0]?.versions.length, 2);
+  }
   console.log("OK: real Kuromoji search pages and ZIP contain the same records in order");
 
   const open = await page(criteria(mixed));

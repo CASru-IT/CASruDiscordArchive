@@ -15,6 +15,7 @@ export {
   erasureGuard,
   exportMessageExists,
   listExportMessageIds,
+  prepareExportGuard,
   readForExport,
 } from "./export.js";
 export { completeFiles, findFile, getPolicy, recoverFiles, setPolicy } from "./files.js";

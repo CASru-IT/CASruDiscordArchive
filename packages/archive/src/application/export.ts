@@ -36,6 +36,11 @@ export type ExportPort = {
   exists: (id: string) => Promise<boolean>;
   // Replaces one `exists` query per sent post. Receives every post sent so far on each call.
   anyErased?: (ids: ReadonlySet<string>) => Promise<boolean>;
+  prepareErasureGuard?: (places: CapturePlace[]) => Promise<{
+    check: () => Promise<boolean>;
+    close: () => Promise<void>;
+    ids?: () => AsyncIterable<string>;
+  }>;
   openFile: (key: string) => Promise<Bytes | undefined>;
   zipper: Zipper;
   now?: () => Date;
@@ -130,26 +135,29 @@ async function compose(
   request: ExportRequest,
   scope: { places: CapturePlace[]; indexPending: boolean },
   sent: Set<string>,
+  snapshotIds: boolean,
   confirm: () => Promise<void>,
 ) {
-  // Only IDs and the attachments still to be copied stay in memory, never bodies or file contents.
+  // Retain only attachment metadata; the scoped snapshot itself stays in PostgreSQL.
   const files: SavedFile[] = [];
   const missing: MissingFile[] = [];
   let fileCount = 0;
+  let messageCount = 0;
 
   async function* messages() {
     yield Buffer.from("[");
     let separator = "";
     for await (const id of ids) {
-      if (sent.has(id)) continue;
+      if (!snapshotIds && sent.has(id)) continue;
       const post = await port.readMessage(id);
       if (!post) {
         // A search index may still list posts erased before the export. None of it has been sent.
         if (request.mode === "search") continue;
         throw new ExportAbortedError("erased");
       }
-      // Join the checked set first, so an erasure after the read is noticed before sending.
-      sent.add(id);
+      // The legacy guard checks sent IDs; scoped snapshots are unique and checked by PostgreSQL.
+      if (!snapshotIds) sent.add(id);
+      messageCount++;
       await confirm();
       for (const { id: fileId, name, status, key } of filesOf(post)) {
         if (status === "saved" && key) files.push({ messageId: id, id: fileId, name, key });
@@ -206,7 +214,7 @@ async function compose(
       places,
       complete: !indexPending && !missing.length,
       indexPending,
-      messageCount: sent.size,
+      messageCount,
       fileCount,
       missingAttachments: missing,
     }),
@@ -237,29 +245,54 @@ export async function exportArchive(
   const { ids, indexPending } = found;
 
   async function* output() {
+    let guard: Awaited<ReturnType<NonNullable<ExportPort["prepareErasureGuard"]>>> | undefined;
+    try {
+      guard = await port.prepareErasureGuard?.(places);
+    } catch {
+      throw new ExportAbortedError(signal?.aborted ? "cancelled" : "failed");
+    }
+    if (signal?.aborted) {
+      await guard?.close();
+      throw new ExportAbortedError("cancelled");
+    }
     const abandoned = new AbortController();
-    const zip = port.zipper.open(
-      signal ? AbortSignal.any([signal, abandoned.signal]) : abandoned.signal,
-    );
+    let zip: ZipSession;
+    try {
+      zip = port.zipper.open(
+        signal ? AbortSignal.any([signal, abandoned.signal]) : abandoned.signal,
+      );
+    } catch {
+      await guard?.close();
+      throw new ExportAbortedError(signal?.aborted ? "cancelled" : "failed");
+    }
     let failure: ExportAbortedError | undefined;
     const sent = new Set<string>();
     async function confirm() {
-      if (port.anyErased) {
+      if (guard) {
+        if (await guard.check()) throw new ExportAbortedError("erased");
+      } else if (port.anyErased) {
         if (await port.anyErased(sent)) throw new ExportAbortedError("erased");
       } else {
         for (const id of sent) if (!(await port.exists(id))) throw new ExportAbortedError("erased");
       }
     }
-    const writing = compose(port, zip, ids, request, { places, indexPending }, sent, confirm).catch(
-      async (error: unknown) => {
-        // Storage, DB and process errors can contain paths, keys or post contents.
-        failure ??=
-          error instanceof ExportAbortedError
-            ? error
-            : new ExportAbortedError(signal?.aborted ? "cancelled" : "failed");
-        await zip.abort(failure);
-      },
-    );
+    const writing = compose(
+      port,
+      zip,
+      request.mode === "hierarchy" && guard?.ids ? guard.ids() : ids,
+      request,
+      { places, indexPending },
+      sent,
+      request.mode === "hierarchy" && !!guard?.ids,
+      confirm,
+    ).catch(async (error: unknown) => {
+      // Storage, DB and process errors can contain paths, keys or post contents.
+      failure ??=
+        error instanceof ExportAbortedError
+          ? error
+          : new ExportAbortedError(signal?.aborted ? "cancelled" : "failed");
+      await zip.abort(failure);
+    });
     try {
       for await (const chunk of zip.output) {
         await confirm();
@@ -273,7 +306,11 @@ export async function exportArchive(
       failure ??= new ExportAbortedError(signal?.aborted ? "cancelled" : "failed");
     } finally {
       abandoned.abort();
-      await writing;
+      try {
+        await writing;
+      } finally {
+        await guard?.close();
+      }
     }
     if (failure) throw failure;
   }

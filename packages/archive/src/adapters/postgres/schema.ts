@@ -21,6 +21,7 @@ export const messages = pgTable(
   "messages",
   {
     id: text().primaryKey(),
+    generation: uuid("generation").notNull().defaultRandom(),
     guildId: text("guild_id").notNull(),
     channelId: text("channel_id").notNull(),
     author: text().notNull(),

@@ -12,6 +12,7 @@ import {
   indexPending,
   listExportMessageIds,
   pendingRemovals,
+  prepareExportGuard,
   readForExport,
   retryRemovals,
   setPolicy,
@@ -60,6 +61,26 @@ const app = await buildApp({
           readMessage: (id) => readForExport(db, id),
           exists: (id) => exportMessageExists(db, id),
           anyErased: erasureGuard(db),
+          prepareErasureGuard: async (places) => {
+            const client = connect().sql;
+            try {
+              const guard = await prepareExportGuard(client, places);
+              return {
+                check: guard.check,
+                ids: guard.ids,
+                close: async () => {
+                  try {
+                    await guard.close();
+                  } finally {
+                    await client.end();
+                  }
+                },
+              };
+            } catch (error) {
+              await client.end();
+              throw error;
+            }
+          },
           openFile: (key) => storage.read(key),
           zipper,
         },

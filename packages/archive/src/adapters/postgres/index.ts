@@ -76,6 +76,23 @@ export async function persist(
   );
   return { status, transfers };
 }
+type TimelineRow = {
+  id: string;
+  author: string;
+  referenceKind: "reply" | "forward" | null;
+  referenceTarget: { guildId: string; channelId: string; id: string } | null;
+  createdAt: Date;
+  deletedAt: Date | null;
+  content: string;
+  edited: boolean;
+};
+export function timeline(db: Database, guildId: string, channelId: string): Promise<TimelineRow[]>;
+export function timeline(
+  db: Database,
+  guildId: string,
+  channelId: string,
+  around: string | undefined,
+): Promise<TimelineRow[] | null>;
 export async function timeline(db: Database, guildId: string, channelId: string, around?: string) {
   const target = around
     ? (

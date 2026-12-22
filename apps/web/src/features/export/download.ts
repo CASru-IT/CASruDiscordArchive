@@ -7,6 +7,7 @@ export type ArchiveSink = {
 export async function receiveArchive(
   response: Response,
   open: () => Promise<ArchiveSink>,
+  signal?: AbortSignal,
 ): Promise<"saved" | "interrupted" | "unknown" | "unavailable" | "unauthorized"> {
   if (response.status === 401 || response.status === 403) return "unauthorized";
   if (response.status === 422) return "unknown";
@@ -21,11 +22,16 @@ export async function receiveArchive(
   const reader = response.body.getReader();
   try {
     sink = await open();
+    const checkAbort = () => { if (signal?.aborted) throw new DOMException("Aborted", "AbortError"); };
+    checkAbort();
     while (true) {
+      checkAbort();
       const chunk = await reader.read();
+      checkAbort();
       if (chunk.done) break;
       await sink.write(chunk.value);
     }
+    checkAbort();
     await sink.close();
     return "saved";
   } catch {

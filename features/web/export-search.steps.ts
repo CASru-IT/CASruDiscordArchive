@@ -51,7 +51,7 @@ async function searchAll(demo: Demo, criteria: Criteria) {
 const searchBar = (page: Page) => page.getByRole("combobox", { name: "投稿を検索" });
 const candidates = (page: Page) => page.getByRole("listbox", { name: "検索候補" });
 const results = (page: Page) => page.getByRole("region", { name: "検索結果" });
-const hits = (page: Page) => results(page).locator("[data-message-id]");
+const hits = (page: Page) => results(page).locator("[data-hit]");
 type Pick = { typed: string; has: RegExp; not?: RegExp };
 type Search = { server: string; channel: string; picks?: Pick[]; term: string };
 
@@ -84,7 +84,7 @@ async function shownIds(page: Page, count: number) {
   }
   await expect(next).toHaveCount(0);
   const shown = await hits(page).evaluateAll((rows) =>
-    rows.map((row) => row.getAttribute("data-message-id")),
+    rows.map((row) => row.getAttribute("data-hit")),
   );
   return shown.sort();
 }

@@ -51,6 +51,8 @@ type ExportContext = {
     entries: Map<string, Buffer>;
   };
   errors: unknown[];
+  pitClosed?: boolean;
+  guardClosed?: boolean;
   candidates?: string[];
   searchPlaces?: CapturePlace[];
   searchCalls: number;
@@ -270,6 +272,7 @@ async function runExport(
     onReadMessage?: (id: string) => Promise<void> | void;
     onOpenFile?: (key: string) => Promise<void> | void;
     snapshot?: boolean;
+    onGuardClose?: () => void;
   },
 ) {
   const exportArchive = requireExportArchive();
@@ -326,7 +329,9 @@ async function runExport(
                     ([id, record]) =>
                       (!selected || selected.includes(id)) && state.records.get(id) !== record,
                   ),
-                close: async () => {},
+                close: async () => {
+                  options?.onGuardClose?.();
+                },
               };
             },
           }
@@ -1406,3 +1411,68 @@ When(
     }
   },
 );
+
+When("検索の「{word}」で受信側が切断する", async ({ archiveExport }, stage: string) => {
+  const state = archiveExport.state as ExportContext;
+  const controller = new AbortController();
+  try {
+    await runExport(
+      state,
+      {
+        mode: "search",
+        selection: [{ guildId: "1", nodeId: "11" }],
+        search: async () => {
+          if (stage === "PIT取得中") {
+            controller.abort();
+            return {
+              candidates: true,
+              indexPending: false,
+              ids: {
+                [Symbol.asyncIterator]() {
+                  return {
+                    next: async () => ({ done: true as const, value: undefined }),
+                    return: async () => {
+                      state.pitClosed = true;
+                      return { done: true as const, value: undefined };
+                    },
+                  };
+                },
+              },
+            };
+          }
+          return {
+            candidates: true,
+            indexPending: false,
+            ids: (async function* () {
+              try {
+                yield "1040";
+                controller.abort();
+                throw Error("cancelled");
+              } finally {
+                state.pitClosed = true;
+              }
+            })(),
+          };
+        },
+      },
+      {
+        snapshot: true,
+        signal: controller.signal,
+        onGuardClose: () => {
+          state.guardClosed = true;
+        },
+      },
+    );
+  } catch (error) {
+    state.errors.push(error);
+  }
+});
+
+Then("検索PITとDBの一時状態が解放されZIPは起動しない", ({ archiveExport }) => {
+  const state = archiveExport.state as ExportContext;
+  expect(state.errors).toHaveLength(1);
+  expect(state.errors[0]).toMatchObject({ name: "ExportAbortedError", reason: "cancelled" });
+  expect(state.pitClosed).toBe(true);
+  expect(state.guardClosed).toBe(true);
+  expect(state.zip.opened).toBe(0);
+});

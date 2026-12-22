@@ -98,7 +98,9 @@ export function Timeline({
       }
     };
     const userInteraction = (event: Event) => {
-      if (!event.isTrusted) return;
+      // Only a loaded conversation has a position the user can override.
+      if (!event.isTrusted || !element.querySelector('[data-highlighted="true"]')) return;
+      if (event.type === "focusin" && event.target === element) return;
       if (
         event instanceof KeyboardEvent &&
         !["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)
@@ -107,7 +109,7 @@ export function Timeline({
       userMoved.current = true;
       expanding = false;
     };
-    const interactions = ["wheel", "pointerdown", "touchstart", "keydown"] as const;
+    const interactions = ["wheel", "pointerdown", "touchstart", "keydown", "focusin"] as const;
     for (const event of interactions) element.addEventListener(event, userInteraction, true);
     observer.observe(element);
     element.addEventListener("transitionrun", transitionRun);

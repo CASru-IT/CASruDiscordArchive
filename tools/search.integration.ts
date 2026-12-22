@@ -603,13 +603,13 @@ try {
     [scope, { type: "not-a-condition" }],
     [{ selection: [{ guildId: a, nodeId: `${a}4` }], includeThreads: false }, condition],
   ] as const) {
-    const headers = { "content-type": "application/json", "x-casru": "1", cookie };
-    const listResponse = await fetch("http://127.0.0.1:3000/api/search", {
+    const headers: Record<string, string> = { "content-type": "application/json", "x-casru": "1", cookie };
+    const listResponse: Response = await fetch("http://127.0.0.1:3000/api/search", {
       method: "POST",
       headers,
       body: JSON.stringify({ scope: testScope, condition: testCondition }),
     });
-    const zipResponse = await fetch("http://127.0.0.1:3000/api/exports", {
+    const zipResponse: Response = await fetch("http://127.0.0.1:3000/api/exports", {
       method: "POST",
       headers,
       body: JSON.stringify({ mode: "search", ...testScope, condition: testCondition }),

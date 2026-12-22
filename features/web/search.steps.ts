@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { fetchHistory, request, signIn } from "../deployment.ts";
+import { fetchHistory, query, request, signIn } from "../deployment.ts";
 import { Then, When } from "../fixtures.ts";
 import { button, expectReducedMotion, modal, open } from "./interaction.ts";
 import { choose, settings } from "./settings.steps.ts";
@@ -128,6 +128,14 @@ When("保存済みの投稿を検索して結果一覧の途中から該当投�
   await choose(page, "雑談");
   await expect(page.getByRole("article")).toHaveCount(count);
 
+  await expect
+    .poll(() =>
+      query(
+        demo,
+        "select initialized::text || '|' || (select count(*) from search_outbox)::text from search_indexes where state='active'",
+      ),
+    )
+    .toBe("true|0");
   const term = await displayedTerm(page);
   await search(page, term);
   await expect(hit(page, term).first()).toBeVisible();
@@ -183,8 +191,16 @@ Then("動きを減らす設定で検索結果と会話を往復しても演出�
   await expectReducedMotion(page.getByRole("main"));
 });
 
-When("検索結果から開いた投稿を削除確定して結果一覧へ戻る", async ({ page }) => {
+When("検索結果から開いた投稿を削除確定して結果一覧へ戻る", async ({ page, demo }) => {
   await sendPost(page, "議事録");
+  await expect
+    .poll(() =>
+      query(
+        demo,
+        "select initialized::text || '|' || (select count(*) from search_outbox)::text from search_indexes where state='active'",
+      ),
+    )
+    .toBe("true|0");
   const term = await displayedTerm(page);
   await search(page, term);
   await expect(hit(page, term)).toHaveCount(1);
@@ -205,9 +221,17 @@ Then("消去した投稿は結果一覧に残らず、残りの操作へフォ�
   await expect(searchBar(page)).toBeFocused();
 });
 
-When("検索結果を表示したままログアウトする", async ({ page }) => {
+When("検索結果を表示したままログアウトする", async ({ page, demo }) => {
   // The erased post was the only result, so show another one before leaving.
   await sendPost(page, "お知らせ");
+  await expect
+    .poll(() =>
+      query(
+        demo,
+        "select initialized::text || '|' || (select count(*) from search_outbox)::text from search_indexes where state='active'",
+      ),
+    )
+    .toBe("true|0");
   const term = await displayedTerm(page);
   await search(page, term);
   await expect(hit(page, term)).toHaveCount(1);

@@ -44,6 +44,11 @@ export function createExportController({
       exporter.toggle(guildId, nodeId);
       onChange();
     },
+    clearSelection() {
+      if (picking || exporter.snapshot().pending) return;
+      for (const item of exporter.snapshot().selection) exporter.toggle(item.guildId, item.nodeId);
+      onChange();
+    },
     async start() {
       picking = false;
       const task = exporter.start();

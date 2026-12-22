@@ -1,10 +1,16 @@
 import { CrossfadeText } from "../../components/CrossfadeText";
+import { useExport } from "./ExportContext";
 import type { ExportView } from "./contract";
 
 type Props = {
   view: ExportView;
   start: () => void;
 };
+
+function ClearSelection({ pending }: { pending: boolean }) {
+  const { exporter } = useExport();
+  return <button type="button" disabled={pending} onClick={() => exporter.clearSelection()}>選択を解除</button>;
+}
 
 export function ExportPanel({ view, start }: Props) {
   return (
@@ -21,6 +27,7 @@ export function ExportPanel({ view, start }: Props) {
           ))}
         </ul>
         {view.problem && <p>{view.problem}</p>}
+        {view.problem && view.selection.length > 0 && <ClearSelection pending={view.pending} />}
         {view.caution && <p>{view.caution}</p>}
         <button type="button" disabled={view.pending || !!view.problem} onClick={start}>
           <CrossfadeText>{view.pending ? "書き出し中…" : "ZIPを保存"}</CrossfadeText>

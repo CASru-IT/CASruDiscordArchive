@@ -332,3 +332,33 @@ Then("投稿の読み込み中と分かり、応答後に該当投稿が表示�
   await expect(highlighted(page)).toContainText(opened(page).term);
   await expect(backToResults(page)).toBeVisible();
 });
+
+When("二件の投稿を検索し一件を開いてから別の投稿を消去する", async ({ page, demo }) => {
+  await sendPost(page, "議事録");
+  await button(page, "模擬投稿を送る").click();
+  await expect(page.getByRole("article")).toHaveCount(2);
+  await expect
+    .poll(() =>
+      query(
+        demo,
+        "select initialized::text || '|' || (select count(*) from search_outbox)::text from search_indexes where state='active'",
+      ),
+    )
+    .toBe("true|0");
+  const term = await displayedTerm(page);
+  await search(page, term);
+  const target = hit(page, term).first();
+  await expect(target).toBeVisible();
+  await target.click();
+  await expect(highlighted(page)).toHaveCount(1);
+  const other = page.locator('article[data-highlighted="false"]').first();
+  await other.getByRole("button", { name: "投稿を削除" }).click();
+  await modal(page).getByRole("button", { name: "削除する", exact: true }).click();
+  await expect(modal(page)).toHaveCount(0);
+});
+Then("開いた投稿の強調は残り、検索終了後は強調が解除される", async ({ page }) => {
+  await expect(highlighted(page)).toHaveCount(1);
+  await backToResults(page).click();
+  await button(page, "検索を閉じる").click();
+  await expect(highlighted(page)).toHaveCount(0);
+});

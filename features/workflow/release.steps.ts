@@ -10,12 +10,21 @@ Then("配布用の書込権限はタグの検証に成功した後だけ使え�
   const dir = ".github/workflows";
   const publishing = readdirSync(dir)
     .filter((f) => /\.ya?ml$/.test(f))
-    .map((f) => parse(readFileSync(dir + "/" + f, "utf8")))
+    .map((f) => parse(readFileSync(`${dir}/${f}`, "utf8")))
     .filter((w) => Object.values(w.jobs).some((j: any) => j.permissions?.packages === "write"));
   expect(publishing).toHaveLength(1);
   const workflow = publishing[0];
   expect(workflow.on).toEqual({ push: { tags: ["v*"] } });
-  expect(workflow.permissions.contents).toBe("read");
+  expect(workflow.permissions).toEqual({ contents: "read", actions: "read" });
+  expect(workflow.jobs.verify.permissions).toBeUndefined();
+  expect(workflow.jobs.verify["continue-on-error"]).toBeUndefined();
+  expect(workflow.jobs.publish.permissions.contents).toBe("write");
+  expect(workflow.concurrency).toEqual({ group: "archive-release", "cancel-in-progress": false });
+  expect(
+    workflow.jobs.verify.steps.find((step: { run?: string }) =>
+      step.run?.includes("node tools/release.ts verify"),
+    ),
+  ).toEqual({ run: "node tools/release.ts verify", env: { GH_TOKEN: "${{ github.token }}" } });
   expect(workflow.jobs.verify.if).toContain("github.event.created");
   expect(workflow.jobs.verify.if).toContain("!github.event.deleted");
   expect(workflow.jobs.verify.permissions?.packages).not.toBe("write");
@@ -49,10 +58,20 @@ Then("mainの同じコミットで全体検査に成功した未配布の版だ�
     "integration-2/2",
     "dev-verify",
   ]
-    .map((s) => "validate (" + s + ")")
+    .map((s) => `validate (${s})`)
     .concat("pr-ci")
     .map((name) => ({ name, conclusion: "success" }));
   const input = { tag, sha, tagSha: sha, onMain: true, versions: [] as string[], run, jobs };
+  expect(() =>
+    gate({ ...input, jobs: [...jobs, { name: "coverage", conclusion: "skipped" }] }),
+  ).not.toThrow();
+  for (const job of jobs) {
+    expect(() => gate({ ...input, jobs: jobs.filter((j) => j !== job) })).toThrow();
+    for (const conclusion of ["failure", "skipped", "cancelled"])
+      expect(() =>
+        gate({ ...input, jobs: jobs.map((j) => (j === job ? { ...j, conclusion } : j)) }),
+      ).toThrow();
+  }
   for (const valid of [tag, "v0.1.0", "v2.0.0-rc.1"])
     expect(() => gate({ ...input, tag: valid })).not.toThrow();
   for (const invalid of [
@@ -89,14 +108,14 @@ Then("未変更のイメージを再検証して再利用し、不正な参照�
   const refs = Object.fromEntries(
     services.map((name, i) => [
       name,
-      "ghcr.io/" + repository + "/" + name + "@sha256:" + String(i + 1).repeat(64),
+      `ghcr.io/${repository}/${name}@sha256:${String(i + 1).repeat(64)}`,
     ]),
   );
   const input = {
     sha,
     tag,
     repository,
-    migrations: ["0001.sql:" + "a".repeat(64)],
+    migrations: [`0001.sql:${"a".repeat(64)}`],
     compatibility: { db: 1, attachments: 1, protocol: 1 },
   };
   const previous = manifest({ ...input, tag: "v1.2.2", sha: "b".repeat(40) }, refs);
@@ -108,8 +127,8 @@ Then("未変更のイメージを再検証して再利用し、不正な参照�
   expect(images(["docs/a.md"])).toEqual([]);
   const seen: string[] = [];
   const build = async (name: string) => {
-    seen.push("build:" + name);
-    return "ghcr.io/" + repository + "/" + name + "@sha256:" + "d".repeat(64);
+    seen.push(`build:${name}`);
+    return `ghcr.io/${repository}/${name}@sha256:${"d".repeat(64)}`;
   };
   const verify = async (ref: string) => {
     seen.push(ref);
@@ -126,7 +145,7 @@ Then("未変更のイメージを再検証して再利用し、不正な参照�
   expect(result.images.web).not.toBe(previous.images.web);
   for (const bot of [
     undefined,
-    "evil/a@sha256:" + "a".repeat(64),
+    `evil/a@sha256:${"a".repeat(64)}`,
     refs.api,
     refs.bot?.slice(0, -1),
     "ghcr.io/example/archive/bot:latest",
@@ -149,8 +168,54 @@ Then("未変更のイメージを再検証して再利用し、不正な参照�
     ),
   ).rejects.toThrow();
   await expect(
-    prepare(input, { ...previous, migrations: ["0001.sql:" + "b".repeat(64)] }, [], build, verify),
+    prepare(input, { ...previous, migrations: [`0001.sql:${"b".repeat(64)}`] }, [], build, verify),
   ).rejects.toThrow();
+  const next = { ...input, migrations: [...input.migrations, `0002.sql:${"f".repeat(64)}`] };
+  const updated = await prepare(next, previous, ["infra/migrations/0002.sql"], build, verify);
+  expect(updated.migrationRequired).toBe(true);
+  for (const migrations of [[], next.migrations.toReversed()])
+    await expect(prepare({ ...input, migrations }, previous, [], build, verify)).rejects.toThrow();
+  for (const field of ["db", "attachments", "protocol"])
+    for (const value of [0, undefined, -1, 1.5])
+      expect(() =>
+        manifest({ ...input, compatibility: { ...input.compatibility, [field]: value } }, refs),
+      ).toThrow();
+  const { publish } = await import("../../tools/release.ts");
+  const actions: string[] = [];
+  const last = { tag: previous.tag, sha: previous.sha, manifest: previous };
+  const ports = {
+    last: async () => last,
+    diff: async (from: string, to: string) => {
+      actions.push(from, to);
+      return ["apps/web/src/a.ts"];
+    },
+    build,
+    verify: async (ref: string) => {
+      actions.push(ref);
+    },
+    record: async () => {
+      actions.push("published");
+    },
+  };
+  await publish(input, ports);
+  expect(actions.slice(0, 2)).toEqual([previous.sha, sha]);
+  expect(actions.slice(2, -1).sort()).toEqual(Object.values(result.images).sort());
+  expect(actions.at(-1)).toEqual("published");
+  actions.length = 0;
+  const fail = async () => {
+    throw Error("failure");
+  };
+  for (const changes of [
+    { last: fail },
+    { last: async () => ({ ...last, tag: "v1.0.0" }) },
+    { last: async () => ({ ...last, sha }) },
+    { verify: fail },
+    { build: fail },
+    { diff: fail },
+  ]) {
+    await expect(publish(input, { ...ports, ...changes })).rejects.toThrow();
+    expect(actions).not.toContain("published");
+  }
   const first = await prepare(input, undefined, [], build, verify);
   expect(first.migrationRequired).toBe(true);
   expect(new Set(seen.filter((s) => s.startsWith("build:")))).toEqual(

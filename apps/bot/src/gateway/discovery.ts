@@ -58,6 +58,14 @@ export function trackGuilds(
   const active = new Set<string>();
   const pending = new Map<string, Promise<void>>();
   const disconnected = new Set<number>();
+  let terminal = false;
+  let resumed: Promise<void> | undefined;
+  let wake: (() => void) | undefined;
+  function release() {
+    wake?.();
+    resumed = undefined;
+    wake = undefined;
+  }
   const known = new Map<string, Set<string>>();
   function remember(id: string, key: string) {
     if (!known.has(id)) known.set(id, new Set());
@@ -117,6 +125,8 @@ export function trackGuilds(
   }
   function reconnect() {
     disconnected.clear();
+    terminal = false;
+    release();
     for (const id of allowed) {
       const guild = client.guilds.cache.get(id);
       if (guild) refresh(guild, true);
@@ -151,8 +161,18 @@ export function trackGuilds(
   function restore(id: number) {
     if (disconnected.delete(id) && disconnected.size === 0) reconnect();
   }
-  client.on(Events.ShardDisconnect, (_, id) => interrupt(id));
-  client.on(Events.ShardReconnecting, interrupt);
+  client.on(Events.ShardDisconnect, (_, id) => {
+    interrupt(id);
+    terminal = true;
+    release();
+  });
+  client.on(Events.ShardReconnecting, (id) => {
+    interrupt(id);
+    if (!terminal)
+      resumed ??= new Promise<void>((resolve) => {
+        wake = resolve;
+      });
+  });
   client.on(Events.ShardResume, restore);
   client.on(Events.ShardReady, restore);
   async function settled(id?: string) {
@@ -162,6 +182,12 @@ export function trackGuilds(
   return {
     ready,
     historyReady,
+    connected: () => !terminal && disconnected.size === 0 && client.isReady(),
+    async beforeSave(id: string) {
+      // Gateway replay arrives before RESUMED. Re-check the refreshed hierarchy
+      // before releasing a message into its normal per-ID queue.
+      while (resumed || pending.has(id)) await (resumed ?? pending.get(id));
+    },
     remember,
     settled,
     lost,

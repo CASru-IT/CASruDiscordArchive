@@ -52,7 +52,7 @@ export async function connectDiscord(
     retry.unref();
     return {
       source: clientHistory(client, allowed, state.ready, state.remember),
-      connected: () => client.isReady(),
+      connected: state.connected,
       close: async () => {
         clearInterval(retry);
         await client.destroy();

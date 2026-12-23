@@ -33,7 +33,7 @@ export function bindGateway(
   const tracker = options ? trackGuilds(client, options, markSource) : undefined;
   function accept(event: Observation) {
     if (!tracker) return save(event);
-    return tracker.settled(event.guildId).then(() => {
+    return tracker.beforeSave(event.guildId).then(() => {
       if (event.kind !== "delete") {
         const ch = client.guilds.cache.get(event.guildId)?.channels.cache.get(event.channelId);
         if (!tracker.ready(event.guildId) || !ch || !access(granted(ch), true, "live"))
@@ -148,6 +148,7 @@ export function bindGateway(
   );
   return {
     ready: (id: string) => tracker?.historyReady(id) ?? false,
+    connected: () => tracker?.connected() ?? false,
     remember: tracker?.remember,
     refresh: tracker?.refresh,
     retry: tracker?.retry,

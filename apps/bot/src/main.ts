@@ -184,7 +184,7 @@ async function monitor(interrupted: boolean) {
     else {
       const gap = disconnected;
       disconnected = false;
-      await captureCheckpoint(db, interrupted || gap);
+      await captureCheckpoint(db, interrupted || gap, connection?.confirmedAt());
     }
   } catch {
     failed = true;

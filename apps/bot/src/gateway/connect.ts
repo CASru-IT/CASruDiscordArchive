@@ -14,6 +14,7 @@ export async function connectDiscord(
   discover: Discovery["discover"],
   missed: () => void,
 ) {
+  const started = Date.now();
   const client = new Client({
     intents: [
       GatewayIntentBits.Guilds,
@@ -53,6 +54,17 @@ export async function connectDiscord(
     return {
       source: clientHistory(client, allowed, state.ready, state.remember),
       connected: state.connected,
+      // discord.js updates lastPingTimestamp on ACK, with the time the heartbeat was sent.
+      confirmedAt: () => {
+        let oldest = Date.now();
+        for (const shard of client.ws.shards.values()) {
+          oldest = Math.min(
+            oldest,
+            shard.lastPingTimestamp > 0 ? shard.lastPingTimestamp : started,
+          );
+        }
+        return new Date(client.ws.shards.size ? oldest : started);
+      },
       close: async () => {
         clearInterval(retry);
         await client.destroy();

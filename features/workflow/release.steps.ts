@@ -204,6 +204,7 @@ Then(
         ).toThrow();
     const { publish } = await import("../../tools/release.ts");
     const actions: string[] = [];
+    const results: unknown[] = [];
     const last = { tag: previous.tag, sha: previous.sha, manifest: previous };
     const ports = {
       last: async () => last,
@@ -216,7 +217,7 @@ Then(
         actions.push(ref);
       },
       record: async (output: unknown) => {
-        expect(output).toEqual(result);
+        results.push(output);
         actions.push("published");
       },
     };
@@ -224,6 +225,8 @@ Then(
     expect(actions.slice(0, 2)).toEqual([previous.sha, sha]);
     expect(actions.slice(2, -1).sort()).toEqual(Object.values(result.images).sort());
     expect(actions.at(-1)).toEqual("published");
+    expect(results).toEqual([result]);
+    results.length = 0;
     actions.length = 0;
     const fail = async () => {
       throw Error("failure");
@@ -238,6 +241,7 @@ Then(
     ]) {
       await expect(publish(input, { ...ports, ...changes })).rejects.toThrow();
       expect(actions).not.toContain("published");
+      expect(results).toEqual([]);
     }
     await expect(publish(input, { ...ports, record: fail })).rejects.toThrow();
     seen.length = 0;

@@ -7,6 +7,7 @@ import { command } from "./environment.ts";
 import { readHistory as history } from "./history.ts";
 import { evaluate, impact, linked } from "./policy.ts";
 
+import { editOnly, previousSuccess } from "./reuse.ts";
 import { suite } from "./suite.ts";
 
 function inspect() {
@@ -56,19 +57,22 @@ function inspect() {
   // Editing the title or body leaves the code as it was tested.
   if (event && process.env.GITHUB_EVENT_NAME === "pull_request") {
     const { action, changes } = JSON.parse(readFileSync(event, "utf8"));
-    if (action === "edited" && !changes?.base && passed(repository, head.sha)) return "same";
+    if (
+      editOnly(action, Boolean(changes?.base), process.env.GITHUB_RUN_ATTEMPT) &&
+      passed(repository, pr.number, base.sha, head.sha)
+    )
+      return "same";
   }
   return impact(files);
 }
-// The latest finished run of this suite for the commit. An unfinished one runs again.
-function passed(repository: string, sha: string) {
-  const name = encodeURIComponent(`validate (${process.env.SUITE})`);
-  const query = `repos/${repository}/commits/${sha}/check-runs?filter=all&check_name=${name}`;
-  const { check_runs: runs } = JSON.parse(command("gh", "api", query)) as {
-    check_runs: { id: number; status: string; conclusion: string | null }[];
-  };
-  const [last] = runs.filter((r) => r.status === "completed").sort((a, b) => b.id - a.id);
-  return last?.conclusion === "success";
+function passed(repository: string, pr: number, base: string, sha: string) {
+  const tree = command("git", "rev-parse", "HEAD^{tree}");
+  return previousSuccess(
+    Number(process.env.GITHUB_RUN_NUMBER),
+    sha,
+    `validated ${pr} ${base} ${sha} ${tree}`,
+    (path) => JSON.parse(command("gh", "api", `repos/${repository}/actions/${path}`)),
+  );
 }
 function pnpm(...args: string[]) {
   execFileSync("pnpm", args, { stdio: "inherit" });

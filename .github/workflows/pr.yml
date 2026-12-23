@@ -1,4 +1,5 @@
 name: Validation
+run-name: Validation ${{ github.event.action || github.sha }}
 on:
   pull_request:
     branches: [main]
@@ -6,13 +7,21 @@ on:
   push:
     branches: [main]
 
+concurrency:
+  group: validation-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  queue: ${{ github.run_attempt > 1 && 'max' || 'single' }}
+  cancel-in-progress: ${{ github.event.action == 'synchronize' && github.run_attempt == 1 }}
+
 permissions:
+  actions: read
   checks: read
   contents: read
   issues: read
 
 jobs:
   validate:
+    outputs:
+      tree: ${{ steps.source.outputs.tree }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -24,6 +33,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - id: source
+        run: echo "tree=$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: .node-version
@@ -102,3 +113,7 @@ jobs:
         env:
           RESULT: ${{ needs.validate.result }}
         run: test "$RESULT" = success
+
+      - name: validated ${{ github.event.pull_request.number }} ${{ github.event.pull_request.base.sha }} ${{ github.event.pull_request.head.sha }} ${{ needs.validate.outputs.tree }}
+        if: github.event_name == 'pull_request'
+        run: test -n "${{ needs.validate.outputs.tree }}"

@@ -79,7 +79,9 @@ function useManagement({ guilds, open, fail, refresh }: Props) {
         fail(e);
         return;
       }
-      if (!resume && (!(e instanceof ApiError) || e.status >= 500)) {
+      if (e instanceof ApiError && e.status === 503) {
+        notify("容量不足のため手動取得を停止しています");
+      } else if (!resume && (!(e instanceof ApiError) || e.status >= 500)) {
         setDraft({ ...draft, retry: input });
         notify("応答を受け取れませんでした。同じ依頼を再送できます");
       } else {

@@ -17,6 +17,7 @@ import { claim, Expired, guarded, heartbeat, type Lease } from "./lease.js";
 import { targets } from "./schema.js";
 
 export type Services = {
+  canFetch?: () => boolean;
   source: HistorySource;
   readGuild(tx: Transaction, id: string, lock?: "update" | "share"): Promise<Guild | undefined>;
   addThreads(tx: Transaction, guildId: string, parentId: string, threads: Thread[]): Promise<void>;
@@ -67,6 +68,7 @@ async function stop(db: Transaction, work: Work, reason: Reason) {
     .where(and(key(work), eq(targets.state, "running")));
 }
 async function check(tx: Transaction, work: Work, services: Services, adding = false) {
+  if (services.canFetch && !services.canFetch()) throw Error("手動取得を中断します");
   const guild = await services.readGuild(tx, work.guildId, adding ? "update" : "share");
   const decision = guild ? decide(guild, work.channelId) : "unknown";
   if (decision !== "included") {
@@ -150,6 +152,7 @@ async function collect(db: Database, services: Services, work: Work) {
     )
       return;
     first = false;
+    if (services.canFetch && !services.canFetch()) throw Error("手動取得を中断します");
     const page = await services.source.page(work, work.cursor.before);
     const result = await record(db, services, work, page);
     if (!result) return;

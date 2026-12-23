@@ -10,18 +10,31 @@ import { synthetic } from "../apps/bot/dist/history/synthetic.js";
 if (process.env.APP_ENV !== "verify") throw Error("隔離環境専用");
 const [channel = "221", second = "6000", third = "1"] = process.argv.slice(2);
 const mode =
-  second === "denied" || second === "connection" || second === "expired" ? second : "stop";
+  second === "capacity" || second === "denied" || second === "connection" || second === "expired"
+    ? second
+    : "stop";
 const { db, sql } = connect();
 const storage = volume("/attachments");
 let seen = 0;
+let limited = mode === "capacity" && third === "0";
+let threads = 0;
 const services: Services = {
+  canFetch: () => !limited,
   source:
     mode === "stop"
       ? synthetic
       : {
           ...synthetic,
+          async threads(place) {
+            threads++;
+            return synthetic.threads(place);
+          },
           async page(place, before) {
             if (place.channelId === channel && seen++ >= Number(third)) {
+              if (mode === "capacity") {
+                limited = true;
+                return synthetic.page(place, before);
+              }
               if (mode === "denied") throw new HistoryDenied();
               if (mode === "connection") throw Error("合成の接続中断");
               const posts = await synthetic.page(place, before);
@@ -47,6 +60,10 @@ try {
   const ran = await runNext(db, services);
   if (mode === "stop") assert.fail(`${second}件の確定直後に停止しませんでした`);
   assert.equal(ran, true);
+  if (mode === "capacity" && third === "0") {
+    assert.equal(threads, 0);
+    assert.equal(seen, 0);
+  }
 } finally {
   await sql.end();
 }

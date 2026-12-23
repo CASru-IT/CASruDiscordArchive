@@ -10,12 +10,14 @@ export { runNext, type Services } from "./worker.js";
 
 type ReadGuild = (tx: Transaction, id: string) => Promise<Guild | undefined>;
 class InvalidSelection extends Error {}
+class Limited extends Error {}
 
 export async function requestJob(
   db: Database,
   readGuild: ReadGuild,
   request: JobRequest,
-): Promise<Receipt> {
+  canFetch: () => boolean = () => true,
+): Promise<Receipt | "limited"> {
   const { requestId: id, limit } = request;
   const selection = canonical(request.selection);
   try {
@@ -32,6 +34,7 @@ export async function requestJob(
           ? { id: existing.id }
           : "conflict";
       }
+      if (!canFetch()) throw new Limited();
       const rows: (typeof targets.$inferInsert)[] = [];
       const guilds = new Set(selection.map((root) => root.guildId));
       for (const guildId of guilds) {
@@ -47,6 +50,7 @@ export async function requestJob(
       return created;
     });
   } catch (error) {
+    if (error instanceof Limited) return "limited";
     if (error instanceof InvalidSelection) return "invalid";
     throw error;
   }

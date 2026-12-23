@@ -19,7 +19,7 @@ import {
   setPolicy,
   timeline,
 } from "@casru/archive/postgres";
-import { volume } from "@casru/archive/volume";
+import { capacityReader, volume } from "@casru/archive/volume";
 import { createZipper } from "@casru/archive/zip";
 import { listJobs, requestJob, resumeJob } from "@casru/backfill/postgres";
 import { connect } from "@casru/db";
@@ -83,14 +83,18 @@ const exportPort: ExportPort = {
   openFile: (key) => storage.read(key),
   zipper,
 };
+const capacity = capacityReader(process.env.CAPACITY_LIMITS);
 const app = await buildApp({
+  capacity,
   searchPosts: search.page,
   exportArchive: createExportService({ port: exportPort, search }),
   searchAuthors: (places, query) => searchAuthors(db, places, query),
   listGaps: () => listGaps(db),
   listJobs: () => listJobs(db),
-  resumeJob: (id) => resumeJob(db, id),
-  requestJob: (input) => requestJob(db, readGuild, input),
+  resumeJob: async (id) =>
+    ["normal", "warning"].includes(capacity().level) ? resumeJob(db, id) : "limited",
+  requestJob: (input) =>
+    requestJob(db, readGuild, input, () => ["normal", "warning"].includes(capacity().level)),
   erase: (g, c, m, block) => erase(db, storage, g, c, m, block),
   pendingRemovals: () => pendingRemovals(db),
   getPolicy: () => getPolicy(db),

@@ -12,7 +12,7 @@ const review: Review = {
   requested: false,
   unresolved: 0,
 };
-const gate: Gate = { ...target, requested: false, pending: false, checked: true };
+const gate: Gate = { ...target, targets: [], requested: false, pending: false, checked: true };
 const human = {
   ...target,
   reviewer: "担当者",
@@ -20,6 +20,165 @@ const human = {
   kind: "accepted" as const,
   result: "対象の操作を確認",
 };
+it("先行試験の省略は同じ版の全変更に具体的な根拠と成功結果が必要", () => {
+  const parent = "b".repeat(40);
+  const files = ["apps/web/src/Header.css", "infra/web.conf"];
+  const state = { ...gate, targets: [{ sha: target.sha, parent, files }] };
+  const entry = {
+    sha: target.sha,
+    parent,
+    head: target.sha,
+    files: files.slice(0, 1),
+    method: "direct" as const,
+    risk: "折り返し",
+    reason: "余白のみで実画面が適切",
+    procedure: "ヘッドレスで一覧を開く",
+    expected: "1行表示",
+    actual: "1行に収まった",
+    passedAt: target.sha,
+    finalPassed: true,
+    candidatePassed: true,
+  };
+  const other = {
+    ...entry,
+    files: files.slice(1),
+    method: "existing" as const,
+    risk: "権限漏れ",
+    reason: "既存の拒否例で検知",
+    procedure: "権限試験",
+    expected: "拒否",
+    actual: "拒否した",
+  };
+  const valid = { ...review, verification: [entry, other] };
+  expect(eligible(valid, state)).toBe(true);
+  expect(eligible(review, state)).toBe(false);
+  expect(eligible({ ...review, verification: [entry] }, state)).toBe(false);
+  expect(eligible({ ...review, verification: [entry, entry] }, state)).toBe(false);
+  for (const change of [
+    { reason: " " },
+    { risk: "" },
+    { procedure: "" },
+    { expected: "" },
+    { actual: "" },
+    { head: parent },
+    { sha: parent },
+    { parent: target.sha },
+    { passedAt: parent },
+    { files: [] },
+    { finalPassed: false },
+    { candidatePassed: false },
+    { method: "new" as const, failure: "後から追加" },
+  ]) {
+    expect(eligible({ ...review, verification: [entry, { ...other, ...change }] }, state)).toBe(
+      false,
+    );
+  }
+  expect(eligible({ ...valid, decision: "hold" }, state)).toBe(false);
+  const measured = { ...other, method: "measured" as const };
+  expect(eligible({ ...review, verification: [entry, measured] }, state)).toBe(true);
+  const regression = {
+    ...other,
+    method: "regression" as const,
+    failedAt: parent,
+    failure: "拒否されなかった",
+  };
+  expect(eligible({ ...review, verification: [entry, regression] }, state)).toBe(true);
+  expect(
+    eligible({ ...review, verification: [entry, { ...regression, failedAt: target.sha }] }, state),
+  ).toBe(false);
+  const test = {
+    sha: parent,
+    parent: "c".repeat(40),
+    files: ["tools/auth.test.ts"],
+    green: target.sha,
+  };
+  const full = { ...state, targets: [test, ...state.targets] };
+  const red = {
+    ...entry,
+    sha: test.sha,
+    parent: test.parent,
+    files: test.files,
+    failedAt: test.sha,
+    failure: "権限がなくても成功",
+    method: "new" as const,
+  };
+  expect(eligible({ ...valid, verification: [red, entry, other] }, full)).toBe(true);
+  for (const change of [
+    { failure: "" },
+    { failedAt: test.parent },
+    { passedAt: test.sha },
+    { method: "existing" as const },
+  ]) {
+    expect(eligible({ ...valid, verification: [{ ...red, ...change }, entry, other] }, full)).toBe(
+      false,
+    );
+  }
+});
+it("中間の失敗を残し、先行試験ごとに後続の成功版と順序を説明する", () => {
+  const [a, b, c, d, e] = ["a", "b", "c", "d", "e"].map((x) => x.repeat(40)) as [
+    string,
+    string,
+    string,
+    string,
+    string,
+  ];
+  const row = (sha: string, parent: string, file: string) => ({ sha, parent, files: [file] });
+  const before = { ...row(b, a, "tools/other.ts"), implementation: true };
+  const test = { ...row(c, b, "tools/a.test.ts"), green: d };
+  const initial = { ...row(d, c, "tools/a.ts"), implementation: true };
+  const last = { ...row(e, d, "tools/a.ts"), implementation: true };
+  const state = { ...gate, sha: e, targets: [before, test, initial, last] };
+  const pass = (r: typeof initial) => ({
+    ...r,
+    head: e,
+    risk: "権限漏れ",
+    reason: "拒否例を実行",
+    procedure: "閲覧試験",
+    actual: "拒否",
+    expected: "拒否",
+    method: "existing" as const,
+    passedAt: r.sha,
+    candidatePassed: true,
+    finalPassed: true,
+  });
+  const failed = {
+    ...pass(initial),
+    method: "intermediate" as const,
+    candidatePassed: false,
+    failedAt: d,
+    failure: "閲覧できた",
+    passedAt: e,
+  };
+  const red = {
+    ...pass({ ...test, implementation: false }),
+    method: "new" as const,
+    failedAt: c,
+    failure: "閲覧できた",
+    passedAt: e,
+    sequence: "bは別機能で、dでは失敗が続きeで初めて拒否",
+  };
+  const input = { ...review, sha: e };
+  const proof = [pass(before), red, failed, pass(last)];
+  expect(eligible({ ...input, verification: proof }, state)).toBe(true);
+  for (const change of [{ passedAt: b }, { passedAt: d }, { sequence: "" }]) {
+    expect(
+      eligible(
+        { ...input, verification: [pass(before), { ...red, ...change }, failed, pass(last)] },
+        state,
+      ),
+    ).toBe(false);
+  }
+  expect(
+    eligible(
+      { ...input, verification: [pass(before), red, { ...failed, failure: "" }, pass(last)] },
+      state,
+    ),
+  ).toBe(false);
+  const post = { ...red, passedAt: d, sequence: "" };
+  expect(
+    eligible({ ...input, verification: [pass(before), post, pass(initial), pass(last)] }, state),
+  ).toBe(false);
+});
 it("指摘なしの独立レビューを最新のPRにだけ適用する", () => {
   expect(eligible(review, gate)).toBe(true);
   for (const change of [

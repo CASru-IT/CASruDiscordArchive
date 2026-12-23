@@ -65,7 +65,15 @@ export const test = base.extend<
   historyPages: async ({}, use) => use([]),
   backfill: async ({}, use) => use({ requests: [], status: 0 }),
   gate: async ({}, use) =>
-    use({ pr: 0, sha: "", branch: "", requested: false, checked: false, pending: true }),
+    use({
+      targets: [],
+      pr: 0,
+      sha: "",
+      branch: "",
+      requested: false,
+      checked: false,
+      pending: true,
+    }),
   mergeLog: async ({}, use) => use([]),
   sharedDemo: [
     async ({ demoImage }, use) => {

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { verifyCycle } from "./cycle.ts";
+import { verificationTargets, verifyCycle } from "./cycle.ts";
 import { evaluate } from "./policy.ts";
 
 const title = "feat(scope): スレッドを判定する";
@@ -45,16 +45,45 @@ it("テストの後で実装し、必要なら整理する", () => {
 });
 it("件名では隠せない混在・実装先行・途中でのテスト削除を拒む", () => {
   for (const sequence of [
-    [green],
     [green, red],
     [{ ...red, files: [...red.files, ...green.files] }, green],
     [{ ...red, files: green.files }, green],
     [red, { ...green, files: [...red.files, ...green.files] }],
     [red, green, { ...red, sha: "c".repeat(40), removed: red.files }, tidy],
     [tidy, red, green],
-    [red, green, { ...green, sha: "c".repeat(40), subject: "fix(scope): 判定を直す" }],
   ])
     expect(errors(sequence)).not.toEqual([]);
+});
+it("先行試験のない設定や追加修正は変更ごとに独立確認へ渡す", () => {
+  const config = { ...green, files: ["infra/web.conf", "notes.md"] };
+  const follow = { ...config, sha: "e".repeat(40) };
+  expect(errors([config])).toEqual([]);
+  expect(errors([red, green, follow])).toEqual([]);
+  const targets = verificationTargets(title, [
+    { ...red, parents: [tidy.sha] },
+    { ...green, parents: [red.sha] },
+    { ...follow, parents: [green.sha] },
+  ]);
+  expect(targets).toEqual([
+    { sha: red.sha, parent: tidy.sha, files: red.files, green: green.sha },
+    { sha: green.sha, parent: red.sha, files: green.files, implementation: true },
+    { sha: follow.sha, parent: green.sha, files: config.files, implementation: true },
+  ]);
+  expect(() =>
+    verificationTargets(title, [
+      { ...green, parents: [tidy.sha] },
+      { ...red, parents: [green.sha] },
+    ]),
+  ).toThrow();
+});
+it("実装の後に追加された試験はその前の版には結び付けない", () => {
+  const rows = verificationTargets(title, [
+    { ...green, parents: [tidy.sha] },
+    { ...red, parents: [green.sha] },
+    { ...green, sha: tidy.sha, parents: [red.sha] },
+  ]);
+  expect(rows[1]?.green).toBe(tidy.sha);
+  expect(rows[0]?.implementation).toBe(true);
 });
 it("後続の修正でもテストを先行させ、本文への転記は求めない", () => {
   const sequence = [
@@ -111,7 +140,6 @@ it("資料だけの既存検証、試験削除と通常試験の取り残しを�
     [{ ...existing, files: ["docs/ui.md"] }],
     [{ ...existing, removed: red.files }],
     [red, green, { ...red, sha: "d".repeat(40) }],
-    [red, green, existing, { ...green, sha: "f".repeat(40) }],
   ]) {
     expect(errors(commits)).not.toEqual([]);
   }
@@ -123,7 +151,7 @@ it("既存の失敗を直す変更はテスト混在や未完了の先行試験�
   expect(errors([fix, tidy])).toEqual([]);
   expect(errors([red, fix])).not.toEqual([]);
   expect(errors([{ ...fix, files: [...green.files, ...red.files] }])).not.toEqual([]);
-  expect(errors([fix, { ...green, sha: "f".repeat(40) }])).not.toEqual([]);
+  expect(errors([fix, { ...green, sha: "f".repeat(40) }])).toEqual([]);
 });
 
 it("表示だけの調整には先行試験を求めず、業務処理の先行試験には流用しない", () => {
@@ -139,6 +167,12 @@ it("表示だけの調整には先行試験を求めず、業務処理の先行�
   expect(errors([red, style])).not.toEqual([]);
   expect(errors([style, { ...red, removed: red.files }])).not.toEqual([]);
   expect(errors([red, green, style])).toEqual([]);
-  expect(errors([style, green])).not.toEqual([]);
+  expect(errors([style, green])).toEqual([]);
   expect(errors([{ ...style, files: ["packages/archive/src/delete.ts"] }])).not.toEqual([]);
+  expect(
+    verificationTargets(
+      title,
+      [style, green].map((row) => ({ ...row, parents: [red.sha] })),
+    ),
+  ).toHaveLength(2);
 });

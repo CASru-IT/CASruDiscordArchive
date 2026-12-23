@@ -89,3 +89,46 @@ Then("シナリオの通過結果は、合否を決めずに別の担当がま�
   for (const file of [".github/workflows/pr.yml", "tools/ci.ts", "package.json"])
     expect(readFileSync(file, "utf8")).not.toContain("NODE_V8_COVERAGE");
 });
+
+Then("資料だけは共通検査、混在・削除・改名は追加検査が必要で、計画の欠落は拒否する", async () => {
+  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { impact } = await import("../../tools/policy.ts");
+  const { readHistory } = await import("../../tools/history.ts");
+  const { complete } = await import("../../tools/suite.ts");
+  const cwd = mkdtempSync(join(tmpdir(), "docs-plan-"));
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+  try {
+    git("init", "-b", "main");
+    git("config", "user.name", "fixture");
+    git("config", "user.email", "fixture@example.invalid");
+    const save = () => {
+      git("add", "-A");
+      git("commit", "-m", "docs: 合成例");
+      return git("rev-parse", "HEAD");
+    };
+    writeFileSync(join(cwd, "README.md"), "one");
+    let base = save();
+    function next() {
+      const head = save();
+      const [row] = readHistory(base, head, cwd);
+      base = head;
+      if (!row) throw Error("履歴なし");
+      return impact(row.files, row.removed.length > 0);
+    }
+    writeFileSync(join(cwd, "README.md"), "two");
+    const docs = next();
+    expect(planned(docs)).toEqual(["check"]);
+    expect(complete(docs, [])).toBe(false);
+    git("mv", "README.md", "AGENTS.md");
+    expect(next()).toBe("all");
+    git("rm", "AGENTS.md");
+    expect(next()).toBe("all");
+    expect(planned(impact(["README.md", "apps/web/src/index.ts"]))).toContain("ui-1/3");
+    expect(impact(["README.md", "Dockerfile"])).toBe("all");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});

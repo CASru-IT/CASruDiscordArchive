@@ -1,3 +1,25 @@
+// CLI arguments match the generated spec path, never a scenario title.
+// The complement owns every new file until measurements justify moving it.
+function partition(name: string) {
+  const pattern = (group: string) => String.raw`/features/${group}\.feature\.spec\.js$`;
+  const search = pattern("web/search");
+  const output = pattern("web/export-search");
+  const heavy = pattern("(?:search/(?:switch|lookup)|backfill/capture)");
+  switch (name) {
+    case "ui-1/3":
+      return output;
+    case "ui-2/3":
+      return search;
+    case "ui-3/3":
+      return `^(?!.*(?:${output}|${search})).*`;
+    case "integration-1/2":
+      return `^(?!.*${heavy}).*`;
+    case "integration-2/2":
+      return heavy;
+    default:
+      throw Error("未定義の分割です");
+  }
+}
 export function suite(name: string | undefined) {
   const part = name?.match(/^(ui|integration)-([1-9]\d*)\/([1-9]\d*)$/);
   if (
@@ -13,7 +35,7 @@ export function suite(name: string | undefined) {
     ui: name === undefined || part?.[1] === "ui",
     integration: name === undefined || name === "integration" || part?.[1] === "integration",
     verify: name === undefined || name === "dev-verify",
-    shard: part ? [`--shard=${part[2]}/${part[3]}`] : [],
+    shard: part && name ? [partition(name)] : [],
   };
 }
 

@@ -10,6 +10,9 @@
     "ghcr.io/devcontainers/features/github-cli:1": {}
   },
   "remoteUser": "node",
+  "remoteEnv": {
+    "pnpm_config_store_dir": "/workspaces/archive/.local/pnpm-store"
+  },
   "workspaceFolder": "/workspaces/archive",
   "workspaceMount": "source=${localWorkspaceFolder},target=/workspaces/archive,type=bind",
   "runArgs": ["--shm-size=1g"],

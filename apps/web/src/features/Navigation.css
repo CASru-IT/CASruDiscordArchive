@@ -146,3 +146,30 @@
   padding: 14px 16px;
   font-size: 13px;
 }
+.channels .capacity {
+  flex: none;
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 12px 16px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--muted);
+  transition:
+    color var(--swap),
+    background-color var(--swap);
+  border-top: 1px solid var(--line);
+}
+.capacity > .crossfade:last-child {
+  grid-column: 1 / -1;
+}
+.capacity[data-level="warning"],
+.capacity[data-level="text"] {
+  color: #f2c17a;
+  background-color: #241e15;
+}
+.capacity[data-level="stop"] {
+  color: #ffaca5;
+  background-color: #2a1918;
+}

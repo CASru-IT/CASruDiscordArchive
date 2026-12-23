@@ -8,6 +8,7 @@ import type {
   Job,
   JobRequest,
   Message,
+  paths,
   Revision,
   Simulated,
 } from "@casru/api-client";
@@ -58,7 +59,10 @@ export function byteLimitError(value: number | null) {
   return Number.isSafeInteger(value) && value >= 0 ? "" : "0 以上の整数を入力してください。";
 }
 
+export type Capacity =
+  paths["/api/capacity"]["get"]["responses"][200]["content"]["application/json"];
 export const api = {
+  capacity: () => request<Capacity>("capacity"),
   jobs: () => request<Job[]>("backup-jobs"),
   gaps: () => request<CaptureGap[]>("capture-gaps"),
   requestJob: (body: JobRequest) => request<{ id: string }>("backup-jobs", "POST", body),

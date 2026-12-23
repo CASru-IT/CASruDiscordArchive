@@ -40,3 +40,4 @@ export function volume(root: string): Storage {
     },
   };
 }
+export { capacityReader } from "./capacity.js";

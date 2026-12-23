@@ -61,7 +61,12 @@ export async function reserveFiles(
   return transfers;
 }
 
-export async function completeFiles(db: Database, storage: Storage, transfers: Transfer[]) {
+export async function completeFiles(
+  db: Database,
+  storage: Storage,
+  transfers: Transfer[],
+  canTransfer: () => boolean = () => true,
+) {
   for (const item of transfers) {
     const { messageId, key, file } = item;
     // No DB transaction spans a CDN request. A stale writer cannot publish against a replacement.
@@ -76,7 +81,7 @@ export async function completeFiles(db: Database, storage: Storage, transfers: T
       await db.update(cleanup).set({ writing: false }).where(eq(cleanup.key, key));
       continue;
     }
-    const status = await copyFile(storage, item);
+    const status = canTransfer() ? await copyFile(storage, item) : "full";
     const published = await db.transaction(async (tx) => {
       await lock(tx, messageId);
       const [message] = await tx

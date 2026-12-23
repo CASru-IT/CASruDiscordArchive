@@ -4,6 +4,7 @@ import {
   Aperture,
   Boxes,
   ChevronDown,
+  HardDrive,
   Hash,
   Layers,
   LockKeyhole,
@@ -12,11 +13,49 @@ import {
   Orbit,
   ShieldCheck,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { api, type Capacity } from "../client";
 import { CrossfadeText } from "../components/CrossfadeText";
 import { useBackfill } from "./backfill/Backfill";
 import { useExport } from "./export/ExportContext";
 import { TargetCheck as ControlledTargetCheck } from "./TargetCheck";
+
+const places = { db: "データベース", attachments: "添付", search: "検索索引" };
+const stages = {
+  normal: "空き容量は十分です",
+  warning: "空き容量が少なくなっています",
+  text: "添付の保存・手動取得を停止中",
+  stop: "新規取得を停止中",
+};
+function CapacityNotice() {
+  const [data, setData] = useState<Capacity | null>();
+  useEffect(() => {
+    let closed = false;
+    let timer: number;
+    async function refresh() {
+      const next = await api.capacity().catch(() => null);
+      if (closed) return;
+      setData(next);
+      timer = window.setTimeout(refresh, 5000);
+    }
+    void refresh();
+    return () => {
+      closed = true;
+      window.clearTimeout(timer);
+    };
+  }, []);
+  const label = data
+    ? `${places[data.source]}　${data.used === null ? "計測不能" : `${Math.floor(data.used)}% 使用`}`
+    : "保存先の容量";
+  const status = data ? stages[data.level] : data === null ? "容量を確認できません" : "確認中…";
+  return (
+    <div className="capacity" role="status" aria-atomic="true" data-level={data?.level}>
+      <HardDrive size={15} />
+      <CrossfadeText>{label}</CrossfadeText>
+      <CrossfadeText>{status}</CrossfadeText>
+    </div>
+  );
+}
 
 export function Servers({
   guilds,
@@ -194,6 +233,7 @@ export function Channels({
           );
         })}
       </nav>
+      <CapacityNotice />
       <footer>
         <ShieldCheck size={18} />
         管理者

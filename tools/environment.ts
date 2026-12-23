@@ -53,7 +53,13 @@ export function environment(id: string) {
         stdio: ["ignore", "pipe", "inherit"],
         env: {
           ...process.env,
-          BOT_NODE_OPTIONS: id.startsWith("verify-") ? "--import=/app/tools/history-probe.ts" : "",
+          BOT_NODE_OPTIONS: id.startsWith("verify-")
+            ? "--import=/app/tools/history-probe.ts --import=/app/tools/capacity-probe.integration.ts"
+            : "",
+          API_NODE_OPTIONS: id.startsWith("verify-")
+            ? "--import=/app/tools/capacity-probe.integration.ts"
+            : "",
+          ...(id.startsWith("verify-") ? { CAPACITY_LIMITS: "80,90,95" } : {}),
           OPENSEARCH_URL: searchUrl,
           LOCAL_IMAGE: activeImage,
           SECRETS_DIR: dir,

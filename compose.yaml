@@ -3,6 +3,17 @@ x-runtime: &runtime
   secrets: [db_password]
   networks: [private]
 
+x-storage: &storage
+  - attachments:/attachments
+  - { type: volume, source: pg-data, target: /usage/db, read_only: true, volume: { nocopy: true } }
+  - {
+      type: volume,
+      source: search-data,
+      target: /usage/search,
+      read_only: true,
+      volume: { nocopy: true },
+    }
+
 services:
   db:
     image: postgres:17.6-alpine
@@ -54,10 +65,11 @@ services:
     <<: *runtime
     environment:
       APP_ENV: local
+      CAPACITY_LIMITS: "${CAPACITY_LIMITS:-80,90,95}"
       OPENSEARCH_URL: ${OPENSEARCH_URL:-}
       NODE_OPTIONS: ${BOT_NODE_OPTIONS:-}
     command: [node, apps/bot/dist/main.js]
-    volumes: [attachments:/attachments]
+    volumes: *storage
     tmpfs: [/tmp]
     healthcheck:
       test: [CMD, node, -e, "require('node:fs').accessSync('/tmp/bot.ready')"]
@@ -70,12 +82,16 @@ services:
       migrate: { condition: service_completed_successfully }
   api:
     <<: *runtime
-    environment: { APP_ENV: local, OPENSEARCH_URL: "${OPENSEARCH_URL:-http://search:9200}" }
+    environment:
+      APP_ENV: local
+      CAPACITY_LIMITS: "${CAPACITY_LIMITS:-80,90,95}"
+      NODE_OPTIONS: ${API_NODE_OPTIONS:-}
+      OPENSEARCH_URL: "${OPENSEARCH_URL:-http://search:9200}"
     secrets: [db_password, admin_password]
     command: [node, apps/api/dist/main.js]
     depends_on:
       bot: { condition: service_healthy }
-    volumes: [attachments:/attachments]
+    volumes: *storage
     healthcheck:
       test:
         [CMD, node, -e, "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1))"]

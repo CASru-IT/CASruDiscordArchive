@@ -50,7 +50,13 @@ import {
 
 export { createExportService } from "./export-service.js";
 
+const capacityStatus = t.Object({
+  source: t.Union([t.Literal("db"), t.Literal("attachments"), t.Literal("search")]),
+  used: t.Union([t.Number(), t.Null()]),
+  level: t.Union([t.Literal("normal"), t.Literal("warning"), t.Literal("text"), t.Literal("stop")]),
+});
 type Runtime = {
+  capacity: () => Static<typeof capacityStatus>;
   searchPosts: import("@casru/search").SearchService["page"];
   searchAuthors: (
     places: { guildId: string; channelId: string }[],
@@ -58,8 +64,8 @@ type Runtime = {
   ) => Promise<{ name: string; guildIds: string[] }[]>;
   listGaps: () => Promise<CaptureGap[]>;
   listJobs: () => Promise<JobProgress[]>;
-  resumeJob: (id: string) => Promise<Resume>;
-  requestJob: (input: JobRequest) => Promise<Receipt>;
+  resumeJob: (id: string) => Promise<Resume | "limited">;
+  requestJob: (input: JobRequest) => Promise<Receipt | "limited">;
   erase: (
     guild: string,
     channel: string,
@@ -317,6 +323,11 @@ export async function buildApp(runtime?: Runtime) {
       return reply.code(searchFailureStatus(result)).send(searchFailureBody(result));
     },
   );
+  app.get(
+    "/api/capacity",
+    { schema: { response: { 200: capacityStatus, ...authErrors } } },
+    async () => getRuntime().capacity(),
+  );
   app.get("/api/capture-gaps", { schema: { response: { 200: gapList, ...authErrors } } }, () =>
     getRuntime().listGaps(),
   );
@@ -329,11 +340,19 @@ export async function buildApp(runtime?: Runtime) {
       schema: {
         params: t.Object({ id: jobId }),
         headers: writeHeaders,
-        response: { 202: t.Object({ id: jobId }), 400: ok, 404: ok, 409: ok, ...authErrors },
+        response: {
+          202: t.Object({ id: jobId }),
+          400: ok,
+          404: ok,
+          409: ok,
+          503: ok,
+          ...authErrors,
+        },
       },
     },
     async (req, reply) => {
       const result = await getRuntime().resumeJob(req.params.id);
+      if (result === "limited") return reply.code(503).send({ ok: false });
       if (result === "missing") return reply.code(404).send({ ok: false });
       if (result === "conflict") return reply.code(409).send({ ok: false });
       return reply.code(202).send(result);
@@ -350,6 +369,7 @@ export async function buildApp(runtime?: Runtime) {
           202: t.Object({ id: jobId }),
           400: ok,
           409: ok,
+          503: ok,
           422: ok,
           ...authErrors,
         },
@@ -357,6 +377,7 @@ export async function buildApp(runtime?: Runtime) {
     },
     async (req, reply) => {
       const result = await getRuntime().requestJob(req.body);
+      if (result === "limited") return reply.code(503).send({ ok: false });
       if (result === "conflict") return reply.code(409).send({ ok: false });
       if (result === "invalid") return reply.code(422).send({ ok: false });
       return reply.code(202).send(result);

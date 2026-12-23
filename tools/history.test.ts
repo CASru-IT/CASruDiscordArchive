@@ -80,7 +80,14 @@ it("複数回のmain同期を両検査で照合し、競合解消だけを作業
   )(revision);
   expect(existing).toEqual([{ sha: resolved, parent: merged }]);
   const target = { pr: 1, branch: "ci/1-sync", sha: last };
-  const gate = { ...target, existing, requested: false, pending: false, checked: true };
+  const gate = {
+    ...target,
+    targets: [],
+    existing,
+    requested: false,
+    pending: false,
+    checked: true,
+  };
   const review = {
     ...target,
     decision: "approve" as const,

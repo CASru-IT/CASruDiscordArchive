@@ -80,12 +80,27 @@ jobs:
         with:
           path: ${{ steps.store.outputs.path }}
           key: ${{ steps.packages.outputs.cache-primary-key }}
+      - name: APIの前提ビルドだけを復元
+        if: startsWith(matrix.suite, 'ui-') || startsWith(matrix.suite, 'integration-')
+        id: api-build
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        continue-on-error: true
+        with:
+          path: .turbo/ci-build
+          key: api-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.store.outputs.version }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json', 'turbo.json', 'apps/api/package.json', 'apps/api/tsconfig*.json', 'apps/api/src/**', 'packages/*/package.json', 'packages/*/tsconfig*.json', 'packages/tsconfig/*.json', 'packages/*/src/**') }}
       - name: 変更の影響範囲を検証
         env:
           SUITE: ${{ matrix.suite }}
           SELECTION: ${{ needs.plan.outputs.selection }}
           TURBO_TELEMETRY_DISABLED: 1
         run: node tools/ci.ts
+      - name: 成功したmainから前提ビルドを保存
+        if: github.event_name == 'push' && matrix.suite == 'ui-1/3' && steps.api-build.outputs.cache-hit != 'true' && steps.api-build.outputs.cache-primary-key != ''
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        continue-on-error: true
+        with:
+          path: .turbo/ci-build
+          key: ${{ steps.api-build.outputs.cache-primary-key }}
       - name: シナリオの通過をまとめる
         if: github.event_name == 'pull_request' && matrix.suite != 'dev-verify'
         continue-on-error: true

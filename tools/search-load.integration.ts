@@ -57,10 +57,17 @@ async function measure(url: string, password: string) {
   }
 
   const visible = new Set<string>();
-  async function saveAndFind() {
+  async function save() {
     const response = await fetch(`${live}/channels/401/simulate`, { method: "POST", headers });
     assert.equal(response.status, 200);
     assert.equal(((await response.json()) as { saved: boolean }).saved, true);
+  }
+  if (process.argv[3] === "--browser") {
+    const { display } = await import("./search-display.integration.ts");
+    return { count, rounds, ...(await display(url, cookie, count, rounds, save)) };
+  }
+  async function saveAndFind() {
+    await save();
     const saved = performance.now();
     // This channel starts empty. Each simulated post is edited once by the Bot.
     await until(async () => {

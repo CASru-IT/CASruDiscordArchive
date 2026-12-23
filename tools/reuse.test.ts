@@ -40,7 +40,13 @@ it("後続と未着手の編集だけを飛ばし、着手済みの中止・失�
     status: "completed",
     conclusion: "success",
   };
-  const skipped = { ...row, id: 2, run_number: 11, conclusion: "cancelled" };
+  const skipped = {
+    ...row,
+    display_title: "Validation edited",
+    id: 2,
+    run_number: 11,
+    conclusion: "cancelled",
+  };
   const future = { ...row, id: 4, run_number: 13, status: "pending", conclusion: null };
   const jobs = [
     {
@@ -51,10 +57,20 @@ it("後続と未着手の編集だけを飛ばし、着手済みの中止・失�
   ];
   const check = (rows: (typeof future)[] | unknown[], read: (path: string) => unknown) =>
     previousSuccess(12, "head", "validated 4 base head tree", (p) =>
-      p.startsWith("workflows") ? { workflow_runs: rows } : read(p),
+      p.startsWith("workflows") ? { workflow_runs: rows, total_count: rows.length } : read(p),
     );
   const read = (p: string) =>
     p.includes("runs/2/") ? { jobs: [], total_count: 0 } : { jobs, total_count: 1 };
+  expect(
+    check(
+      [
+        { ...row, run_number: 11 },
+        { ...row, run_attempt: 2, conclusion: "failure" },
+      ],
+      read,
+    ),
+  ).toBe(false);
+  expect(check([{ ...skipped, display_title: "Validation reopened" }, row], read)).toBe(false);
   expect(check([future, skipped, row], read)).toBe(true);
   expect(check([skipped, row], () => ({ jobs, total_count: 1 }))).toBe(false);
   expect(check([{ ...skipped, conclusion: "failure" }, row], read)).toBe(false);

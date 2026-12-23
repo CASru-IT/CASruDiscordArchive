@@ -268,9 +268,23 @@ Then("復旧した全版と添付の本体を消去している", async ({ demo 
   expect(stored(demo)).toBe("0");
   expect(query(demo, "select count(*) from attachments")).toBe("0");
 });
+Given("対象には初版と編集後の2版が残っている", ({ demo }) => {
+  expect(
+    query(demo, `select count(*) from message_revisions where message_id='${target(demo)}'`),
+  ).toBe("2");
+});
 When("復旧担当が台帳の禁止を再適用しても未完了で停止する", ({ demo }) => {
+  expect(JSON.parse(restoreBan(demo, "1", minutes))).toEqual(refused);
+});
+Then("再実行しても全体の消去待ちが1件残り、禁止済みでも停止する", async ({ demo }) => {
   try {
-    for (let i = 0; i < 2; i++) expect(JSON.parse(restoreBan(demo, "1", minutes))).toEqual(refused);
+    expect(JSON.parse(restoreBan(demo, "1", minutes))).toEqual(refused);
+    expect(query(demo, "select guild_id,message_id from blocked_messages")).toBe(
+      `1|${target(demo)}`,
+    );
+    await expectHidden(demo, target(demo));
+    expect(await read(demo, "attachment-cleanup")).toEqual({ pending: 1 });
+    expect(stored(demo)).toBe("1");
   } finally {
     permit(demo, "755");
   }

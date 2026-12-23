@@ -1,5 +1,5 @@
 import { confirmed, type Target } from "./confirmation.ts";
-import { existingFix, existingTest } from "./cycle.ts";
+import { existingFix, existingTest, type VerificationTarget } from "./cycle.ts";
 import { type Commit, checkChain } from "./history.ts";
 
 type Candidate = { sha: string; parent: string; fix?: boolean };
@@ -58,7 +58,58 @@ function verified(candidates: Candidate[] = [], evidence: Evidence[] = []) {
   );
 }
 
+type Verification = {
+  sha: string;
+  parent: string;
+  head: string;
+  files: string[];
+  method: "new" | "existing" | "regression" | "measured" | "direct";
+  risk: string;
+  reason: string;
+  procedure: string;
+  expected: string;
+  actual: string;
+  failedAt?: string;
+  failure?: string;
+  passedAt: string;
+  candidatePassed: boolean;
+  finalPassed: boolean;
+};
+
+function covered(targets: VerificationTarget[], head: string, proof: Verification[] = []) {
+  if (!Array.isArray(targets) || !Array.isArray(proof)) return false;
+  const remaining = new Map(targets.map((t) => [t.sha, { ...t, paths: new Set(t.files) }]));
+  for (const item of proof) {
+    const t = item && remaining.get(item.sha);
+    if (
+      !t ||
+      item.head !== head ||
+      item.parent !== t.parent ||
+      !Array.isArray(item.files) ||
+      !item.files.length ||
+      !item.files.every((path) => t.paths.delete(path)) ||
+      ![item.risk, item.reason, item.procedure, item.expected, item.actual].every(present) ||
+      item.passedAt !== (t.green ?? t.sha) ||
+      item.candidatePassed !== true ||
+      item.finalPassed !== true
+    )
+      return false;
+    if (t.green) {
+      if (item.method !== "new" || item.failedAt !== t.sha || !present(item.failure)) return false;
+    } else if (item.method === "regression") {
+      if (item.failedAt !== t.parent || !present(item.failure)) return false;
+    } else if (
+      !["existing", "direct", "measured"].includes(item.method) ||
+      item.failedAt !== undefined ||
+      item.failure !== undefined
+    )
+      return false;
+  }
+  return [...remaining.values()].every((t) => !t.paths.size);
+}
+
 export type Review = Target & {
+  verification?: Verification[];
   existing?: Evidence[];
   branch: string;
   reviewer: string;
@@ -71,6 +122,7 @@ export type Review = Target & {
   human?: Target & { reviewer: string; result: string; source: "human-chat"; kind: "accepted" };
 };
 export type Gate = Target & {
+  targets: VerificationTarget[];
   existing?: Candidate[];
   branch: string;
   requested: boolean;
@@ -86,6 +138,7 @@ export function eligible(review: Review, gate: Gate) {
     review.sha !== gate.sha ||
     !/^[a-f0-9]{40}$/.test(review.sha) ||
     !gate.checked ||
+    !covered(gate.targets, gate.sha, review.verification) ||
     !verified(gate.existing, review.existing) ||
     gate.pending ||
     review.decision !== "approve" ||
@@ -117,6 +170,15 @@ export function record(review: Review) {
     `対象 #${review.pr} · \`${review.sha}\``,
     `判断者　${review.reviewer}`,
     `承認理由　${review.reason}`,
+    ...(review.verification ?? []).map((v) =>
+      [
+        `検証 ${v.method} · \`${v.parent}\` → \`${v.sha}\` · ${v.files.join("、")}`,
+        `想定する実害　${v.risk}　選択理由　${v.reason}`,
+        `手順　${v.procedure}　期待　${v.expected}`,
+        ...(v.failedAt ? [`失敗 ${v.failedAt}　${v.failure}`] : []),
+        `成功 ${v.passedAt} と最終版 ${v.head}　${v.actual}`,
+      ].join("\n\n"),
+    ),
     ...(review.existing ?? []).map(
       (item) =>
         `既存検証　\`${item.parent}\` → \`${item.sha}\`　${item.parentFailed ? "親で失敗、" : ""}候補版と最終版で成功　${item.tests}`,

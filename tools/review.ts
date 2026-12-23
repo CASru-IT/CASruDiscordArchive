@@ -4,10 +4,11 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { verifyCycle } from "./cycle.ts";
+import { type VerificationTarget, verificationTargets } from "./cycle.ts";
 import { mainLine, readHistory } from "./history.ts";
 
 let line: string[] = [];
+let targets: VerificationTarget[] = [];
 
 import { branchIssue, linked } from "./policy.ts";
 import { inspectHistory, queueSquash, type Review, register } from "./registration.ts";
@@ -92,8 +93,7 @@ const candidates = inspectHistory(
       )
         throw Error("取得中に版が変わりました");
       const rows = readHistory(base, head, cwd);
-      const errors = verifyCycle(view("title").title, rows);
-      if (errors.length) throw Error(errors.join("\n"));
+      targets = verificationTargets(view("title").title, rows);
       line = mainLine(base, cwd);
       return rows;
     } finally {
@@ -128,6 +128,7 @@ function inspect() {
   return {
     pr: info.number,
     existing: candidates(revision),
+    targets,
     sha: info.headRefOid,
     branch: info.headRefName,
     pending:

@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { attempt } from "./coverage-record.ts";
+import { verificationTargets } from "./cycle.ts";
 import { command } from "./environment.ts";
 import { readHistory as history } from "./history.ts";
 import { evaluate, impact, linked } from "./policy.ts";
@@ -49,6 +50,9 @@ function inspect() {
   );
   for (const warning of report.warnings) console.warn(`::warning::${warning}`);
   if (report.errors.length) throw Error(report.errors.join("\n"));
+  for (const target of verificationTargets(title, commits)) {
+    console.log("独立レビューの検証対象", JSON.stringify(target));
+  }
   // Editing the title or body leaves the code as it was tested.
   if (event && process.env.GITHUB_EVENT_NAME === "pull_request") {
     const { action, changes } = JSON.parse(readFileSync(event, "utf8"));

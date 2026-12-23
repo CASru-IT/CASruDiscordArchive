@@ -28,6 +28,15 @@ CodeRabbitの結果を承認として登録しない。アプリが利用でき�
 
 候補がある場合だけ、次節の入力に `existing` 配列を加える。各要素の `sha` と `parent` に候補版と親の40桁のコミットID、`tests` に試験名と確認範囲、`candidatePassed` と `finalPassed` に両版の確認結果を真偽値で記録する。例として `tests` に「保存済み投稿の閲覧、権限別の全3例」と記す。登録処理は全コミットの親子関係と件数、記録の過不足、両版の成功を照合する。試験の意味と網羅性は独立確認者と登録者が判断する。
 
+## 変更ごとの検証記録
+
+着手時と追加修正時に実装担当AIが[検証方法を選ぶ](ci.md#テストと実装の順序)。IssueやPRの欄は増やさない。CIが出力する検証対象を参照し、ローカルの承認入力の `verification` に変更ごとの記録を用意する。信頼できるmainの登録処理が履歴から同じ対象を再構成する。自動取り込みだけで差分のない版は対象外。競合解消も含む。
+
+- 同じ版で方法と根拠が共通のファイルだけを `files` にまとめる。対象ごとの全パスを重複なく網羅する。同じファイルに複数の変更があれば個々のリスクと結果を記載し、方法が違う変更はコミットを分ける。実害は `risk`、既存検証で分かる範囲・不足と選択理由は `reason` に残す。
+- `sha` は対象、`parent` は実際の第1親、`head` は最終版。手順・期待・結果を `procedure`、`expected`、`actual` に書き、成功版を `passedAt`、成功版と最終版の成功を `candidatePassed`、`finalPassed` に記す。
+- 方法は直接確認 `direct`、実測や運用試験 `measured`、既存試験 `existing`。これらは対象版で成功を確認する。既存試験での不具合修正は `regression` とし、親での失敗SHAを `failedAt`、観測した失敗を `failure` に書く。新規先行試験は `new` を使い、試験版自身での失敗と、履歴から特定した対応実装版（`green`）での成功を記す。実装版にも試験の再実行結果を残す。従来の `existing` 配列が必要な区分ではその照合も維持する。
+- 独立確認者は各差分と結果を照らし、後付け試験、検査の弱化、リスクの見落とし、根拠の薄い省略を差し戻す。文字列の内容や実行の真偽は機械照合だけでは決められない。最新版の全記録を確認してから承認する。登録は `pr-ci` の成功後に限り、CIは登録を待たない。
+
 ## ローカルで登録する
 
 Node.js とGitHub CLIを[開発環境](../../README.md)のとおりに準備し、対象リポジトリへの書き込み権限があるアカウントで認証する。実装者から独立したレビュアーが、対象の差分、Issue、テスト結果、PRコメントを読み、未解決の指摘と期待結果の弱体化がないことを確認する。既存要件の範囲外の仕様は人間の決定を得る。
@@ -39,6 +48,23 @@ Node.js とGitHub CLIを[開発環境](../../README.md)のとおりに準備し�
 ```json
 {
   "pr": 42,
+  "verification": [
+    {
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "parent": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "files": ["apps/web/src/Header.css"],
+      "method": "direct",
+      "risk": "狭い幅での見出しの折り返し",
+      "reason": "余白のみ。既存試験では配置が分からず、実画面で確認",
+      "procedure": "ヘッドレスで幅375pxの一覧を開く",
+      "expected": "見出しが1行に収まる",
+      "actual": "1行で表示され、隣の操作とも重ならなかった",
+      "passedAt": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "candidatePassed": true,
+      "finalPassed": true
+    }
+  ],
   "branch": "feat/30-example",
   "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "reviewer": "独立レビュアーの名前",

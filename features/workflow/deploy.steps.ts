@@ -8,8 +8,8 @@ import { Then } from "../fixtures.ts";
 
 const repo = "example/archive";
 const image = (s: Service, c: string) => `ghcr.io/${repo}/${s}@sha256:${c.repeat(64)}`;
-const first = "0001.sql:" + "1".repeat(64);
-const last = "0002.sql:" + "2".repeat(64);
+const first = `0001.sql:${"1".repeat(64)}`;
+const last = `0002.sql:${"2".repeat(64)}`;
 function sample() {
   const current: Manifest = {
     repository: repo,
@@ -66,11 +66,11 @@ async function run(input: ReturnType<typeof sample>, ...fail: string[]) {
   };
   const outcome = await deploy(input, {
     prepare: () => step("pull"),
-    read: async (v: Manifest) => step("read " + v.tag),
+    read: async (v: Manifest) => step(`read ${v.tag}`),
     migrate: () => step("migrate"),
-    apply: (v: Manifest, names: Service[]) => step("apply " + v.tag + " " + names.join(",")),
-    check: (v: Manifest, count: number) => step("check " + v.tag + " " + count),
-    save: (v: Manifest) => step("save " + v.tag),
+    apply: (v: Manifest, names: Service[]) => step(`apply ${v.tag} ${names.join(",")}`),
+    check: (v: Manifest, count: number) => step(`check ${v.tag} ${count}`),
+    save: (v: Manifest) => step(`save ${v.tag}`),
   });
   const message = notice(outcome);
   expect(message.code === 0).toBe(outcome === "updated");
@@ -78,11 +78,24 @@ async function run(input: ReturnType<typeof sample>, ...fail: string[]) {
   expect(message.text.length).toBeGreaterThan(0);
   return { outcome, calls };
 }
-Then("同じ環境の更新中や前回の中断中は多重実行せず秘密や投稿を含めず異常終了する", () => {
+Then("同じ環境の更新中や前回の中断中は多重実行せず秘密や投稿を含めず異常終了する", async () => {
   expect(readdirSync(".").filter((f) => f === "deploy.sh")).toHaveLength(1);
   const dir = mkdtempSync(join(tmpdir(), "lock-"));
   try {
     const file = join(dir, "deploy.lock");
+    const { withLock, notice } = await import("../../tools/deploy.ts");
+    for (const outcome of ["rejected", "recovered", "updated", "stopped"] as const) {
+      const report = await withLock(dir, async () => {
+        expect(readdirSync(dir)).toEqual(["deploy.lock"]);
+        const nested = await withLock(dir, async () => "updated");
+        expect(nested.code).toBe(1);
+        expect(nested.text).toContain("中断");
+        return outcome;
+      });
+      expect(report).toEqual(notice(outcome));
+      expect(readdirSync(dir)).toEqual(outcome === "stopped" ? ["deploy.lock"] : []);
+    }
+    expect(readFileSync(file, "utf8")).toBeTruthy();
     writeFileSync(file, "非公開の合成投稿");
     const r = spawnSync("./deploy.sh", ["v1.0.2"], {
       env: { PATH: process.env.PATH, DEPLOY_DIR: dir },
@@ -136,7 +149,8 @@ Then(
       i.active[name] = image(name, "f");
       expect(await run(i)).toEqual({ outcome: "rejected", calls: [] });
     }
-    const db = sample().db[0]!;
+    const db = sample().db[0];
+    if (!db) throw Error();
     for (const patch of [
       { forward: false },
       { db: [] },
@@ -153,7 +167,7 @@ Then(
   },
 );
 const start = ["pull", "read v1.0.0"];
-const update = ["apply v1.0.2 api,web", "check v1.0.2 2", "read v1.0.2"];
+const update = ["apply v1.0.2 api,web", "check v1.0.2 2", "read v1.0.2"] as const;
 const back = ["apply v1.0.0 api,web", "check v1.0.0 2", "read v1.0.0"];
 Then(
   "直前の配布からは移行不要でも稼働版からの移行と差分の適用後に保存済み記録を検査する",
@@ -200,7 +214,7 @@ Then(
       i.target.compatibility[key] = 0;
       expect(await run(i)).toEqual({ outcome: "rejected", calls: [] });
       i.target.compatibility[key] = 2;
-      expect(await run(i, update[1]!)).toEqual({
+      expect(await run(i, update[1])).toEqual({
         outcome: "stopped",
         calls: [...start, "migrate", ...update.slice(0, 2)],
       });
@@ -210,7 +224,7 @@ Then(
       calls: [...start, "migrate"],
     });
     for (const [index, fail] of back.entries()) {
-      expect(await run(skipped(), update[2]!, index === 2 ? "rollback read" : fail)).toEqual({
+      expect(await run(skipped(), update[2], index === 2 ? "rollback read" : fail)).toEqual({
         outcome: "stopped",
         calls: [...start, "migrate", ...update, ...back.slice(0, index + 1)],
       });

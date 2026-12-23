@@ -99,3 +99,14 @@ it("後続と未着手の編集だけを飛ばし、着手済みの中止・失�
   ).toBe(false);
   expect(check([row], () => ({ jobs: [] }))).toBe(false);
 });
+
+it("再試行は待機中の新版を押し出さず、自分より新しい失敗を無視できない", async () => {
+  const workflow = parse(readFileSync(".github/workflows/pr.yml", "utf8"));
+  expect(workflow.concurrency.queue).toBe("${{ github.run_attempt > 1 && 'max' || 'single' }}");
+  expect(workflow["run-name"]).toContain("github.event.action");
+  const { editOnly } = await import("./reuse.ts");
+  expect(editOnly("edited", false, "1")).toBe(true);
+  expect(editOnly("edited", false, "2")).toBe(false);
+  expect(editOnly("edited", true, "1")).toBe(false);
+  expect(editOnly("reopened", false, "1")).toBe(false);
+});

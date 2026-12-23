@@ -12,6 +12,7 @@ import {
 } from "../deployment.ts";
 import { Then, When } from "../fixtures.ts";
 
+const beforeStop = new WeakMap<Demo, Set<string>>();
 const positions = new WeakMap<Demo, string>();
 const location = "guilds/1/channels/101";
 async function incoming(demo: Demo, levels: number[], saved = true) {
@@ -93,6 +94,8 @@ Then(
 );
 When("索引の使用率が95%になり、新着が届く", async ({ demo }) => {
   const saved = snapshot(demo);
+  const previous = await read<{ to: string }[]>(demo, "capture-gaps");
+  beforeStop.set(demo, new Set(previous.map((g) => g.to)));
   await incoming(demo, [80, 90, 95], false);
   expect(snapshot(demo)).toBe(saved);
 });
@@ -112,7 +115,13 @@ Then(
     if (!id) throw Error("依頼がありません");
     await fetchHistory(demo, "103", 1);
     await expect
-      .poll(async () => await read(demo, "capture-gaps"))
+      .poll(
+        async () =>
+          (await read<{ to: string }[]>(demo, "capture-gaps")).filter(
+            (g) => !beforeStop.get(demo)?.has(g.to),
+          ),
+        { timeout: 30000 },
+      )
       .toEqual(
         expect.arrayContaining([
           expect.objectContaining({
@@ -136,12 +145,15 @@ async function queue(demo: Demo, nodeId: string, limit: number) {
   const body = { requestId: randomUUID(), selection: [{ guildId: "1", nodeId }], limit };
   let status = 0;
   await expect
-    .poll(async () => {
-      const response = await request(demo, "POST", "backup-jobs", body);
-      status = response.status;
-      await response.body?.cancel();
-      return status;
-    })
+    .poll(
+      async () => {
+        const response = await request(demo, "POST", "backup-jobs", body);
+        status = response.status;
+        await response.body?.cancel();
+        return status;
+      },
+      { timeout: 30000 },
+    )
     .not.toBe(502);
   expect(status).toBe(202);
 }

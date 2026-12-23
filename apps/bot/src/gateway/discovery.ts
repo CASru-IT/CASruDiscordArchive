@@ -57,13 +57,13 @@ export function trackGuilds(
   const { allowed } = options;
   const active = new Set<string>();
   const pending = new Map<string, Promise<void>>();
-  let disconnected = false;
+  const disconnected = new Set<number>();
   const known = new Map<string, Set<string>>();
   function remember(id: string, key: string) {
     if (!known.has(id)) known.set(id, new Set());
     known.get(id)?.add(key);
   }
-  const busy = (id: string) => disconnected || pending.has(id) || !client.isReady();
+  const busy = (id: string) => disconnected.size > 0 || pending.has(id) || !client.isReady();
   const ready = (id: string) => active.has(id) && !busy(id);
   function historyReady(id: string) {
     if (busy(id)) throw Error("再検出または切断のため手動取得を中断します");
@@ -116,7 +116,7 @@ export function trackGuilds(
     });
   }
   function reconnect() {
-    disconnected = false;
+    disconnected.clear();
     for (const id of allowed) {
       const guild = client.guilds.cache.get(id);
       if (guild) refresh(guild, true);
@@ -143,12 +143,18 @@ export function trackGuilds(
   client.on(Events.GuildMemberUpdate, (_, me) => {
     if (me.id === me.guild.members.me?.id) refresh(me.guild);
   });
-  client.on(Events.ShardDisconnect, () => {
-    disconnected = true;
+  function interrupt(id: number) {
+    disconnected.add(id);
     active.clear();
     options.missed?.();
-  });
-  client.on(Events.ShardResume, reconnect);
+  }
+  function restore(id: number) {
+    if (disconnected.delete(id) && disconnected.size === 0) reconnect();
+  }
+  client.on(Events.ShardDisconnect, (_, id) => interrupt(id));
+  client.on(Events.ShardReconnecting, interrupt);
+  client.on(Events.ShardResume, restore);
+  client.on(Events.ShardReady, restore);
   async function settled(id?: string) {
     while (id ? pending.has(id) : pending.size)
       await (id ? pending.get(id) : Promise.all(pending.values()));

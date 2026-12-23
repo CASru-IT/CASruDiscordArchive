@@ -1,5 +1,7 @@
 # CASruDiscordArchive の開発手順
 
+着手・再開時に、委任する側は**ホストのリポジトリ直下**で `.local/aidd.json` を確認する。Dev Container 内の `.local` は別の領域。中で見つからなくても設定なしと判断しない。[個人設定の確認とレビュー資料の渡し方](docs/operations/aidd.md)に従う。委任を受けた側は個人設定を読まない。
+
 開発・検証のコマンドは Linux の Dev Container 内で実行する。ホストからはリポジトリ直下で `devcontainer up --workspace-folder .` の後、`devcontainer exec --workspace-folder . pnpm check` の形式を使う。起動と画面転送は `docs/operations/local.md` を参照する。
 
 ## 着手と作業範囲

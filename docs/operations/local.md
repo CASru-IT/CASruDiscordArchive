@@ -17,6 +17,7 @@ devcontainer exec --workspace-folder . bash
 - ソースはホストと共有する。改行は LF。古い CRLF のチェックアウトでは変更を退避して新しくクローンする。
 - Docker in Docker Feature が特権付き開発コンテナ内で専用の Docker を起動する。ホストの Docker ソケットは共有しない。DB、添付、検索、ビルドキャッシュは内側の Docker にあり、ホスト側の既存データは引き継がない。
 - 依存、Rust の生成物、`.local`（セッションや PR 確認用の作業ツリーを含む）を作業場所別のボリュームに分ける。pnpm のストアは共有フォルダー上での書き込みエラーを防ぐため、Linux 側の `.local/pnpm-store` に置く。ワークスペースを追加したら [マウント一覧](../../.devcontainer/devcontainer.json) も確認する。ログイン用のファイルはコンテナ内で開く。
+- [委任先の個人設定](aidd.md)はホストの `.local/aidd.json` を起動元が確認する。コンテナからはホストの `.local` の中身が見えない。検証や承認登録で使うファイルは引き続きコンテナ側に置く。
 - `pnpm check` の後、画面と再起動は `pnpm exec playwright test --project=ui roundtrip`、DB と検索の結合試験は `pnpm dev:verify` で確認する。初回は内側でもイメージを取得する。
 
 ## ホストから管理画面を開く

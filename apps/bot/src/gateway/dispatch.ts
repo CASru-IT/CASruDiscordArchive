@@ -147,9 +147,10 @@ export function bindGateway(
     lost({ guildId: data.id, state: data.unavailable ? "unavailable" : "left" }),
   );
   return {
-    ready: (id: string) => tracker?.ready(id) ?? false,
+    ready: (id: string) => tracker?.historyReady(id) ?? false,
+    remember: tracker?.remember,
     refresh: tracker?.refresh,
-    reconnect: tracker?.reconnect,
+    retry: tracker?.retry,
     async settled() {
       await tracker?.settled();
       await Promise.all(pending.values());

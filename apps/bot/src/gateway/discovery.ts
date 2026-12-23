@@ -57,7 +57,18 @@ export function trackGuilds(
   const { allowed } = options;
   const active = new Set<string>();
   const pending = new Map<string, Promise<void>>();
-  const ready = (id: string) => active.has(id) && !pending.has(id) && client.isReady();
+  let disconnected = false;
+  const known = new Map<string, Set<string>>();
+  function remember(id: string, key: string) {
+    if (!known.has(id)) known.set(id, new Set());
+    known.get(id)?.add(key);
+  }
+  const busy = (id: string) => disconnected || pending.has(id) || !client.isReady();
+  const ready = (id: string) => active.has(id) && !busy(id);
+  function historyReady(id: string) {
+    if (busy(id)) throw Error("再検出または切断のため手動取得を中断します");
+    return active.has(id);
+  }
   function schedule(id: string, work: () => Promise<void>) {
     if (!allowed.has(id)) return;
     const task = (pending.get(id) ?? Promise.resolve())
@@ -76,6 +87,7 @@ export function trackGuilds(
   function lost(event: SourceChange) {
     schedule(event.guildId, async () => {
       if (event.state !== "removed") active.delete(event.guildId);
+      else known.get(event.guildId)?.delete(event.channelId);
       await mark(event);
     });
   }
@@ -86,22 +98,25 @@ export function trackGuilds(
       return;
     }
     schedule(id, async () => {
-      if (restore) {
-        for (const key of options.known?.(id) ?? []) {
-          if (guild.channels.cache.has(key)) continue;
-          try {
-            await client.channels.fetch(key);
-          } catch (error) {
-            if (![403, 404].includes((error as { status: number }).status)) throw error;
-          }
+      if (restore) for (const key of options.known?.(id) ?? []) remember(id, key);
+      for (const key of known.get(id) ?? []) {
+        if (guild.channels.cache.has(key)) continue;
+        try {
+          await client.channels.fetch(key);
+        } catch (error) {
+          if (![403, 404].includes((error as { status: number }).status)) throw error;
+          known.get(id)?.delete(key);
         }
       }
       if (!guild.available || !guild.members.me) throw Error("取得元が利用できません");
-      await options.discover(snapshot(guild));
+      const current = snapshot(guild);
+      for (const node of current.nodes) if (node.kind === "thread") remember(id, node.id);
+      await options.discover(current);
       active.add(id);
     });
   }
   function reconnect() {
+    disconnected = false;
     for (const id of allowed) {
       const guild = client.guilds.cache.get(id);
       if (guild) refresh(guild, true);
@@ -129,6 +144,7 @@ export function trackGuilds(
     if (me.id === me.guild.members.me?.id) refresh(me.guild);
   });
   client.on(Events.ShardDisconnect, () => {
+    disconnected = true;
     active.clear();
     options.missed?.();
   });
@@ -137,5 +153,13 @@ export function trackGuilds(
     while (id ? pending.has(id) : pending.size)
       await (id ? pending.get(id) : Promise.all(pending.values()));
   }
-  return { ready, settled, lost, refresh, reconnect };
+  return {
+    ready,
+    historyReady,
+    remember,
+    settled,
+    lost,
+    refresh,
+    retry: (id: string) => !busy(id) && !active.has(id),
+  };
 }

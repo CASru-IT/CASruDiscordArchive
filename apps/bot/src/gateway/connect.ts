@@ -46,12 +46,12 @@ export async function connectDiscord(
       if (!client.isReady()) return;
       for (const id of allowed) {
         const guild = client.guilds.cache.get(id);
-        if (guild?.available && !state.ready(id)) state.refresh?.(guild, true);
+        if (guild?.available && state.retry?.(id)) state.refresh?.(guild, true);
       }
     }, 60000);
     retry.unref();
     return {
-      source: clientHistory(client, allowed, state.ready),
+      source: clientHistory(client, allowed, state.ready, state.remember),
       connected: () => client.isReady(),
       close: async () => {
         clearInterval(retry);

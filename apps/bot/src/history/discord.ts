@@ -144,6 +144,7 @@ export function clientHistory(
   client: Client,
   allowed: ReadonlySet<string>,
   ready: (id: string) => boolean = () => true,
+  remember?: (guild: string, key: string) => void,
 ) {
   const channel = ({ guildId, channelId }: Place) =>
     client.guilds.cache.get(guildId)?.channels.cache.get(channelId);
@@ -154,7 +155,7 @@ export function clientHistory(
     kind: (p) => channel(p)?.type,
     permissions(p) {
       const item = channel(p);
-      return item && allowed.has(p.guildId) && ready(p.guildId) && client.isReady()
+      return allowed.has(p.guildId) && ready(p.guildId) && item && client.isReady()
         ? permissions(item)
         : 0n;
     },
@@ -165,6 +166,7 @@ export function clientHistory(
       if (!source.readable(p)) throw new HistoryDenied();
       const threads = await source.threads(p);
       for (const t of threads) {
+        remember?.(p.guildId, t.id);
         if (channel({ ...p, channelId: t.id })) continue;
         try {
           if (!source.readable(p)) throw new HistoryDenied();

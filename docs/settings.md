@@ -19,4 +19,4 @@
 
 ## 自動検証
 
-Dockerを起動して `pnpm exec playwright install chromium` を初回に実行し、`pnpm test:acceptance` を実行する。[管理操作のシナリオ](../features/web/settings.feature)は専用のコンテナで起動したWeb・APIとPostgreSQLを使い、幅1,024pxで横スクロールが発生しないこと、動きを減らす設定で操作と判定が維持されることを確認する。
+[Dev Container](operations/local.md) 内で `pnpm test:acceptance` を実行する。[管理操作のシナリオ](../features/web/settings.feature)は専用のコンテナで起動したWeb・APIとPostgreSQLを使い、幅1,024pxで横スクロールが発生しないこと、動きを減らす設定で操作と判定が維持されることを確認する。

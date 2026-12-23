@@ -1,5 +1,7 @@
 # CASruDiscordArchive の開発手順
 
+開発・検証のコマンドは Linux の Dev Container 内で実行する。ホストからはリポジトリ直下で `devcontainer up --workspace-folder .` の後、`devcontainer exec --workspace-folder . pnpm check` の形式を使う。起動と画面転送は `docs/operations/local.md` を参照する。
+
 ## 着手と作業範囲
 
 - 共同開発では親Issueで成果を管理し、原則として1子Issueに1ブランチと1PRを対応させる。独立した小さな作業には単独Issueを使える。

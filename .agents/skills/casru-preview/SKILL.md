@@ -6,6 +6,8 @@ description: CASruDiscordArchive で機能の節目や指定されたPRをロー
 
 # 確認と反復改善
 
+開発・検証のコマンドは Linux の Dev Container 内で実行する。ホストからはリポジトリ直下で `devcontainer up --workspace-folder .` の後、`devcontainer exec --workspace-folder . pnpm check` の形式を使う。起動と画面転送は `docs/operations/local.md` を参照する。
+
 1. `docs/operations/local.md` に従い、確認済みの同一リポジトリのPRを `pnpm preview:pr <番号> <確認済みSHA>` で起動する。PRから取り込んだ未確認の起動処理をホストで実行しない。自動確認はヘッドレスで行う。
 2. 起動確認と対象の受け入れ条件を検査する。UIを変更した場合は[画面の切り替えの検証手順](../../../docs/operations/preview.md#画面の切り替えを検証する)も使う。最初に「何を試し、どうなれば成功か」を利用者の言葉で示す。確認対象のPRと版、URL、ログイン方法、短い操作手順を添える。確認方法が伝わらなければ、合成データの画面例や短い操作動画を使い、別件の承認依頼と分ける。実際の認証情報や投稿内容をPRへ転記しない。APIの起動確認だけで機能の確認を完了しない。
 3. 担当者本人も確認できる。チャットで、対象のPRと起動した版について人間が明確に了承した場合だけ完了にする。質問、改善依頼、部分的な了承、沈黙、第三者のコメントは承認に数えない。`tools/confirmation.ts` は判断済みの結果と版を照合する。コメントの文字列から承認を生成しない。

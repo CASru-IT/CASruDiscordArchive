@@ -29,12 +29,25 @@ RUN npm install --global "$(node -p 'require("./package.json").packageManager')"
 FROM dependencies AS source
 COPY . .
 
-FROM source AS check
+FROM dependencies AS toolchain
 COPY --from=rust /usr/local/cargo /usr/local/cargo
 COPY --from=rust /usr/local/rustup /usr/local/rustup
 ENV CARGO_HOME=/usr/local/cargo RUSTUP_HOME=/usr/local/rustup PATH=/usr/local/cargo/bin:$PATH
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates gcc libc6-dev \
     && rm -rf /var/lib/apt/lists/*
+
+FROM toolchain AS development
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
+RUN apt-get update && apt-get install -y --no-install-recommends git openssh-client socat sudo \
+    && echo 'node ALL=(root) NOPASSWD:ALL' > /etc/sudoers.d/node \
+    && rustup component add clippy rustfmt \
+    && pnpm exec playwright install --with-deps chromium \
+    && rm -rf /var/lib/apt/lists/*
+ENV CARGO_HOME=/home/node/.cargo CI=false
+RUN mkdir -p /home/node/.cargo && chown node:node /home/node/.cargo
+
+FROM toolchain AS check
+COPY . .
 RUN pnpm check
 
 FROM source AS local

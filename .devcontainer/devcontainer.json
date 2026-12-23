@@ -1,0 +1,38 @@
+{
+  "name": "CASruDiscordArchive",
+  "build": {
+    "dockerfile": "../Dockerfile",
+    "context": "..",
+    "target": "development"
+  },
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {},
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
+  "remoteUser": "node",
+  "remoteEnv": {
+    "pnpm_config_store_dir": "/workspaces/archive/.local/pnpm-store"
+  },
+  "workspaceFolder": "/workspaces/archive",
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspaces/archive,type=bind",
+  "runArgs": ["--shm-size=1g"],
+  "mounts": [
+    "source=casru-${devcontainerId}-node_modules,target=/workspaces/archive/node_modules,type=volume",
+    "source=casru-${devcontainerId}-apps-api-node_modules,target=/workspaces/archive/apps/api/node_modules,type=volume",
+    "source=casru-${devcontainerId}-apps-bot-node_modules,target=/workspaces/archive/apps/bot/node_modules,type=volume",
+    "source=casru-${devcontainerId}-apps-web-node_modules,target=/workspaces/archive/apps/web/node_modules,type=volume",
+    "source=casru-${devcontainerId}-packages-api-client-node_modules,target=/workspaces/archive/packages/api-client/node_modules,type=volume",
+    "source=casru-${devcontainerId}-packages-archive-node_modules,target=/workspaces/archive/packages/archive/node_modules,type=volume",
+    "source=casru-${devcontainerId}-packages-backfill-node_modules,target=/workspaces/archive/packages/backfill/node_modules,type=volume",
+    "source=casru-${devcontainerId}-packages-db-node_modules,target=/workspaces/archive/packages/db/node_modules,type=volume",
+    "source=casru-${devcontainerId}-packages-scope-node_modules,target=/workspaces/archive/packages/scope/node_modules,type=volume",
+    "source=casru-${devcontainerId}-packages-search-node_modules,target=/workspaces/archive/packages/search/node_modules,type=volume",
+    "source=casru-${devcontainerId}-packages-simulator-node_modules,target=/workspaces/archive/packages/simulator/node_modules,type=volume",
+    "source=casru-${devcontainerId}-packages-zipper-target,target=/workspaces/archive/packages/zipper/target,type=volume",
+    "source=casru-${devcontainerId}-.turbo,target=/workspaces/archive/.turbo,type=volume",
+    "source=casru-${devcontainerId}-local,target=/workspaces/archive/.local,type=volume"
+  ],
+  "postCreateCommand": "bash .devcontainer/setup.sh",
+  "postStartCommand": "timeout 90 bash -c 'until docker info >/dev/null 2>&1; do sleep 1; done' && docker compose version",
+  "waitFor": "postStartCommand"
+}

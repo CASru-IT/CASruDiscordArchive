@@ -15,6 +15,7 @@ import {
   prepareExportGuard,
   readForExport,
   retryRemovals,
+  searchAuthors,
   setPolicy,
   timeline,
 } from "@casru/archive/postgres";
@@ -85,6 +86,7 @@ const exportPort: ExportPort = {
 const app = await buildApp({
   searchPosts: search.page,
   exportArchive: createExportService({ port: exportPort, search }),
+  searchAuthors: (places, query) => searchAuthors(db, places, query),
   listGaps: () => listGaps(db),
   listJobs: () => listJobs(db),
   resumeJob: (id) => resumeJob(db, id),
@@ -105,7 +107,7 @@ const app = await buildApp({
   enable: (guild, enabled) => enable(db, guild, enabled),
   setRule: (guild, node, rule) => setRule(db, guild, node, rule),
   history: (guild, channel, message) => history(db, guild, channel, message),
-  timeline: (guild, channel) => timeline(db, guild, channel),
+  timeline: (guild, channel, around) => timeline(db, guild, channel, around),
 });
 let cleanup: Promise<void> | undefined;
 function retry() {

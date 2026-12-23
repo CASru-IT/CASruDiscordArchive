@@ -1,9 +1,10 @@
 import type { Channel, Erasure, Message } from "@casru/api-client";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { api, missingRecord } from "../client";
+import { ApiError, api, missingRecord } from "../client";
 import { useToast } from "../components/Toast";
 import { createRequestScope } from "../requestScope";
 import { useBackfill } from "./backfill/Backfill";
+import { adjacent, refreshRange, reloadBackfill } from "./conversationRange";
 
 function removalNotice(result: Erasure | null) {
   if (!result) return missingRecord;
@@ -21,8 +22,21 @@ function withoutRemoved(rows: Message[], removed: Set<string>) {
     );
 }
 
-export function useConversation(guildId: string, node: Channel, fail: (error: unknown) => void) {
-  const [rows, setRows] = useState<Message[]>();
+export function useConversation(
+  guildId: string,
+  node: Channel,
+  fail: (error: unknown) => void,
+  around?: string,
+  missing?: (id: string) => void,
+  reading?: () => string | undefined,
+) {
+  const [window, setWindow] = useState<{
+    rows: Message[] | undefined;
+    before: boolean;
+    after: boolean;
+    generation: number;
+  }>({ rows: undefined, before: false, after: false, generation: 0 });
+  const [readFailed, setReadFailed] = useState(false);
   const [pending, setPending] = useState(false);
   const [selection] = useState(createRequestScope);
   const {
@@ -32,25 +46,66 @@ export function useConversation(guildId: string, node: Channel, fail: (error: un
   const notify = useToast();
   const { id, kind } = node;
   const [reads] = useState(createRequestScope);
-  const load = useCallback(async () => {
-    reads.invalidate();
-    const current = reads.track();
-    const removed = new Set<string>();
-    omissions.current = removed;
-    try {
-      const data = await api.messages(guildId, id);
-      if (!current()) return false;
-      setRows(withoutRemoved(data, removed));
-      return removed.size === 0;
-    } catch (e) {
-      if (current()) fail(e);
-      return false;
-    }
-  }, [guildId, id, fail, reads]);
+  const load = useCallback(
+    async (previousRows?: Message[]) => {
+      setReadFailed(false);
+      reads.invalidate();
+      const current = reads.track();
+      const removed = new Set<string>();
+      omissions.current = removed;
+      let requested = around;
+      try {
+        const data = await api.messages(guildId, id, around);
+        if (!current()) return false;
+        const refilled = previousRows
+          ? await reloadBackfill(
+              previousRows,
+              data,
+              around,
+              async (anchor) => {
+                if (!current()) throw new Error("取得先が変わりました");
+                requested = anchor;
+                return api.messages(guildId, id, anchor);
+              },
+              reading,
+            )
+          : undefined;
+        if (!current()) return false;
+        reads.invalidate();
+        setWindow((previous) => {
+          const range = refilled ?? refreshRange(previous.rows ?? [], data, around);
+          return {
+            ...range,
+            rows: withoutRemoved(range.rows, removed),
+            generation: previous.generation + 1,
+          };
+        });
+        return removed.size === 0;
+      } catch (e) {
+        if (current()) {
+          if (e instanceof ApiError && (e.status === 401 || e.status === 403)) fail(e);
+          else if (requested && e instanceof ApiError && e.status === 404) {
+            const gone = requested;
+            missing?.(gone);
+            if (gone !== around) {
+              setWindow((previous) => ({
+                ...previous,
+                rows: previous.rows && withoutRemoved(previous.rows, new Set([gone])),
+              }));
+              setReadFailed(true);
+            }
+          } else setReadFailed(true);
+        }
+        return false;
+      }
+    },
+    [guildId, id, fail, reads, around, missing, reading],
+  );
 
   useLayoutEffect(() => {
-    setRows(undefined);
+    setWindow((previous) => ({ ...previous, rows: undefined }));
     setPending(false);
+    setReadFailed(false);
     if (kind !== "category") void load();
     return () => {
       selection.invalidate();
@@ -58,17 +113,52 @@ export function useConversation(guildId: string, node: Channel, fail: (error: un
     };
   }, [kind, load, selection, reads]);
   // Re-read the current location without removing the conversation while the request is in flight.
-  const lastVersion = useRef(version);
+  const lastVersion = useRef({ version, load });
   useLayoutEffect(() => {
-    if (lastVersion.current !== version && kind !== "category") void load();
-    lastVersion.current = version;
-  }, [version, kind, load]);
+    if (
+      lastVersion.current.load === load &&
+      lastVersion.current.version !== version &&
+      kind !== "category"
+    )
+      void load(window.rows);
+    lastVersion.current = { version, load };
+  }, [version, kind, load, window.rows]);
+  async function extend(side: "before" | "after", anchor: string) {
+    const current = reads.track();
+    const removed = omissions.current;
+    try {
+      const page = await api.messages(guildId, id, anchor);
+      if (!current() || removed.has(anchor)) return false;
+      const older = side === "before";
+      const batch = adjacent(page, anchor, older);
+      setWindow((previous) => {
+        const { rows } = previous;
+        if (!rows || rows.at(older ? 0 : -1)?.id !== anchor) return previous;
+        const extra = withoutRemoved(batch.rows, removed);
+        return {
+          ...previous,
+          [side]: extra.length > 0 && batch.more,
+          rows: older ? [...extra, ...rows] : [...rows, ...extra],
+        };
+      });
+      return true;
+    } catch (error) {
+      if (current() && error instanceof ApiError) {
+        if (error.status === 401 || error.status === 403) fail(error);
+        if (error.status === 404) {
+          missing?.(anchor);
+          remove(anchor, null);
+        }
+      }
+      return false;
+    }
+  }
   async function simulate() {
     const active = selection.track();
     setPending(true);
     try {
       const { saved } = await api.simulate(guildId, id);
-      if (active() && (await load()) && active())
+      if (active() && (await load(readFailed ? window.rows : undefined)) && active())
         notify(saved ? "新着を1件保存しました" : "保存対象外のため記録しませんでした");
     } catch (e) {
       if (active()) fail(e);
@@ -79,8 +169,19 @@ export function useConversation(guildId: string, node: Channel, fail: (error: un
   function remove(message: string, result: Erasure | null) {
     // Discard only obsolete entries of a refresh already in flight. Keep its new posts.
     omissions.current.add(message);
-    setRows((previous) => previous && withoutRemoved(previous, new Set([message])));
+    setWindow((previous) => ({
+      ...previous,
+      rows: previous.rows && withoutRemoved(previous.rows, new Set([message])),
+    }));
     notify(removalNotice(result));
   }
-  return { rows, pending, simulate, remove };
+  return {
+    rows: window.rows,
+    edges: window,
+    extend,
+    pending,
+    simulate,
+    remove,
+    retry: readFailed ? () => void load(window.rows) : undefined,
+  };
 }

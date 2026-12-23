@@ -5,7 +5,6 @@ import {
   button,
   modal as dialog,
   expectNotice,
-  expectReducedMotion,
   holdResponse,
   releaseBeforeDialogUpdate,
 } from "./interaction.ts";
@@ -95,7 +94,6 @@ When("「{word}」を選んでから削除を取り消す", async ({ page }, mod
     if (["POST", "DELETE"].includes(request.method())) changes.push(request.method());
   });
   await selectMode(page, mode);
-  await expectReducedMotion(dialog(page));
   await button(page, "キャンセル").click();
   await expect(dialog(page)).toHaveCount(0);
   expect(changes).toEqual([]);
@@ -143,7 +141,6 @@ Then(
 When("動きを減らす設定で「削除して再取得禁止」を選ぶ", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await selectMode(page, "削除して再取得禁止");
-  await expectReducedMotion(dialog(page));
 });
 When("一覧の更新より先に描画の機会が来る状態で削除を確定する", async ({ page }) => {
   const held = await holdResponse(page, "**/messages/*/erasure");

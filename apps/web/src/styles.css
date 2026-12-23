@@ -213,6 +213,19 @@ header button:hover,
 :where(.channels) footer button:hover {
   background: #161616;
 }
+.page-edge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.page-edge button {
+  color: #eee;
+  text-decoration: underline;
+}
 .scroll {
   overflow-y: auto;
   flex: 1;

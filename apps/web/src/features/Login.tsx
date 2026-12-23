@@ -4,7 +4,17 @@ import { ApiError, api } from "../client";
 import { CrossfadeText } from "../components/CrossfadeText";
 import { TextField } from "../components/TextField";
 
-export function Login({ refresh }: { refresh: () => Promise<void> }) {
+export function Login({
+  refresh,
+  loggingOut,
+  logoutError,
+  retryLogout,
+}: {
+  refresh: () => Promise<void>;
+  loggingOut: boolean;
+  logoutError: string;
+  retryLogout: () => Promise<void>;
+}) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   return (
@@ -16,6 +26,7 @@ export function Login({ refresh }: { refresh: () => Promise<void> }) {
       <form
         onSubmit={async (event) => {
           event.preventDefault();
+          if (loggingOut) return;
           setPending(true);
           try {
             await api.login(String(new FormData(event.currentTarget).get("password")));
@@ -47,11 +58,28 @@ export function Login({ refresh }: { refresh: () => Promise<void> }) {
           maxLength={256}
           autoComplete="current-password"
         />
-        <button className="primary" disabled={pending} aria-busy={pending} type="submit">
+        <button
+          className="primary"
+          disabled={pending || loggingOut}
+          aria-busy={pending || loggingOut}
+          type="submit"
+        >
           ログイン <ArrowRight />
         </button>
         <div role="alert" className="error">
+          <CrossfadeText>{logoutError}</CrossfadeText>
           <CrossfadeText>{error}</CrossfadeText>
+        </div>
+        <div className="logout-retry" data-visible={Boolean(logoutError)}>
+          <button
+            type="button"
+            disabled={!logoutError || pending || loggingOut}
+            tabIndex={logoutError ? undefined : -1}
+            aria-hidden={!logoutError}
+            onClick={() => void retryLogout()}
+          >
+            ログアウトを再試行
+          </button>
         </div>
       </form>
       <div className="env">

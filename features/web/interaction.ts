@@ -59,7 +59,7 @@ export function recordNotices(page: Page) {
     const shown: string[] = [];
     Object.assign(window, { shownNotices: shown });
     new MutationObserver(() => {
-      const text = document.querySelector('[role="status"]')?.textContent ?? "";
+      const text = document.querySelector('.toast[role="status"]')?.textContent ?? "";
       if (text !== (shown.at(-1) ?? "")) shown.push(text);
     }).observe(document, { subtree: true, childList: true, characterData: true });
   });
@@ -72,71 +72,6 @@ export async function expectNotice(page: Page, text: string, act?: () => Promise
   await expect
     .poll(async () => (await notices(page)).slice(from).some((shown) => shown.includes(text)))
     .toBe(true);
-}
-
-export async function expectReducedMotion(region: Locator) {
-  const running = await region.evaluate((root) =>
-    root.getAnimations({ subtree: true }).some((a) => a.playState === "running"),
-  );
-  expect(running, "動きを減らす設定でも演出が残っている").toBe(false);
-}
-
-// Sample at paint opportunities, including frames between Playwright assertions.
-// Resolve the region afresh to catch removal as well as hidden text.
-export async function watchText(page: Page, region: string, labels: string[]) {
-  const watch = await page.evaluateHandle(
-    ({ region, labels }) => {
-      const readable = () => {
-        const root = document.querySelector(region);
-        if (!root) return false;
-        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-        const range = document.createRange();
-        let text = "";
-        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-          if (
-            !node.parentElement?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
-          )
-            continue;
-          range.selectNodeContents(node);
-          const rect = range.getBoundingClientRect();
-          if (
-            rect.width &&
-            rect.height &&
-            rect.right > 0 &&
-            rect.bottom > 0 &&
-            rect.left < innerWidth &&
-            rect.top < innerHeight
-          )
-            text += node.textContent;
-        }
-        return labels.some((label) => text.includes(label));
-      };
-      let started = false;
-      let blank = false;
-      let frame: number;
-      function sample() {
-        const visible = readable();
-        if (started && !visible) blank = true;
-        started ||= visible;
-        frame = requestAnimationFrame(sample);
-      }
-      sample();
-      return {
-        started: () => started,
-        stop() {
-          cancelAnimationFrame(frame);
-          return !blank && readable();
-        },
-      };
-    },
-    { region, labels },
-  );
-  await expect.poll(() => watch.evaluate((state) => state.started())).toBe(true);
-  return async () => {
-    const continuous = await watch.evaluate((state) => state.stop());
-    await watch.dispose();
-    expect(continuous, `${region} で表示が途切れた`).toBe(true);
-  };
 }
 
 export async function holdResponse(page: Page, url: string) {

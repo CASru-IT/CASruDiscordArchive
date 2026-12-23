@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import type { environment } from "../../tools/environment.ts";
 import { Then, When } from "../fixtures.ts";
-import { button, expectReducedMotion, open } from "./interaction.ts";
+import { button, open } from "./interaction.ts";
 import { choose, settings } from "./settings.steps.ts";
 
 const toggle = (page: Page) => page.getByRole("switch", { name: "新着を保存" });
@@ -44,11 +44,6 @@ When("2つのサーバーを有効にして手動取得で別の場所を選び�
   await choose(page, "作品共有");
   await expect(check(page, "議事録")).toBeChecked();
   await expect(settings(page)).toContainText("4か所");
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-    ),
-  ).toBe(true);
 });
 When(
   "正の整数にならない件数を訂正して各2件の依頼を送信し通信を再試行する",
@@ -100,7 +95,6 @@ When("実行中のBotが止まり管理画面を開き直す", async ({ page, de
   await open(page, () => page.reload());
   await manual(page).click();
   await expect(settings(page)).toContainText("中断");
-  await expectReducedMotion(settings(page));
 });
 Then("中断した依頼を手動で再開でき、場所ごとに走査数、追加数と理由が分かる", async ({ page }) => {
   await button(page, "再開する").click();

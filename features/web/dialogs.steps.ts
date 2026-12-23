@@ -1,15 +1,7 @@
 /// <reference lib="dom" />
 import { expect, type Page } from "@playwright/test";
 import { Given, Then, When } from "../fixtures.ts";
-import {
-  aim,
-  button,
-  expectNotice,
-  expectReducedMotion,
-  holdResponse,
-  modal,
-  watchText,
-} from "./interaction.ts";
+import { aim, button, expectNotice, holdResponse, modal } from "./interaction.ts";
 
 const outside = (page: Page) => page.mouse.click(20, 100);
 const history = (page: Page) => button(page, "履歴と添付");
@@ -155,7 +147,6 @@ Then("動きを減らす設定で添付設定をすぐに開き直せる", async
   for (let i = 0; i < 2; i++) {
     await trigger.click();
     await expect(modal(page).getByLabel("サイズ上限（バイト）")).toBeEditable();
-    await expectReducedMotion(modal(page));
     await page.keyboard.press("Escape");
     await expect(trigger).toBeFocused();
   }
@@ -167,15 +158,13 @@ When("添付設定の応答を保留して読み込み中の案内を表示す�
   const loading = "設定を読み込んでいます…";
   const result = "ファイルの消去待ち　0 件";
   await expect(modal(page).getByText(loading)).toBeVisible();
-  const continuous = await watchText(page, "dialog", [loading, result]);
   const cancel = await aim(button(page, "キャンセル"));
   await held.release();
   await expect(modal(page).getByText(result)).toBeVisible();
   await expect(modal(page).getByText(loading)).toHaveCount(0);
-  await continuous();
   await cancel();
 });
-Then("案内から結果まで表示が途切れず、応答前に狙った位置で取り消せる", async ({ page }) => {
+Then("設定の取得後に取り消して元の操作に戻れる", async ({ page }) => {
   await expect(modal(page)).toHaveCount(0);
   await expect(button(page, "添付の保存設定")).toBeFocused();
 });

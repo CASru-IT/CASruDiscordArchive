@@ -1,8 +1,9 @@
 import { strict as assert } from "node:assert";
 import type { IncomingObservation as Observation } from "@casru/archive";
-import { history, persist, timeline } from "@casru/archive/postgres";
+import { history, persist, searchAuthors, timeline } from "@casru/archive/postgres";
 import { connect } from "@casru/db";
 import { discover, enable, markSource, readGuild, setRule } from "@casru/scope/postgres";
+import { eraseAfterTargetRead } from "../features/api/timeline-race-db.ts";
 
 if (process.env.APP_ENV !== "verify") throw Error("検証用の隔離環境でのみ実行できます");
 const { db, sql } = connect();
@@ -166,6 +167,98 @@ try {
     assert.equal((await history(db, guildId, channelId, event.id)).length, 3);
     assert.equal(await save({ ...event, id: "9120" }, "manual"), "skipped");
   }
+  // 100件より古い合成投稿を中心に、その前後を読み直す。
+  const aroundGuild = "9890",
+    aroundChannel = "9891";
+  await discover(db, {
+    id: aroundGuild,
+    name: "合成",
+    nodes: [{ id: aroundChannel, name: "合成", kind: "channel", parentId: null, accessible: true }],
+  });
+  await enable(db, aroundGuild, true);
+  for (let i = 0; i < 120; i++) {
+    assert.equal(
+      await save(
+        {
+          ...event,
+          guildId: aroundGuild,
+          channelId: aroundChannel,
+          id: String(980000 + i),
+          createdAt: after(i * 1000),
+        },
+        "manual",
+      ),
+      "new",
+    );
+  }
+  const latest = await timeline(db, aroundGuild, aroundChannel);
+  assert.equal(latest?.length, 100);
+  assert.equal(
+    latest?.some((row) => row.id === "980005"),
+    false,
+  );
+  const around = await timeline(db, aroundGuild, aroundChannel, "980005");
+  assert.ok(around?.some((row) => row.id === "980005"));
+  assert.ok(around?.some((row) => row.id === "980004"));
+  assert.ok(around?.some((row) => row.id === "980006"));
+  assert.equal(await timeline(db, aroundGuild, "999999", "980005"), null);
+  // Pause after the real target SELECT, erase on another connection, then resume.
+  const racing = eraseAfterTargetRead(db, aroundGuild, aroundChannel, "980005");
+  const raced = await timeline(racing, aroundGuild, aroundChannel, "980005");
+  assert.equal(raced, null);
+  assert.equal(await timeline(db, aroundGuild, aroundChannel, "980005"), null);
+  const otherGuild = "9892",
+    otherChannel = "9893";
+  await discover(db, {
+    id: otherGuild,
+    name: "別の合成サーバー",
+    nodes: [
+      { id: otherChannel, name: "別の合成", kind: "channel", parentId: null, accessible: true },
+    ],
+  });
+  await enable(db, otherGuild, true);
+  for (const [guild, channel, id, author] of [
+    [aroundGuild, aroundChannel, "9894", "佐藤"],
+    [otherGuild, otherChannel, "9895", "佐藤"],
+    [otherGuild, otherChannel, "9896", "佐久間"],
+  ] as const)
+    assert.equal(
+      await save({ ...event, guildId: guild, channelId: channel, id, author }, "manual"),
+      "new",
+    );
+  assert.deepEqual(
+    await searchAuthors(
+      db,
+      [
+        { guildId: aroundGuild, channelId: aroundChannel },
+        { guildId: otherGuild, channelId: otherChannel },
+      ],
+      "佐藤",
+    ),
+    [{ name: "佐藤", guildIds: [aroundGuild, otherGuild] }],
+  );
+  assert.deepEqual(
+    await searchAuthors(db, [{ guildId: otherGuild, channelId: otherChannel }], "佐"),
+    [
+      { name: "佐久間", guildIds: [otherGuild] },
+      { name: "佐藤", guildIds: [otherGuild] },
+    ],
+  );
+  await sql`DELETE FROM messages WHERE id = ${"9895"}`;
+  assert.deepEqual(
+    await searchAuthors(db, [{ guildId: otherGuild, channelId: otherChannel }], "佐藤"),
+    [],
+  );
+  // 上限をまたいでも同名候補の所属を途中で切り捨てない。
+  await sql`INSERT INTO messages (id, guild_id, channel_id, author, created_at)
+    SELECT 'candidate-' || n, 'candidate-guild-' || n, 'candidate-channel-' || n, '同名候補', now() FROM generate_series(1,205) AS n`;
+  const manyPlaces = Array.from({ length: 205 }, (_, index) => ({
+    guildId: `candidate-guild-${index + 1}`,
+    channelId: `candidate-channel-${index + 1}`,
+  }));
+  const manyAuthors = await searchAuthors(db, manyPlaces, "同名候補");
+  assert.equal(manyAuthors.length, 1);
+  assert.equal(manyAuthors[0]?.guildIds.length, 205);
 } finally {
   await sql.end();
 }

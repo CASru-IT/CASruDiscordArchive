@@ -1,5 +1,5 @@
 import type { Database, Transaction } from "@casru/db";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { type StorePort, store } from "../../application/store.js";
 import type { IncomingFile, Transfer } from "../../application/transfer.js";
@@ -76,28 +76,72 @@ export async function persist(
   );
   return { status, transfers };
 }
-export function timeline(db: Database, guildId: string, channelId: string) {
+type TimelineRow = {
+  id: string;
+  author: string;
+  referenceKind: "reply" | "forward" | null;
+  referenceTarget: { guildId: string; channelId: string; id: string } | null;
+  createdAt: Date;
+  deletedAt: Date | null;
+  content: string;
+  edited: boolean;
+};
+export function timeline(db: Database, guildId: string, channelId: string): Promise<TimelineRow[]>;
+export function timeline(
+  db: Database,
+  guildId: string,
+  channelId: string,
+  around: string | undefined,
+): Promise<TimelineRow[] | null>;
+export async function timeline(db: Database, guildId: string, channelId: string, around?: string) {
+  const target = around
+    ? (
+        await db
+          .select({ id: messages.id, createdAt: messages.createdAt })
+          .from(messages)
+          .where(and(visible(db, guildId, channelId), eq(messages.id, around)))
+          .limit(1)
+      )[0]
+    : undefined;
+  if (around && !target) return null;
   const origin = alias(messages, "origin");
-  return db
-    .select({
-      id: messages.id,
-      author: messages.author,
-      referenceKind: sql<"reply" | "forward" | null>`${messages.reference}->>'kind'`,
-      referenceTarget: { guildId: origin.guildId, channelId: origin.channelId, id: origin.id },
-      createdAt: messages.createdAt,
-      deletedAt: messages.deletedAt,
-      content: revisions.content,
-      edited: sql<boolean>`${messages.current} > 1 OR ${revisions.at} <> ${messages.createdAt}`,
-    })
-    .from(messages)
-    .innerJoin(
-      revisions,
-      and(eq(messages.id, revisions.id), eq(messages.current, revisions.revision)),
-    )
-    .leftJoin(origin, and(eq(origin.id, sql`${messages.reference}->>'id'`), allowed(db, origin)))
-    .where(visible(db, guildId, channelId))
-    .orderBy(desc(messages.createdAt), desc(messages.id))
-    .limit(100);
+  const read = (side: "before" | "after" | "latest") =>
+    db
+      .select({
+        id: messages.id,
+        author: messages.author,
+        referenceKind: sql<"reply" | "forward" | null>`${messages.reference}->>'kind'`,
+        referenceTarget: { guildId: origin.guildId, channelId: origin.channelId, id: origin.id },
+        createdAt: messages.createdAt,
+        deletedAt: messages.deletedAt,
+        content: revisions.content,
+        edited: sql<boolean>`${messages.current} > 1 OR ${revisions.at} <> ${messages.createdAt}`,
+      })
+      .from(messages)
+      .innerJoin(
+        revisions,
+        and(eq(messages.id, revisions.id), eq(messages.current, revisions.revision)),
+      )
+      .leftJoin(origin, and(eq(origin.id, sql`${messages.reference}->>'id'`), allowed(db, origin)))
+      .where(
+        and(
+          visible(db, guildId, channelId),
+          target && side !== "latest"
+            ? side === "before"
+              ? sql`(${messages.createdAt}, ${messages.id}) <= (${target.createdAt.toISOString()}, ${target.id})`
+              : sql`(${messages.createdAt}, ${messages.id}) > (${target.createdAt.toISOString()}, ${target.id})`
+            : undefined,
+        ),
+      )
+      .orderBy(
+        ...(side === "after"
+          ? [asc(messages.createdAt), asc(messages.id)]
+          : [desc(messages.createdAt), desc(messages.id)]),
+      )
+      .limit(side === "latest" ? 100 : 50);
+  if (!target) return read("latest");
+  const [before, after] = await Promise.all([read("before"), read("after")]);
+  return before.some((row) => row.id === target.id) ? [...after.reverse(), ...before] : null;
 }
 
 export async function findPosts(db: Database, ids: string[], includeVersions = false) {
@@ -136,4 +180,29 @@ export async function indexPending(db: Database) {
         .limit(1)
     ).length > 0
   );
+}
+
+// Candidates come from the archive, scoped to the same saved locations as search.
+export async function searchAuthors(
+  db: Database,
+  places: { guildId: string; channelId: string }[],
+  query: string,
+) {
+  if (!places.length) return [];
+  return db
+    .select({
+      name: messages.author,
+      guildIds: sql<string[]>`array_agg(distinct ${messages.guildId} order by ${messages.guildId})`,
+    })
+    .from(messages)
+    .where(
+      and(
+        allowed(db),
+        sql`exists (select 1 from jsonb_to_recordset(${JSON.stringify(places)}::jsonb) as p("guildId" text, "channelId" text) where p."guildId" = ${messages.guildId} and p."channelId" = ${messages.channelId})`,
+        sql`position(lower(${query}) in lower(${messages.author})) > 0`,
+      ),
+    )
+    .groupBy(messages.author)
+    .orderBy(asc(messages.author))
+    .limit(200);
 }

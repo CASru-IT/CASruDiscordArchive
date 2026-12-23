@@ -8,6 +8,7 @@
       "@casru/backfill/postgres": ["../packages/backfill/src/adapters/postgres/index.ts"],
       "@casru/archive/postgres": ["../packages/archive/src/adapters/postgres/index.ts"],
       "@casru/search/opensearch": ["../packages/search/src/adapters/opensearch/index.ts"],
+      "@casru/search/validation": ["../packages/search/src/validation/index.ts"],
       "@casru/scope/postgres": ["../packages/scope/src/adapters/postgres/index.ts"]
     }
   }

@@ -1,15 +1,24 @@
 import type { Channel, Erasure, Guild, Message } from "@casru/api-client";
 import { History, PanelRight, Trash2 } from "lucide-react";
-import { useLayoutEffect, useRef } from "react";
+import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { CrossfadeText } from "../components/CrossfadeText";
 import { useDialog } from "../components/Dialog";
+import { LoadStatus } from "../components/LoadStatus";
+import { PageEdge, PageRetry } from "../components/PageEdge";
 import { ChannelIcon } from "./ChannelIcon";
 import { EraseMessage } from "./EraseMessage";
 import { MessageHistory } from "./MessageHistory";
+import { Avatar, PostIdentity } from "./PostIdentity";
 import { Simulation } from "./Simulation";
+import { Search } from "./search/Search";
 import { useConversation } from "./useConversation";
 
+type ReadingPosition = { node: HTMLElement; offset: number; scrollTop?: number };
+
 type Props = {
+  guilds: Guild[];
+  select: (guild: Guild, node: Channel) => void;
+  onUnauthorized: () => void;
   guild: Guild;
   node: Channel;
   open: boolean;
@@ -17,18 +26,78 @@ type Props = {
   fail: (error: unknown) => void;
 };
 
-const time = new Intl.DateTimeFormat("ja-JP", {
-  month: "numeric",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-export function Timeline({ guild, node, open, toggle, fail }: Props) {
-  const { rows, pending, simulate, remove } = useConversation(guild.id, node, fail);
-  const list = useMessageList(rows?.at(-1)?.id, rows?.length);
+export function Timeline({
+  guilds,
+  select,
+  onUnauthorized,
+  guild,
+  node,
+  open,
+  toggle,
+  fail,
+}: Props) {
+  const [showResults, setShowResults] = useState(false);
+  const [target, setTarget] = useState<{ guildId: string; channelId: string; id: string }>();
+  const highlight =
+    target?.guildId === guild.id && target.channelId === node.id ? target.id : undefined;
+  const [removedId, setRemovedId] = useState<{ id: string; sequence: number }>();
+  const removeSearchHit = useCallback((id: string) => {
+    setTarget((current) => (current?.id === id ? undefined : current));
+    setRemovedId((previous) => ({ id, sequence: (previous?.sequence ?? 0) + 1 }));
+  }, []);
   const conversation = useRef<HTMLDivElement>(null);
+  const reading = useRef<ReadingPosition | null>(null);
+  const rememberPosition = useCallback(() => {
+    const viewport = conversation.current;
+    if (!viewport) return;
+    const top = viewport.getBoundingClientRect().top;
+    for (const node of viewport.querySelectorAll("article")) {
+      if (node.getBoundingClientRect().bottom <= top) continue;
+      reading.current = { node, offset: node.offsetTop, scrollTop: viewport.scrollTop };
+      return node.dataset.messageId;
+    }
+  }, []);
+  const { rows, edges, extend, pending, simulate, remove, retry } = useConversation(
+    guild.id,
+    node,
+    fail,
+    highlight,
+    removeSearchHit,
+    rememberPosition,
+  );
+  const list = useMessageList(rows, !highlight && !edges.after, reading);
+  const pageEdge = (side: "before" | "after") => {
+    const anchor = rows?.at(side === "before" ? 0 : -1)?.id;
+    return anchor && edges[side] ? (
+      <PageEdge
+        key={`${edges.generation}/${side}/${anchor}`}
+        viewport={conversation}
+        active={!showResults}
+        load={() => extend(side, anchor)}
+      />
+    ) : null;
+  };
   const restoreFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (target && (target.guildId !== guild.id || target.channelId !== node.id)) {
+      setTarget(undefined);
+    }
+  }, [target, guild.id, node.id]);
+  const centered = useRef<typeof target>(undefined);
+  useLayoutEffect(() => {
+    if (!rows) {
+      centered.current = undefined;
+      return;
+    }
+    if (target !== centered.current && highlight && rows.some((row) => row.id === highlight)) {
+      centered.current = target;
+      conversation.current
+        ?.querySelector(`[data-message-id="${CSS.escape(highlight)}"]`)
+        ?.scrollIntoView({ block: "center" });
+    }
+  }, [highlight, rows, target]);
   function removed(id: string, result: Erasure | null) {
+    removeSearchHit(id);
     restoreFocus.current = true;
     remove(id, result);
   }
@@ -43,9 +112,9 @@ export function Timeline({ guild, node, open, toggle, fail }: Props) {
       ? "カテゴリの保存設定は、配下のチャンネルに引き継がれます。"
       : node.decision === "disabled"
         ? "「新着を保存」をオンにすると、それ以降の投稿を記録します。"
-        : "保存した投稿を最新100件まで表示します。";
+        : "保存した投稿を古い順に表示しています。";
   return (
-    <main className="timeline">
+    <main className="timeline" data-search-results={showResults}>
       <header>
         <ChannelIcon kind={node.kind} size={19} />
         <h2 className="truncate">
@@ -61,13 +130,39 @@ export function Timeline({ guild, node, open, toggle, fail }: Props) {
           <PanelRight size={18} />
         </button>
       </header>
+      <Search
+        onModeChange={setShowResults}
+        clearHighlight={() => setTarget(undefined)}
+        guilds={guilds}
+        guild={guild}
+        node={node}
+        select={select}
+        onUnauthorized={onUnauthorized}
+        openMessage={(guildId, channelId, id) => setTarget({ guildId, channelId, id })}
+        removedId={removedId}
+      />
       <section
         ref={conversation}
+        inert={showResults}
+        aria-hidden={showResults}
         className="scroll conversation"
+        data-loading-hit={!!highlight && !rows}
         aria-label="メッセージ一覧"
         tabIndex={-1}
       >
-        <div ref={list} className="message-list">
+        <div className="conversation-status" role="status" aria-live="polite">
+          <LoadStatus
+            loading="投稿を読み込み中…"
+            result={rows || retry || node.kind === "category" ? "" : undefined}
+          />
+        </div>
+        {retry && (
+          <div className="page-edge conversation-retry enter" role="alert">
+            会話を読み込めませんでした
+            <PageRetry viewport={conversation} retry={retry} />
+          </div>
+        )}
+        <div ref={list} className="message-list" hidden={!!highlight && !rows}>
           <div className="intro">
             <div className="large-icon">
               <ChannelIcon kind={node.kind} size={28} />
@@ -79,19 +174,24 @@ export function Timeline({ guild, node, open, toggle, fail }: Props) {
               <CrossfadeText>{summary}</CrossfadeText>
             </p>
           </div>
+          <div className="history-start">{pageEdge("before")}</div>
           {rows?.map((row) => (
             <MessageItem
               key={row.id}
               guild={guild.id}
               channel={node.id}
               row={row}
+              highlighted={row.id === highlight}
               fail={fail}
               removed={removed}
             />
           ))}
+          {pageEdge("after")}
         </div>
       </section>
-      <Simulation node={node} ready={!!rows} pending={pending} simulate={simulate} />
+      <div className="conversation-footer" inert={showResults} aria-hidden={showResults}>
+        <Simulation node={node} ready={!!rows} pending={pending} simulate={simulate} />
+      </div>
     </main>
   );
 }
@@ -100,12 +200,14 @@ function MessageItem({
   guild,
   channel,
   row,
+  highlighted,
   fail,
   removed,
 }: {
   guild: string;
   channel: string;
   row: Message;
+  highlighted: boolean;
   fail: Props["fail"];
   removed: (id: string, result: Erasure | null) => void;
 }) {
@@ -114,15 +216,15 @@ function MessageItem({
     action === "source" ? row.referenceTarget : { guildId: guild, channelId: channel, id: row.id };
   return (
     <>
-      <article data-message-id={row.id} data-deleted={!!row.deletedAt} className="enter">
-        <span className="avatar" aria-hidden="true">
-          {row.author.slice(0, 1)}
-        </span>
+      <article
+        data-highlighted={highlighted}
+        data-message-id={row.id}
+        data-deleted={!!row.deletedAt}
+        className="enter"
+      >
+        <Avatar author={row.author} />
         <div className="post">
-          <b>{row.author}</b>
-          <time dateTime={row.createdAt}>{time.format(new Date(row.createdAt))}</time>
-          {row.edited && <small>編集済み</small>}
-          {row.deletedAt && <small className="removed">Discordで削除済み</small>}
+          <PostIdentity post={row} />
           {row.referenceKind && (
             <button
               type="button"
@@ -136,9 +238,13 @@ function MessageItem({
           )}
           <p>{row.content}</p>
           <div className="post-actions">
-            <button type="button" onClick={() => open("history")}>
-              <History size={13} />
-              履歴と添付
+            <button
+              type="button"
+              aria-label="履歴と添付"
+              title="履歴と添付"
+              onClick={() => open("history")}
+            >
+              <History size={15} />
             </button>
             <button
               type="button"
@@ -147,7 +253,7 @@ function MessageItem({
               title="投稿を削除"
               onClick={() => open("erase")}
             >
-              <Trash2 size={14} />
+              <Trash2 size={15} />
             </button>
           </div>
         </div>
@@ -183,7 +289,11 @@ function MessageItem({
 
 // Short conversations are anchored to the bottom. Ease the change in height
 // without retaining any previous message text or moving a scrolled history.
-function useMessageList(latest: string | undefined, count: number | undefined) {
+function useMessageList(
+  rows: Message[] | undefined,
+  latest: boolean,
+  first: RefObject<ReadingPosition | null>,
+) {
   const list = useRef<HTMLDivElement>(null);
   const previous = useRef(0);
   const previousCount = useRef(0);
@@ -191,10 +301,31 @@ function useMessageList(latest: string | undefined, count: number | undefined) {
     const content = list.current;
     const viewport = content?.parentElement;
     if (!content || !viewport) return;
+    const count = rows?.length;
     const before = previous.current;
     const height = content.offsetHeight;
     previous.current = height;
-    if (latest && count && count >= previousCount.current)
+    const anchor = first.current;
+    const row = content.querySelector<HTMLElement>("article");
+    first.current = row ? { node: row, offset: row.offsetTop } : null;
+    if (
+      anchor &&
+      content.contains(anchor.node) &&
+      (anchor.scrollTop !== undefined ||
+        anchor.node !== row ||
+        anchor.offset !== anchor.node.offsetTop)
+    ) {
+      // Compensate only for rows inserted above the reader, even if both ends load.
+      viewport.scrollTop =
+        (anchor.scrollTop ?? viewport.scrollTop) + anchor.node.offsetTop - anchor.offset;
+    } else if (
+      latest &&
+      count &&
+      count >= previousCount.current &&
+      (!anchor ||
+        !content.contains(anchor.node) ||
+        viewport.scrollTop + viewport.clientHeight >= before)
+    )
       viewport.scrollTop = viewport.scrollHeight;
     previousCount.current = count ?? 0;
     if (!before || Math.max(before, height) > viewport.clientHeight || before === height) return;
@@ -208,6 +339,6 @@ function useMessageList(latest: string | undefined, count: number | undefined) {
       ],
       { duration: 160, easing: "cubic-bezier(0.2, 0.7, 0.25, 1)" },
     );
-  }, [latest, count]);
+  }, [latest, rows, first]);
   return list;
 }

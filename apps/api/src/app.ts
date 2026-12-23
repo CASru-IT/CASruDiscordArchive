@@ -2,7 +2,14 @@ import { Readable } from "node:stream";
 import type { ArchivedFile, AttachmentPolicy, Bytes } from "@casru/archive";
 import type { JobProgress, JobRequest, Receipt, Resume } from "@casru/backfill";
 import type { Database } from "@casru/db";
-import { type CaptureGap, decide, type Guild, type Rule, type Selection } from "@casru/scope";
+import {
+  type CaptureGap,
+  decide,
+  type Guild,
+  type Rule,
+  type Selection,
+  searchScope,
+} from "@casru/scope";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
@@ -45,6 +52,10 @@ export { createExportService } from "./export-service.js";
 
 type Runtime = {
   searchPosts: import("@casru/search").SearchService["page"];
+  searchAuthors: (
+    places: { guildId: string; channelId: string }[],
+    query: string,
+  ) => Promise<{ name: string; guildIds: string[] }[]>;
   listGaps: () => Promise<CaptureGap[]>;
   listJobs: () => Promise<JobProgress[]>;
   resumeJob: (id: string) => Promise<Resume>;
@@ -89,17 +100,19 @@ type Runtime = {
   timeline: (
     guildId: string,
     channelId: string,
+    around?: string,
   ) => Promise<
-    {
-      id: string;
-      author: string;
-      referenceKind: "reply" | "forward" | null;
-      referenceTarget: { guildId: string; channelId: string; id: string } | null;
-      content: string;
-      createdAt: Date;
-      deletedAt: Date | null;
-      edited: boolean;
-    }[]
+    | {
+        id: string;
+        author: string;
+        referenceKind: "reply" | "forward" | null;
+        referenceTarget: { guildId: string; channelId: string; id: string } | null;
+        content: string;
+        createdAt: Date;
+        deletedAt: Date | null;
+        edited: boolean;
+      }[]
+    | null
   >;
 };
 const writeHeaders = t.Object({ "x-casru": t.Literal("1") });
@@ -216,6 +229,40 @@ export async function buildApp(runtime?: Runtime) {
         .where(eq(sessions.digest, digest(req.cookies[cookieName(req.host)] ?? "")));
       reply.clearCookie(cookieName(req.host), cookieOptions);
       return { ok: true };
+    },
+  );
+  app.post(
+    "/api/search/authors",
+    {
+      bodyLimit: 131072,
+      schema: {
+        headers: writeHeaders,
+        body: t.Object({
+          scope: t.Object({
+            selection: t.Array(
+              t.Object({ guildId: t.String(), nodeId: t.Union([t.String(), t.Null()]) }),
+            ),
+            includeThreads: t.Optional(t.Boolean()),
+          }),
+          query: t.String({ maxLength: 100 }),
+        }),
+        response: {
+          200: t.Object({
+            authors: t.Array(t.Object({ name: t.String(), guildIds: t.Array(t.String()) })),
+          }),
+          422: ok,
+          ...authErrors,
+        },
+      },
+    },
+    async (req, reply) => {
+      const { scope, query } = req.body;
+      const resolved = searchScope(await getRuntime().listGuilds(), scope.selection, {
+        includeThreads: scope.includeThreads ?? true,
+      });
+      if (resolved.unknown.length || !resolved.places.length)
+        return reply.code(422).send({ ok: false });
+      return { authors: await getRuntime().searchAuthors(resolved.places, query) };
     },
   );
   app.post(
@@ -357,10 +404,17 @@ export async function buildApp(runtime?: Runtime) {
   );
   app.get(
     `${nodeRoute}/messages`,
-    { schema: { params: nodePath, response: { 200: messages, ...authErrors } } },
-    async (req) => {
+    {
+      schema: {
+        params: nodePath,
+        querystring: t.Object({ around: t.Optional(t.String({ pattern: "^[0-9]+$" })) }),
+        response: { 200: messages, 404: ok, ...authErrors },
+      },
+    },
+    async (req, reply) => {
       const { guildId, channelId } = req.params;
-      const rows = await getRuntime().timeline(guildId, channelId);
+      const rows = await getRuntime().timeline(guildId, channelId, req.query.around);
+      if (!rows) return reply.code(404).send({ ok: false });
       return rows.reverse().map((row) => ({
         ...row,
         createdAt: row.createdAt.toISOString(),

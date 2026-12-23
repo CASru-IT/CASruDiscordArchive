@@ -7,30 +7,68 @@ const harmless = new Set(["exec", "logs", "port", "ps"]);
 
 // Starting every service is the slowest part of a scenario, so keep them and replace the data.
 export function reusable(image: string) {
-  let current: { env: ReturnType<typeof environment>; url: string } | undefined;
+  let current:
+    | { env: ReturnType<typeof environment>; url: string; withSearch: boolean }
+    | undefined;
   function dispose() {
     const env = current?.env;
     current = undefined;
     env?.dispose();
   }
-  async function start() {
+  async function start(withSearch: boolean) {
     const env = environment(sessionId("verify"));
     try {
-      return { env, url: await env.up(image, ["web"]) };
+      return {
+        env,
+        url: await env.up(image, withSearch ? ["web", "search"] : ["web"]),
+        withSearch,
+      };
     } catch (error) {
       env.dispose();
       throw error;
     }
   }
   // New containers drop sessions, login limits, logs and temporary files.
-  async function reset({ env, url }: NonNullable<typeof current>) {
+  async function reset({ env, url, withSearch }: NonNullable<typeof current>) {
     const files = "chmod 755 /attachments && find /attachments -mindepth 1 -delete";
     // Nothing may still be writing when the files go.
     env.compose("rm", "--stop", "--force", "api", "bot", "migrate");
+    if (withSearch) {
+      const body = env.compose(
+        "exec",
+        "-T",
+        "search",
+        "curl",
+        "-fsS",
+        "http://localhost:9200/_cat/indices?format=json&h=index",
+      );
+      const indexes = JSON.parse(body) as { index: string }[];
+      for (const { index } of indexes.filter((item) => item.index.startsWith("posts-"))) {
+        if (!/^[a-z0-9-]+$/.test(index)) throw Error("検証用索引名が不正です");
+        env.compose(
+          "exec",
+          "-T",
+          "search",
+          "curl",
+          "-fsS",
+          "-X",
+          "DELETE",
+          `http://localhost:9200/${index}`,
+        );
+      }
+    }
     env.compose("run", "--rm", "--no-deps", "-T", "-u", "root", "bot", "sh", "-c", files);
     for (const sql of ["drop database archive with (force)", "create database archive"])
       env.compose("exec", "-T", "db", "psql", "-U", "archive", "-d", "postgres", "-c", sql);
-    env.compose("up", "--no-build", "--wait", "--wait-timeout", "210", "web");
+    env.compose(
+      "up",
+      "--no-build",
+      "--wait",
+      "--wait-timeout",
+      "210",
+      "web",
+      ...(withSearch ? ["search"] : []),
+    );
     // The web server finds the new API container a moment after it is ready.
     const healthy = () =>
       fetch(`${url}/api/health`)
@@ -40,9 +78,10 @@ export function reusable(image: string) {
   }
   return {
     dispose,
-    async lend() {
+    async lend(withSearch = false) {
+      if (current && current.withSearch !== withSearch) dispose();
       if (current) await reset(current);
-      else current = await start();
+      else current = await start(withSearch);
       const { env, url } = current;
       let disturbed = false;
       const demo: Demo = {

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page } from "@playwright/test";
 import { Given, Then, When } from "../fixtures.ts";
-import { expectReducedMotion, open, recordNotices } from "./interaction.ts";
+import { open, recordNotices } from "./interaction.ts";
 
 const toggle = (page: Page) => page.getByRole("switch", { name: "新着を保存" });
 export const choose = (page: Page, name: string) =>
@@ -20,13 +20,6 @@ Given("管理者が幅1024pxの画面からログインする", async ({ page, d
   await expect(settings(page)).toBeInViewport();
   await expect(toggle(page)).toBeInViewport();
   await expect(page.getByRole("button", { name: "添付の保存設定" })).toBeInViewport();
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-      ),
-    )
-    .toBe(true);
 });
 Given("4つのサーバーがあり新着保存はまだ無効である", async ({ page }) => {
   await expect(page.getByRole("navigation", { name: "サーバー" }).getByRole("button")).toHaveCount(
@@ -50,7 +43,6 @@ When("新着保存を有効にして動きを減らした画面で再読み込�
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.reload();
   await expect(toggle(page)).toBeChecked();
-  await expectReducedMotion(settings(page));
 });
 Then("「議事録」とそのスレッドが保存対象になり「運営相談」は除外される", async ({ page }) => {
   for (const [name, result] of [

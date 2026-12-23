@@ -7,9 +7,10 @@ type Props = ComponentProps<"input"> & {
   unit?: string;
   hint?: string;
   error?: string;
+  reserveHint?: boolean;
 };
 
-export function TextField({ label, unit, hint, error, id, ...props }: Props) {
+export function TextField({ label, unit, hint, error, id, reserveHint, ...props }: Props) {
   const fallback = useId();
   const field = id ?? fallback;
   const message = `${field}-info`;
@@ -25,7 +26,7 @@ export function TextField({ label, unit, hint, error, id, ...props }: Props) {
         />
         {unit && <span aria-hidden="true">{unit}</span>}
       </div>
-      {(hint || error) && (
+      {(hint || error || reserveHint) && (
         <div className="field-hint" id={message} aria-live="polite" aria-atomic="true">
           <CrossfadeText>{error || hint || ""}</CrossfadeText>
         </div>

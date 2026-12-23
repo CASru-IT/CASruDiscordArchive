@@ -115,12 +115,10 @@ Then(
     if (!id) throw Error("依頼がありません");
     await fetchHistory(demo, "103", 1);
     await expect
-      .poll(
-        async () =>
-          (await read<{ to: string }[]>(demo, "capture-gaps")).filter(
-            (g) => !beforeStop.get(demo)?.has(g.to),
-          ),
-        { timeout: 30000 },
+      .poll(async () =>
+        (await read<{ to: string }[]>(demo, "capture-gaps")).filter(
+          (g) => !beforeStop.get(demo)?.has(g.to),
+        ),
       )
       .toEqual(
         expect.arrayContaining([
@@ -145,15 +143,12 @@ async function queue(demo: Demo, nodeId: string, limit: number) {
   const body = { requestId: randomUUID(), selection: [{ guildId: "1", nodeId }], limit };
   let status = 0;
   await expect
-    .poll(
-      async () => {
-        const response = await request(demo, "POST", "backup-jobs", body);
-        status = response.status;
-        await response.body?.cancel();
-        return status;
-      },
-      { timeout: 30000 },
-    )
+    .poll(async () => {
+      const response = await request(demo, "POST", "backup-jobs", body);
+      status = response.status;
+      await response.body?.cancel();
+      return status;
+    })
     .not.toBe(502);
   expect(status).toBe(202);
 }

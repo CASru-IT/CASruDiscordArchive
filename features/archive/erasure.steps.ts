@@ -198,3 +198,48 @@ When("保存先が復旧し、消去を再試行する時刻になる", ({ demo 
   permit(demo, "755");
   query(demo, "UPDATE attachment_cleanup SET next_attempt=now()");
 });
+
+When("未保存の投稿への通常の本人依頼は見つからないと応答する", async ({ demo }) => {
+  expect((await erase(demo, "本人依頼")).status).toBe(404);
+  expect(query(demo, "select count(*) from blocked_messages")).toBe("0");
+});
+function restoreBan(demo: Demo, guildId: string, channelId: string) {
+  const id = target(demo);
+  // Only synthetic IDs enter the isolated process. The recovery command reads stdin.
+  const input = JSON.stringify({ guildId, channelId, id });
+  return inBot(
+    demo,
+    "node",
+    "-e",
+    `
+    const {spawnSync}=require("node:child_process");
+    const r=spawnSync(process.execPath,["tools/restore-ban.ts"],{input:process.argv[1]});
+    console.log(JSON.stringify({status:r.status,output:r.stdout.toString().trim(),error:r.stderr.toString().trim()}));
+  `,
+    input,
+  );
+}
+When("復旧担当が台帳の同じ禁止を2回再適用する", ({ demo }) => {
+  for (let i = 0; i < 2; i++) {
+    const result = JSON.parse(restoreBan(demo, "1", minutes));
+    expect(result).toEqual({ status: 0, output: "再取得禁止を確認しました", error: "" });
+  }
+  expect(query(demo, "select guild_id,message_id from blocked_messages")).toBe(`1|${target(demo)}`);
+});
+When("復旧担当がそのうち1件を別のサーバーまたはチャンネルとして再適用する", ({ demo }) => {
+  for (const [guild, channel] of [
+    ["1", chat],
+    ["2", "211"],
+  ] as const) {
+    const result = JSON.parse(restoreBan(demo, guild, channel));
+    expect(result).toEqual({
+      status: 1,
+      output: "",
+      error: "再取得禁止を確認できません。復旧を中断してください",
+    });
+  }
+  expect(query(demo, "select count(*) from blocked_messages")).toBe("0");
+});
+Then("12件の投稿は元のまま残る", async ({ demo, archivedPosts }) => {
+  expect(await posts(demo)).toEqual(archivedPosts);
+});

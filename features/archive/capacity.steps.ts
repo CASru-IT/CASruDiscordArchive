@@ -130,18 +130,24 @@ Then(
     expect(job.targets[0]).toMatchObject({ scanned: 2, added: 2 });
   },
 );
+// DNS can briefly lose the recreated API during fixture reset. Only repeat the
+// idempotent setup with the original key, never the worker or its assertions.
+async function queue(demo: Demo, nodeId: string, limit: number) {
+  const body = { requestId: randomUUID(), selection: [{ guildId: "1", nodeId }], limit };
+  let status = 0;
+  await expect
+    .poll(async () => {
+      const response = await request(demo, "POST", "backup-jobs", body);
+      status = response.status;
+      await response.body?.cancel();
+      return status;
+    })
+    .not.toBe(502);
+  expect(status).toBe(202);
+}
 When("「雑談」の2ページ目の取得中に容量制限が始まる", async ({ demo }) => {
   demo.env.compose("stop", "bot");
-  const requestId = randomUUID();
-  expect(
-    (
-      await request(demo, "POST", "backup-jobs", {
-        requestId,
-        selection: [{ guildId: "1", nodeId: "101" }],
-        limit: 200,
-      })
-    ).status,
-  ).toBe(202);
+  await queue(demo, "101", 200);
   demo.env.compose(
     "exec",
     "-T",
@@ -162,15 +168,7 @@ Then("1ページ目の100件だけが確定し依頼は中断している", ({ d
   expect(query(demo, "select count(*) from messages")).toBe("100");
 });
 Then("制限中は次の依頼のスレッド探索もページ取得も始めない", async ({ demo }) => {
-  expect(
-    (
-      await request(demo, "POST", "backup-jobs", {
-        requestId: randomUUID(),
-        selection: [{ guildId: "1", nodeId: "102" }],
-        limit: 1,
-      })
-    ).status,
-  ).toBe(202);
+  await queue(demo, "102", 1);
   demo.env.compose(
     "exec",
     "-T",

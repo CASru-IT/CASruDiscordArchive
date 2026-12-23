@@ -7,7 +7,7 @@ import { command } from "./environment.ts";
 import { readHistory as history } from "./history.ts";
 import { evaluate, impact, linked } from "./policy.ts";
 
-import { previousSuccess } from "./reuse.ts";
+import { editOnly, previousSuccess } from "./reuse.ts";
 import { suite } from "./suite.ts";
 
 function inspect() {
@@ -57,7 +57,10 @@ function inspect() {
   // Editing the title or body leaves the code as it was tested.
   if (event && process.env.GITHUB_EVENT_NAME === "pull_request") {
     const { action, changes } = JSON.parse(readFileSync(event, "utf8"));
-    if (action === "edited" && !changes?.base && passed(repository, pr.number, base.sha, head.sha))
+    if (
+      editOnly(action, Boolean(changes?.base), process.env.GITHUB_RUN_ATTEMPT) &&
+      passed(repository, pr.number, base.sha, head.sha)
+    )
       return "same";
   }
   return impact(files);

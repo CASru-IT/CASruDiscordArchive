@@ -77,3 +77,7 @@ export function previousSuccess(
   }
   return false;
 }
+
+export function editOnly(action: string, baseChanged: boolean, attempt: string | undefined) {
+  return action === "edited" && !baseChanged && attempt === "1";
+}

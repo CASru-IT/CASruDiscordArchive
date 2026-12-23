@@ -206,14 +206,16 @@ When("未保存の投稿への通常の本人依頼は見つからないと応�
 function restoreBan(demo: Demo, guildId: string, channelId: string) {
   const id = target(demo);
   // Only synthetic IDs enter the isolated process. The recovery command reads stdin.
-  const input = JSON.stringify({ guildId, channelId, id });
+  return runBan(demo, JSON.stringify({ guildId, channelId, id }));
+}
+function runBan(demo: Demo, input: string) {
   return inBot(
     demo,
     "node",
     "-e",
     `
     const {spawnSync}=require("node:child_process");
-    const r=spawnSync(process.execPath,["tools/restore-ban.ts"],{input:process.argv[1]});
+    const r=spawnSync(process.execPath,["tools/restore-ban.ts"],{input:process.argv[1],timeout:30000});
     console.log(JSON.stringify({status:r.status,output:r.stdout.toString().trim(),error:r.stderr.toString().trim()}));
   `,
     input,
@@ -229,6 +231,7 @@ When("復旧担当が台帳の同じ禁止を2回再適用する", ({ demo }) =>
 When("復旧担当がそのうち1件を別のサーバーまたはチャンネルとして再適用する", ({ demo }) => {
   for (const [guild, channel] of [
     ["1", chat],
+    ["2", minutes],
     ["2", "211"],
   ] as const) {
     const result = JSON.parse(restoreBan(demo, guild, channel));
@@ -242,4 +245,33 @@ When("復旧担当がそのうち1件を別のサーバーまたはチャンネ�
 });
 Then("12件の投稿は元のまま残る", async ({ demo, archivedPosts }) => {
   expect(await posts(demo)).toEqual(archivedPosts);
+});
+const refused = {
+  status: 1,
+  output: "",
+  error: "再取得禁止を確認できません。復旧を中断してください",
+};
+When("復旧担当が不正な台帳を読み込む", ({ demo }) => {
+  for (const input of [
+    "",
+    "{",
+    "{}",
+    '{"guildId":"1","channelId":"111","id":"abc"}',
+    '{"guildId":"1","channelId":"111","id":123}',
+  ]) {
+    expect(JSON.parse(runBan(demo, input))).toEqual(refused);
+  }
+});
+Then("復旧した全版と添付の本体を消去している", async ({ demo }) => {
+  await expectHidden(demo, target(demo));
+  expectNoContent(demo);
+  expect(stored(demo)).toBe("0");
+  expect(query(demo, "select count(*) from attachments")).toBe("0");
+});
+When("復旧担当が台帳の禁止を再適用しても未完了で停止する", ({ demo }) => {
+  try {
+    for (let i = 0; i < 2; i++) expect(JSON.parse(restoreBan(demo, "1", minutes))).toEqual(refused);
+  } finally {
+    permit(demo, "755");
+  }
 });

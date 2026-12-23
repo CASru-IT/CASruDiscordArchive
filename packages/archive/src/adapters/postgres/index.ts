@@ -35,9 +35,12 @@ async function append(tx: Transaction, event: Input, manual: boolean, transfers:
       channelId,
       guildId,
       author: event.author,
+      avatar: event.avatar,
       reference: event.reference,
       createdAt: new Date(event.createdAt),
     });
+  } else if (event.kind === "create" && event.avatar && saved.avatar !== event.avatar) {
+    await tx.update(messages).set({ avatar: event.avatar }).where(eq(messages.id, id));
   }
   if (event.kind === "delete") {
     if (saved?.deletedAt) return "existing";
@@ -79,6 +82,7 @@ export async function persist(
 type TimelineRow = {
   id: string;
   author: string;
+  avatar: string | null;
   referenceKind: "reply" | "forward" | null;
   referenceTarget: { guildId: string; channelId: string; id: string } | null;
   createdAt: Date;
@@ -110,6 +114,7 @@ export async function timeline(db: Database, guildId: string, channelId: string,
       .select({
         id: messages.id,
         author: messages.author,
+        avatar: messages.avatar,
         referenceKind: sql<"reply" | "forward" | null>`${messages.reference}->>'kind'`,
         referenceTarget: { guildId: origin.guildId, channelId: origin.channelId, id: origin.id },
         createdAt: messages.createdAt,
@@ -152,6 +157,7 @@ export async function findPosts(db: Database, ids: string[], includeVersions = f
       guildId: messages.guildId,
       channelId: messages.channelId,
       author: messages.author,
+      avatar: messages.avatar,
       content: revisions.content,
       createdAt: messages.createdAt,
       deletedAt: messages.deletedAt,

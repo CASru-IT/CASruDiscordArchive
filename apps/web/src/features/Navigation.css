@@ -23,6 +23,27 @@
   border: 1px solid #242426;
   border-radius: 13px;
 }
+.discord-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--motion);
+}
+.discord-image[data-loaded="true"] {
+  opacity: 1;
+}
+.avatar b,
+.servers button > svg {
+  transition: opacity var(--motion);
+}
+:is(.avatar, .servers button):has(.discord-image[data-loaded="true"]) > :is(b, svg) {
+  opacity: 0;
+}
 .servers button:where(:hover) {
   color: #fff;
   background: #202023;
@@ -101,6 +122,11 @@
   justify-content: center;
 }
 .category button:last-of-type {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.category .truncate {
   flex: 1;
 }
 .category svg {

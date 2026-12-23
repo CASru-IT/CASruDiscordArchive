@@ -231,7 +231,7 @@ function MessageItem({
         data-deleted={!!row.deletedAt}
         className="enter"
       >
-        <Avatar author={row.author} />
+        <Avatar author={row.author} avatar={row.avatar ?? null} />
         <div className="post">
           <PostIdentity post={row} />
           {row.referenceKind && (

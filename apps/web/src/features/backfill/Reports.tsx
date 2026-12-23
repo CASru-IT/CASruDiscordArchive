@@ -3,6 +3,7 @@ import { ChevronDown, Play } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { CrossfadeText } from "../../components/CrossfadeText";
 import { useBackfill } from "./Backfill";
+import { Period } from "./Period";
 
 const status = {
   queued: "待機中",
@@ -105,15 +106,18 @@ export function JobReport({ job, first }: { job: Job; first: boolean }) {
       <section className="target-progress" aria-label="対象別の進捗">
         {job.targets.map((t) => (
           <div className="place-line enter" key={`${t.guildId}/${t.channelId}`}>
-            <span>
+            <span className="period-line">
               <CrossfadeText>{location(guilds, t)}</CrossfadeText>
+              <Period target={t} />
             </span>
             <small>
               <CrossfadeText>{`${t.scanned}件走査 · ${t.added}件追加 · ${t.reason ? reasons[t.reason] : status[t.state]}`}</CrossfadeText>
             </small>
           </div>
         ))}
-        <small>追加数は消去後も変わりません。</small>
+        <small>
+          ％は依頼時点から作成日まで遡った期間の割合です。追加数は消去後も変わりません。
+        </small>
       </section>
     </Report>
   );

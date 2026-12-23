@@ -2,6 +2,7 @@ import type { Database, Transaction } from "@casru/db";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import {
   type JobProgress,
+  periodPercent,
   progress,
   type Resume,
   type TargetProgress,
@@ -23,6 +24,7 @@ export async function listJobs(db: Database | Transaction, id?: string): Promise
       state: targets.state,
       reason: targets.reason,
       scanned: targets.scanned,
+      before: targets.before,
       added: targets.added,
     })
     .from(jobs)
@@ -39,13 +41,16 @@ export async function listJobs(db: Database | Transaction, id?: string): Promise
       targets: TargetProgress[];
     }
   >();
-  for (const { id, requestedAt, limit, lease, ...target } of rows) {
+  for (const { id, requestedAt, limit, lease, before, ...target } of rows) {
     let group = groups.get(id);
     if (!group) {
       group = { id, requestedAt: requestedAt.toISOString(), limit, lease, targets: [] };
       groups.set(id, group);
     }
-    group.targets.push(target);
+    group.targets.push({
+      ...target,
+      periodPercent: periodPercent(requestedAt, target.channelId, before, target.reason),
+    });
   }
   return [...groups.values()].map(({ lease, targets, ...input }) => ({
     ...input,

@@ -298,6 +298,7 @@ export async function buildApp(runtime?: Runtime) {
                 guildId: t.String(),
                 channelId: t.String(),
                 author: t.String(),
+                avatar: t.Optional(t.Union([t.String(), t.Null()])),
                 content: t.String(),
                 createdAt: t.String({ format: "date-time" }),
                 deletedAt: t.Union([t.String({ format: "date-time" }), t.Null()]),

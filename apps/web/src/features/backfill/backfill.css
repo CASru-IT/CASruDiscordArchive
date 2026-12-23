@@ -252,6 +252,80 @@
 .place-line small {
   margin-top: 2px;
 }
+.period-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.period {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  width: 54px;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--muted);
+  transition:
+    width var(--motion),
+    margin var(--motion),
+    opacity var(--motion),
+    color var(--motion);
+}
+.period > svg {
+  color: inherit;
+  flex: none;
+}
+.period circle {
+  transition: stroke-dashoffset var(--swap);
+}
+.period[data-state="running"] {
+  color: #89cfbd;
+}
+.period[data-state="interrupted"] {
+  color: #e8ba79;
+}
+.period[aria-hidden="true"] {
+  width: 0;
+  opacity: 0;
+  margin-left: -9px;
+  pointer-events: none;
+}
+.category .period[aria-hidden="true"] {
+  margin-left: -7px;
+}
+.tree-row {
+  position: relative;
+  --leading: 11px;
+  padding-left: var(--leading);
+}
+.tree-row.thread {
+  --leading: 31px;
+}
+.tree-row > svg:first-child {
+  flex: none;
+  transition: opacity var(--motion);
+}
+.tree-row:has(.period[data-state]) > svg:first-child {
+  opacity: 0;
+}
+.tree-row .period > svg {
+  position: absolute;
+  left: var(--leading);
+  top: calc(50% - 8px);
+}
+.tree-row .period[data-state] {
+  width: 31px;
+  justify-content: flex-end;
+}
+.tree-row .period > .crossfade,
+.category .period {
+  overflow: hidden;
+}
+.period-line > .crossfade {
+  min-width: 0;
+}
 .report .action {
   justify-content: center;
   padding: 7px 11px;

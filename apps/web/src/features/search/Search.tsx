@@ -468,7 +468,7 @@ export function Search({
                   refresh();
                 }}
               >
-                <Avatar author={hit.author} />
+                <Avatar author={hit.author} avatar={hit.avatar ?? null} />
                 <span className="hit-content">
                   <PostIdentity post={hit} />
                   <span className="hit-snippet">

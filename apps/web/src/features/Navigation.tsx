@@ -17,6 +17,8 @@ import { useEffect, useState } from "react";
 import { api, type Capacity } from "../client";
 import { CrossfadeText } from "../components/CrossfadeText";
 import { useBackfill } from "./backfill/Backfill";
+import { activeTargets, Period } from "./backfill/Period";
+import { DiscordImage } from "./DiscordImage";
 import { useExport } from "./export/ExportContext";
 import { TargetCheck as ControlledTargetCheck } from "./TargetCheck";
 
@@ -81,6 +83,9 @@ export function Servers({
             onClick={() => select(guild)}
           >
             <Icon size={22} />
+            {guild.icon && (
+              <DiscordImage key={guild.icon} path={`icons/${guild.id}/${guild.icon}`} />
+            )}
             <span>{guild.name}</span>
           </button>
         );
@@ -149,6 +154,7 @@ export function Channels({
   const [closed, setClosed] = useState<string[]>([]);
   const { exportMode, exporter } = useExport();
   const manual = useBackfill();
+  const targets = activeTargets(manual.progress.jobs, guild);
   const view = exporter.snapshot();
   const tree = exportMode
     ? coverage(
@@ -158,6 +164,7 @@ export function Channels({
     : manual.summary.tree.get(guild.id);
   const checkProps = { guild, open, exportMode, exporter, view, tree, manual };
   function row(node: Channel) {
+    const target = targets.get(node.id);
     const Icon = node.kind === "thread" ? MessagesSquare : Hash;
     return (
       <div className="target-row" key={node.id}>
@@ -167,9 +174,12 @@ export function Channels({
           onClick={() => select(node)}
           aria-current={node.id === selected.id}
           aria-label={node.name}
+          title={node.name}
+          aria-description={target ? `手動取得中・期間の${target.periodPercent}%` : undefined}
         >
           <Icon size={17} />
           <span className="truncate">{node.name}</span>
+          <Period target={target} />
           {!node.accessible ? (
             <LockKeyhole size={13} aria-label="権限なし" />
           ) : (
@@ -219,9 +229,11 @@ export function Channels({
                   type="button"
                   aria-label={node.name}
                   aria-current={selected.id === node.id}
+                  title={node.name}
                   onClick={() => select(node)}
                 >
-                  {node.name}
+                  <span className="truncate">{node.name}</span>
+                  <Period target={open ? undefined : targets.get(node.id)} />
                   <RuleMark rule={node.rule} />
                 </button>
                 <TargetCheck {...checkProps} node={node} />

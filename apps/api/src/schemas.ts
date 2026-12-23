@@ -49,6 +49,7 @@ export const jobProgress = t.Array(
         guildId: id,
         channelId: id,
         scanned: count,
+        periodPercent: t.Integer({ minimum: 0, maximum: 100 }),
         added: count,
         state: t.Union([
           t.Literal("queued"),
@@ -121,6 +122,7 @@ export const ok = t.Object({ ok: t.Boolean() });
 export const guilds = t.Array(
   t.Object({
     discord: t.Optional(t.Boolean()),
+    icon: t.Optional(nullable),
     id,
     name: t.String(),
     enabledSince: nullable,
@@ -153,6 +155,7 @@ export const messages = t.Array(
   t.Object({
     id,
     author: t.String(),
+    avatar: t.Optional(nullable),
     referenceKind: t.Union([t.Literal("reply"), t.Literal("forward"), t.Null()]),
     referenceTarget: t.Union([t.Object({ guildId: id, channelId: id, id }), t.Null()]),
     content: t.String(),

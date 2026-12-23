@@ -483,6 +483,16 @@
                           "author": {
                             "type": "string"
                           },
+                          "avatar": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "content": {
                             "type": "string"
                           },
@@ -1093,6 +1103,7 @@
                             "guildId",
                             "channelId",
                             "scanned",
+                            "periodPercent",
                             "added",
                             "state",
                             "reason"
@@ -1110,6 +1121,11 @@
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
+                            },
+                            "periodPercent": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 100
                             },
                             "added": {
                               "type": "integer",
@@ -1629,6 +1645,16 @@
                     "properties": {
                       "discord": {
                         "type": "boolean"
+                      },
+                      "icon": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "id": {
                         "type": "string",
@@ -2153,6 +2179,16 @@
                       },
                       "author": {
                         "type": "string"
+                      },
+                      "avatar": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "referenceKind": {
                         "anyOf": [

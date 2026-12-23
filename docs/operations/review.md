@@ -64,11 +64,11 @@ Node.js とGitHub CLIを[開発環境](../../README.md)のとおりに準備し�
   set -eu
   dir=$(mktemp -d)
   git fetch https://github.com/CASru-IT/CASruDiscordArchive.git refs/heads/main
-  git archive -o "$dir/trusted.tar" FETCH_HEAD tools/review.ts tools/registration.ts tools/confirmation.ts tools/policy.ts tools/cycle.ts
+  git archive -o "$dir/trusted.tar" FETCH_HEAD tools/review.ts tools/registration.ts tools/confirmation.ts tools/policy.ts tools/cycle.ts tools/history.ts
   tar -xf "$dir/trusted.tar" -C "$dir"
   cd "$dir"
   node tools/review.ts < "$OLDPWD/.local/review.json"
 )
 ```
 
-同一リポジトリ、PR、Issue、ブランチ、最新SHAとラベル履歴を再確認し、PRに判断と根拠を記録する。記録を確認できた場合だけ、そのSHAに `local-review` を登録する。ドラフトを解除し、[GitHub CLIの自動マージ](https://cli.github.com/manual/gh_pr_merge)を同じSHAに限定して有効にする。[CI](ci.md#画面試験と検査の重複を調べる)はドラフト作成時から実行し、レビュー可能への切り替えだけでは再実行しない。必須検査 `pr-ci` の開始待ちで自動マージ設定が失敗した場合は、2.5秒おきに最大2回、登録済みの承認を使って設定だけを再試行する。対象が変わった場合と別のエラーでは停止する。GitHubのChecksとマージ後のmainのValidationまで確認する。追加コミットがあれば新しいSHAをレビューし直す。失敗時は原因を解消してから再実行する。同じ登録者の同一内容の記録は再利用する。
+[main取り込み](git.md)を含め、空の一時リポジトリにmainとPRの参照を取得する。両方のSHA、件数、各親、競合解消と検査順をCIと同じ処理で確認する。同一リポジトリ、PR、Issue、ブランチ、最新SHAとラベル履歴を再確認し、PRに判断と根拠を記録する。記録を確認できた場合だけ、そのSHAに `local-review` を登録する。ドラフトを解除し、[GitHub CLIの自動マージ](https://cli.github.com/manual/gh_pr_merge)を同じSHAに限定して有効にする。[CI](ci.md#画面試験と検査の重複を調べる)はドラフト作成時から実行し、レビュー可能への切り替えだけでは再実行しない。必須検査 `pr-ci` の開始待ちで自動マージ設定が失敗した場合は、2.5秒おきに最大2回、登録済みの承認を使って設定だけを再試行する。対象が変わった場合と別のエラーでは停止する。GitHubのChecksとマージ後のmainのValidationまで確認する。追加コミットがあれば新しいSHAをレビューし直す。失敗時は原因を解消してから再実行する。同じ登録者の同一内容の記録は再利用する。

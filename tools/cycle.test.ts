@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { verifyCycle } from "./cycle.ts";
 import { evaluate } from "./policy.ts";
 
 const title = "feat(scope): スレッドを判定する";
@@ -21,6 +22,12 @@ const green = {
   removed: [] as string[],
 };
 const tidy = { ...green, sha: "c".repeat(40), subject: "refactor(scope): 判定を抽出する" };
+it("整理だけの変更はmainの実装や試験の競合を解消しても分類が変わらない", () => {
+  for (const files of [green.files, red.files]) {
+    const sync = { ...green, files, conflict: true, subject: "chore(sync): 最新のmainを取り込む" };
+    expect(verifyCycle(tidy.subject, [tidy, sync])).toEqual([]);
+  }
+});
 function errors(commits: (typeof red)[], description = behavior) {
   const change = {
     title,

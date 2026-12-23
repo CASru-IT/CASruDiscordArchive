@@ -1,8 +1,11 @@
+import { randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
 import type { APIResponse } from "@playwright/test";
 import { test as base, createBdd } from "playwright-bdd";
 import { buildApp } from "../apps/api/src/app.js";
 import type { Feedback } from "../tools/confirmation.ts";
 import { environment, sessionId } from "../tools/environment.ts";
+import { asAdministrator } from "./api/administrator.ts";
 import type { Demo } from "./deployment.ts";
 import { reusable, type SharedDemo } from "./environments.ts";
 
@@ -22,6 +25,7 @@ export const test = base.extend<
     history: Feedback[];
     policy: { errors: string[]; warnings: string[] };
     discord: { event?: unknown };
+    loginServer: { url: string; value: string };
     healthUrl: string;
     exchange: {
       response?: APIResponse;
@@ -108,6 +112,27 @@ export const test = base.extend<
   archive: async ({}, use) => use({ blocked: new Set<string>(), calls: 0, results: [] }),
   archiveExport: async ({}, use) => use({}),
   scope: async ({}, use) => use({}),
+  loginServer: async ({}, use) => {
+    const value = randomUUID();
+    const { hash } = createRequire(new URL("../apps/api/package.json", import.meta.url))(
+      "@node-rs/argon2",
+    );
+    const app = await asAdministrator({
+      passwordHash: await hash(value, {
+        algorithm: 2,
+        memoryCost: 19456,
+        timeCost: 2,
+        parallelism: 1,
+      }),
+      db: undefined,
+    });
+    try {
+      const url = await app.listen({ host: "127.0.0.1", port: 0 });
+      await use({ url, value });
+    } finally {
+      await app.close();
+    }
+  },
   healthUrl: async ({}, use) => {
     const app = await buildApp();
     try {

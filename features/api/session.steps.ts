@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { expect } from "@playwright/test";
 import { login } from "../../tools/auth.integration.ts";
 import { type Demo, query, request, signIn } from "../deployment.ts";
@@ -19,14 +18,14 @@ async function expectRefused(demo: Demo, cookie?: string) {
   expect(await response.json()).toEqual({ ok: false });
 }
 
-When("誤ったパスワードで8回続けてログインを試す", async ({ demo, counts }) => {
-  for (let i = 0; i < 8; i++) counts.push((await login(demo.url, "wrong")).status);
+When("誤ったパスワードで8回続けてログインを試す", async ({ loginServer, counts }) => {
+  for (let i = 0; i < 8; i++) counts.push((await login(loginServer.url, "wrong")).status);
 });
 Then("8回とも、パスワードが違うと応答する", ({ counts }) => {
   expect(counts).toEqual(Array(8).fill(401));
 });
-When("続けて正しいパスワードでログインを試す", async ({ demo, exchange }) => {
-  exchange.reply = await login(demo.url, readFileSync(demo.env.adminSecret, "utf8").trim());
+When("続けて正しいパスワードでログインを試す", async ({ loginServer, exchange }) => {
+  exchange.reply = await login(loginServer.url, loginServer.value);
 });
 Then("ログインを拒否し、1分以内に再び試せると示す", ({ exchange }) => {
   expect(exchange.reply?.status).toBe(429);

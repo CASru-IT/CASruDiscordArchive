@@ -110,7 +110,8 @@ it("予定したすべての担当が1回ずつ成功したときだけ集約す
     expect(complete("all", bad)).toBe(false);
 });
 
-it("利用側を含む計画でWebだけのときだけ保存系を省き、欠落を拒む", () => {
+it("利用側を含む計画でWebだけのときだけ保存系を省き、欠落を拒む", async () => {
+  const { planned, complete } = await import("./suite.ts");
   const web = ["check", "ui-1/3", "ui-2/3", "ui-3/3"];
   for (const root of ["apps/web", "packages/api-client"]) {
     const selection = impact([root + "/src/index.ts", "README.md"]);

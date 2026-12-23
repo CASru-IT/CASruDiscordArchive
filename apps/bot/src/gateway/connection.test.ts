@@ -433,3 +433,37 @@ it("検出後にキャッシュから消えたスレッドは再検出で閲覧�
     clientHistory(client, new Set(["1"]), state.ready).readable({ ...place, channelId: "4" }),
   ).toBe(true);
 });
+
+it("一時切断で履歴を中断し、再識別と再開の両方で全シャードの復帰後に再検出する", async () => {
+  const { client, guild } = fixture();
+  const discover = vi.fn(async () => {});
+  const missed = vi.fn();
+  const state = bindGateway(
+    client,
+    async () => true,
+    async () => {},
+    { allowed: new Set(["1"]), discover, missed },
+  );
+  const events = client as unknown as EventEmitter;
+  events.emit(Events.ClientReady, client);
+  await state.settled();
+  const history = clientHistory(client, new Set(["1"]), state.ready);
+  events.emit(Events.ShardReconnecting, 0);
+  events.emit(Events.ShardReconnecting, 1);
+  expect(missed).toHaveBeenCalled();
+  expect(() => history.readable(place)).toThrow("手動取得を中断");
+  guild.name = "再識別後";
+  events.emit(Events.ShardReady, 0);
+  await state.settled();
+  expect(() => history.readable(place)).toThrow("手動取得を中断");
+  events.emit(Events.ShardResume, 1, 0);
+  await state.settled();
+  expect(discover).toHaveBeenLastCalledWith(expect.objectContaining({ name: "再識別後" }));
+  expect(history.readable(place)).toBe(true);
+  events.emit(Events.ShardReconnecting, 0);
+  guild.name = "再参加";
+  events.emit(Events.ShardReady, 0);
+  await state.settled();
+  expect(discover).toHaveBeenLastCalledWith(expect.objectContaining({ name: "再参加" }));
+  expect(history.readable(place)).toBe(true);
+});

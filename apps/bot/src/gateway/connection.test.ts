@@ -68,9 +68,11 @@ it("許可した参加先だけの階層を検出し、ロール変更で閲覧�
   const { client, guild, permissions } = fixture();
   const discover = vi.fn(async () => {});
   const save = vi.fn(async () => true);
+  client.guilds.cache.set("55", { ...guild, id: "55" } as never);
   const session = bindGateway(client, save, async () => {}, { allowed: new Set(["1"]), discover });
   client.emit(Events.ClientReady, client as Client<true>);
   await session?.settled();
+  expect(discover).toHaveBeenCalledTimes(1);
   expect(discover).toHaveBeenCalledWith({
     id: "1",
     name: "合成",
@@ -218,8 +220,15 @@ it("検出中に離脱したら古い参加状態に戻さず、Bot自身の権�
   guild.channels.cache.set("5", item);
   const history = clientHistory(client, new Set(["1"]));
   expect(history.readable({ ...place, channelId: "5" })).toBe(false);
-  const pending = Promise.withResolvers<void>();
-  const started = Promise.withResolvers<void>();
+  function signal() {
+    let resolve!: () => void;
+    const promise = new Promise<void>((done) => {
+      resolve = done;
+    });
+    return { resolve, promise };
+  }
+  const pending = signal();
+  const started = signal();
   const events: string[] = [];
   const discover = vi.fn(async (g: { nodes: { id: string; accessible: boolean }[] }) => {
     events.push("start");
@@ -279,6 +288,79 @@ it("模擬起動では秘密に触れず、接続先と秘密が欠けたとき�
   await expect(startInput("discord", "1", secret, mock, connect)).rejects.toThrow(
     /^Discordの接続設定を確認してください$/,
   );
-  expect(connect).toHaveBeenCalledOnce();
+  expect(connect).toHaveBeenCalledExactlyOnceWith(new Set(["1"]), "synthetic.credential");
+  await expect(startInput("discord", "1", secret, mock, connect)).rejects.not.toHaveProperty(
+    "cause",
+  );
   expect(mock).toHaveBeenCalledOnce();
+});
+
+it("再検出中は同じ投稿の新着・編集・削除の順を保ち、再検出失敗から復帰するまで保存しない", async () => {
+  const { client, guild, channel } = fixture();
+  const discover = vi.fn(async () => {});
+  const events: string[] = [];
+  const state = bindGateway(
+    client,
+    async (e) => {
+      events.push(e.kind);
+      return true;
+    },
+    async () => {},
+    { allowed: new Set(["1"]), discover },
+  );
+  const emit = () =>
+    client.emit(Events.MessageCreate, {
+      ...place,
+      id: "14",
+      author: { username: "合成" },
+      createdTimestamp: 10,
+      content: "合成",
+    } as never);
+  client.emit(Events.GuildCreate, guild as never);
+  emit();
+  const raw = client.ws as unknown as EventEmitter;
+  const key = { guild_id: "1", channel_id: "2", id: "14" };
+  raw.emit("MESSAGE_UPDATE", { ...key, content: "編集", edited_timestamp: "2026-01-01T00:00:00Z" });
+  raw.emit("MESSAGE_DELETE", key);
+  await state.settled();
+  expect(events).toEqual(["create", "edit", "delete"]);
+  discover.mockRejectedValueOnce(Error("合成"));
+  client.emit(Events.ChannelUpdate, channel as never, channel as never);
+  emit();
+  await state.settled();
+  expect(state.ready("1")).toBe(false);
+  expect(events).toHaveLength(3);
+  client.emit(Events.GuildAvailable, guild as never);
+  await state.settled();
+  expect(state.ready("1")).toBe(true);
+});
+
+it("起動時に既知のスレッドを再確認し取得不能な場所を復活させず、停止中に離脱した先を区別する", async () => {
+  const { client, guild, thread } = fixture();
+  const discover = vi.fn(async () => {});
+  const mark = vi.fn(async () => {});
+  vi.mocked(client.channels.fetch).mockImplementation(async (id) => {
+    if (id === "6") throw { status: 403 };
+    const t = thread(id);
+    guild.channels.cache.set(id, t);
+    return t as never;
+  });
+  const state = bindGateway(client, async () => true, mark, {
+    allowed: new Set(["1", "7"]),
+    discover,
+    known: () => ["5", "6"],
+  });
+  client.emit(Events.ClientReady, client as Client<true>);
+  await state.settled();
+  expect(discover).toHaveBeenCalledWith(
+    expect.objectContaining({
+      nodes: expect.arrayContaining([expect.objectContaining({ id: "5", accessible: true })]),
+    }),
+  );
+  expect(discover).not.toHaveBeenCalledWith(
+    expect.objectContaining({
+      nodes: expect.arrayContaining([expect.objectContaining({ id: "6", accessible: true })]),
+    }),
+  );
+  expect(mark).toHaveBeenCalledWith({ guildId: "7", state: "left" });
 });

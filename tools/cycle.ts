@@ -1,4 +1,5 @@
 export type Revision = {
+  conflict?: boolean;
   sha: string;
   subject: string;
   files: string[];
@@ -53,6 +54,17 @@ export function verifyCycle(title: string, records: Revision[]) {
   let red = false;
   let completed = false;
   for (const row of records) {
+    if (row.conflict) {
+      if (
+        row.removed.some(testPath) ||
+        (row.files.some(testPath) && row.files.some(implementation))
+      )
+        errors.push(`${row.sha.slice(0, 12)} 競合解消で試験削除や混在はできません`);
+      if (row.subject.startsWith("chore(sync): ")) {
+        if (row.files.some(implementation)) completed = true;
+        continue;
+      }
+    }
     if (presentation(row)) continue;
     if (existingFix(row.subject)) {
       if (!row.files.some(implementation) || row.files.some(testPath) || row.removed.some(testPath))

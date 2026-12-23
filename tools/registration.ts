@@ -29,10 +29,11 @@ export function inspectHistory(
     if (commits.length !== count) throw Error("全コミットを取得できません");
     checkChain(commits, line(base), base, head, true);
     const candidates: Candidate[] = [];
-    for (const { sha, parents, subject } of commits) {
+    for (const { sha, parents, subject, conflict } of commits) {
       const parent = parents[0];
       if (!parent) throw Error("親がありません");
-      if (existingTest(subject)) candidates.push({ sha, parent });
+      if (existingTest(subject) || (conflict && !existingFix(subject)))
+        candidates.push({ sha, parent });
       if (existingFix(subject)) candidates.push({ sha, parent, fix: true });
     }
     cached = { revision, candidates };

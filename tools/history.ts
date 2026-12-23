@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { commitSubject, type Revision } from "./cycle.ts";
 
-export type Commit = { sha: string; parents: string[]; subject: string };
+export type Commit = { conflict?: boolean; sha: string; parents: string[]; subject: string };
 const valid = (sha: string) => /^[a-f0-9]{40}$/.test(sha);
 export function checkChain(
   rows: Commit[],
@@ -86,6 +86,6 @@ export function readHistory(
       files.add(path);
       if (paths[i] === "D") removed.push(path);
     }
-    return { ...row, files: [...files], removed };
+    return { ...row, conflict: conflicts.length > 0, files: [...files], removed };
   });
 }

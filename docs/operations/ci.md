@@ -23,7 +23,7 @@ GitHub Actions の `validate` は通常検査、UI 3分割、使い捨てのDB�
 
 速度を比較するときは全体検査同士で、起動から `pr-ci` 完了までの時間と各ジョブの合計時間を分けて記録する。復元ログのヒットの有無とUIと使い捨てのDBの各ジョブの件数も確認する。分割を変更するときは `pnpm bdd:gen` の後に `pnpm exec playwright test --project=ui --list` と各分割の同じコマンド（例 `--shard=1/3` を追加）の一覧を比較し、重複と欠落がないことを確かめる。使い捨てのDBのシナリオは各担当の中でも2件ずつ同時に動かす。一覧は `--project=integration` で全体と `--shard=1/2`、`--shard=2/2` の一覧を同じように比べる。
 
-UIシナリオはワーカーごとに1つの環境を使い回し、終了時と失敗時に破棄する。遷移中に別の環境がネットワークを変更する状況を避けるため、[UIプロジェクトの同時実行数](https://playwright.dev/docs/api/class-testproject#test-project-workers)を1にする。ドメインとAPIはDocker環境を作らず、並列実行を維持する。接続エラーも操作や検証の失敗もそのまま報告する。`pnpm test:tools` は作業中の `tools/` に限定し、起動中のPRのコピーを実行しない。
+UIシナリオはワーカーごとに1つの環境を使い回し、終了時と失敗時に破棄する。遷移中に別の環境がネットワークを変更する状況を避けるため、[UIプロジェクトの同時実行数](https://playwright.dev/docs/api/class-testproject#test-project-workers)を1にする。ドメインとAPIはDocker環境を作らず、並列実行を維持する。接続エラーも操作や検証の失敗もそのまま報告する。差分検査では再構築の試験が参照する `@casru/search` と依存先を先にビルドし、後続の検査でTurboの出力を再利用する。`pnpm test:tools` は作業中の `tools/` に限定し、起動中のPRのコピーを実行しない。
 
 [起動条件と並列数の例](../../features/workflow/validation.feature)は `pnpm test:bdd` で確認する。実行時の切り分けは次のとおり。
 

@@ -208,9 +208,13 @@ function restoreBan(demo: Demo, guildId: string, channelId: string) {
   // Only synthetic IDs enter the isolated process. The recovery command reads stdin.
   return runBan(demo, JSON.stringify({ guildId, channelId, id }));
 }
-function runBan(demo: Demo, input: string) {
-  return inBot(
-    demo,
+function runBan(demo: Demo, input: string, env: "local" | "verify" = "verify") {
+  return demo.env.compose(
+    "exec",
+    "-T",
+    "-e",
+    `APP_ENV=${env}`,
+    "bot",
     "node",
     "-e",
     `
@@ -296,4 +300,12 @@ When("管理APIを停止して保存先を復旧し、転送中の印を残し�
 Then("復旧コマンドで消去待ちと添付本体がなくなる", ({ demo }) => {
   expect(query(demo, "select count(*) from attachment_cleanup")).toBe("0");
   expect(stored(demo)).toBe("0");
+});
+When("禁止済みのIDを別サーバーとして登録し直せない", ({ demo }) => {
+  expect(JSON.parse(restoreBan(demo, "2", "211"))).toEqual(refused);
+  expect(query(demo, "select guild_id,message_id from blocked_messages")).toBe(`1|${target(demo)}`);
+});
+When("通常環境で正しい台帳を指定しても拒否される", ({ demo }) => {
+  const entry = JSON.stringify({ guildId: "1", channelId: minutes, id: target(demo) });
+  expect(JSON.parse(runBan(demo, entry, "local"))).toEqual(refused);
 });

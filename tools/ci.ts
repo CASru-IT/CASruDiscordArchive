@@ -57,6 +57,7 @@ function inspect(): Selection {
   // Editing the title or body leaves the code as it was tested.
   if (event && process.env.GITHUB_EVENT_NAME === "pull_request") {
     const { action, changes } = JSON.parse(readFileSync(event, "utf8"));
+    if (changes?.base) return "all";
     if (
       editOnly(action, Boolean(changes?.base), process.env.GITHUB_RUN_ATTEMPT) &&
       passed(repository, pr.number, base.sha, head.sha)
@@ -85,7 +86,16 @@ const ci = process.env.GITHUB_ACTIONS === "true";
 if (ci && process.env.SUITE === "plan") {
   const selection = inspect();
   const suites = planned(selection);
-  console.log("検査計画", selection, suites);
+  console.log(
+    "検査計画",
+    selection,
+    suites,
+    Array.isArray(selection)
+      ? suites.includes("dev-verify")
+        ? "API・Bot・共有機能から画面と保存先を検査"
+        : "Web側のみのため画面までを検査"
+      : "",
+  );
   appendFileSync(
     process.env.GITHUB_OUTPUT ?? "",
     `selection=${JSON.stringify(selection)}\nsuites=${JSON.stringify(suites)}\n`,
@@ -149,10 +159,7 @@ if (run.ui) {
   pnpm("exec", "playwright", "test", "--project=ui", ...run.shard);
 }
 if (run.integration || run.verify) {
-  if (
-    selection === "all" ||
-    selection.some((dir) => dir.startsWith("packages/") || dir === "apps/api" || dir === "apps/bot")
-  ) {
+  if (planned(selection).includes("dev-verify")) {
     if (run.integration) {
       if (!run.check)
         pnpm("exec", "turbo", "run", "build", "--filter=@casru/api", "--cache-dir=.turbo/ci-build");

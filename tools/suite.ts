@@ -42,15 +42,14 @@ export function suite(name: string | undefined) {
 export type Selection = "all" | "docs" | "same" | string[];
 export function planned(selection: Selection) {
   if (selection === "docs" || selection === "same") return ["check"];
-  return [
-    "check",
-    "ui-1/3",
-    "ui-2/3",
-    "ui-3/3",
-    "integration-1/2",
-    "integration-2/2",
-    "dev-verify",
-  ];
+  const ui = ["check", "ui-1/3", "ui-2/3", "ui-3/3"];
+  if (
+    selection !== "all" &&
+    selection.includes("apps/web") &&
+    selection.every((dir) => dir === "apps/web" || dir === "packages/api-client")
+  )
+    return ui;
+  return [...ui, "integration-1/2", "integration-2/2", "dev-verify"];
 }
 export function complete(selection: Selection, jobs: unknown[]) {
   const expected = planned(selection).map((s) => `validate (${s})`);

@@ -30,3 +30,12 @@ it("保存先別の使用率の境界を判定し、計測不能時は取得を�
   }
   expect(() => capacityReader("90,80,95")).toThrow();
 });
+it("同率ならDB、添付、索引の順で示す", () => {
+  const read = (db: number) =>
+    capacityReader("80,90,95", (path) => ({
+      blocks: 100,
+      bavail: path === "/usage/db" ? db : 5,
+    }))();
+  expect(read(5).source).toBe("db");
+  expect(read(6).source).toBe("attachments");
+});

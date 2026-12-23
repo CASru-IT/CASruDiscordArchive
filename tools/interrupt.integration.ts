@@ -16,7 +16,8 @@ const mode =
 const { db, sql } = connect();
 const storage = volume("/attachments");
 let seen = 0;
-let limited = false;
+let limited = mode === "capacity" && third === "0";
+let threads = 0;
 const services: Services = {
   canFetch: () => !limited,
   source:
@@ -24,6 +25,10 @@ const services: Services = {
       ? synthetic
       : {
           ...synthetic,
+          async threads(place) {
+            threads++;
+            return synthetic.threads(place);
+          },
           async page(place, before) {
             if (place.channelId === channel && seen++ >= Number(third)) {
               if (mode === "capacity") {
@@ -55,6 +60,10 @@ try {
   const ran = await runNext(db, services);
   if (mode === "stop") assert.fail(`${second}件の確定直後に停止しませんでした`);
   assert.equal(ran, true);
+  if (mode === "capacity" && third === "0") {
+    assert.equal(threads, 0);
+    assert.equal(seen, 0);
+  }
 } finally {
   await sql.end();
 }

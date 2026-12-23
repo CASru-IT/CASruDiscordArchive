@@ -5,9 +5,11 @@ import { parse } from "yaml";
 it("同じPRへの追加pushだけが進行中の検査を中止する", () => {
   const { concurrency } = parse(readFileSync(".github/workflows/pr.yml", "utf8"));
   expect(concurrency.group).toBe(
-    "validation-${{ github.event.pull_request.number && github.run_attempt == 1 && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}",
+    "validation-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}",
   );
-  expect(concurrency["cancel-in-progress"]).toBe("${{ github.event.action == 'synchronize' }}");
+  expect(concurrency["cancel-in-progress"]).toBe(
+    "${{ github.event.action == 'synchronize' && github.run_attempt == 1 }}",
+  );
 });
 it("直近の試行が同じPR・両親・ツリーに対して成功した場合だけ再利用する", async () => {
   const { reusable } = await import("./reuse.ts");
@@ -35,6 +37,7 @@ it("後続と未着手の編集だけを飛ばし、着手済みの中止・失�
   const row = {
     id: 1,
     run_number: 10,
+    run_started_at: "2026-01-01T10:00:00Z",
     run_attempt: 1,
     head_sha: "head",
     status: "completed",
@@ -71,6 +74,21 @@ it("後続と未着手の編集だけを飛ばし、着手済みの中止・失�
     ),
   ).toBe(false);
   expect(check([{ ...skipped, display_title: "Validation reopened" }, row], read)).toBe(false);
+  const retry = { ...row, run_attempt: 2, run_started_at: "2026-01-02T10:00:00Z" };
+  expect(check([retry, { ...row, run_number: 11, conclusion: "failure" }], read)).toBe(true);
+  expect(
+    check(
+      [
+        { ...retry, conclusion: "failure" },
+        { ...row, run_number: 11 },
+      ],
+      read,
+    ),
+  ).toBe(false);
+  expect(check([{ ...row, status: "in_progress" }], read)).toBe(false);
+  expect(previousSuccess(12, "head", "x", () => ({ workflow_runs: [row], total_count: 101 }))).toBe(
+    false,
+  );
   expect(check([future, skipped, row], read)).toBe(true);
   expect(check([skipped, row], () => ({ jobs, total_count: 1 }))).toBe(false);
   expect(check([{ ...skipped, conclusion: "failure" }, row], read)).toBe(false);

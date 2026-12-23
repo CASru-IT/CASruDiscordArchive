@@ -1,6 +1,6 @@
 import { confirmed, type Target } from "./confirmation.ts";
-
 import { existingFix, existingTest } from "./cycle.ts";
+import { type Commit, checkChain } from "./history.ts";
 
 type Candidate = { sha: string; parent: string; fix?: boolean };
 type Evidence = {
@@ -12,9 +12,10 @@ type Evidence = {
   finalPassed: boolean;
 };
 type History = { base: string; head: string; count: number };
-type Commit = { sha: string; parents: string[]; subject: string };
-
-export function inspectHistory(read: () => Commit[]) {
+export function inspectHistory(
+  read: (revision: History) => Commit[],
+  line: (base: string) => string[] = (base) => [base],
+) {
   let cached: { revision: History; candidates: Candidate[] } | undefined;
   return (revision: History) => {
     const { base, head, count } = revision;
@@ -24,27 +25,16 @@ export function inspectHistory(read: () => Commit[]) {
         throw Error("照合中に履歴が変わりました");
       return cached.candidates;
     }
-    const commits = read();
-    if (!commits.length || commits.length !== count || !/^[a-f0-9]{40}$/.test(base))
-      throw Error("全コミットを取得できません");
-    const seen = new Set([base]);
+    const commits = read(revision);
+    if (commits.length !== count) throw Error("全コミットを取得できません");
+    checkChain(commits, line(base), base, head, true);
     const candidates: Candidate[] = [];
-    let parent = base;
-    for (const commit of commits) {
-      const { sha, parents, subject } = commit;
-      if (
-        !/^[a-f0-9]{40}$/.test(sha) ||
-        seen.has(sha) ||
-        parents.length !== 1 ||
-        parents[0] !== parent
-      )
-        throw Error("履歴が連続していません");
-      seen.add(sha);
+    for (const { sha, parents, subject } of commits) {
+      const parent = parents[0];
+      if (!parent) throw Error("親がありません");
       if (existingTest(subject)) candidates.push({ sha, parent });
       if (existingFix(subject)) candidates.push({ sha, parent, fix: true });
-      parent = sha;
     }
-    if (parent !== head) throw Error("最新のコミットが一致しません");
     cached = { revision, candidates };
     return candidates;
   };

@@ -2,40 +2,11 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { attempt } from "./coverage-record.ts";
-import { commitSubject, type Revision } from "./cycle.ts";
 import { command } from "./environment.ts";
+import { readHistory as history } from "./history.ts";
 import { evaluate, impact, linked } from "./policy.ts";
 
 import { suite } from "./suite.ts";
-
-function history(base: string, head: string): Revision[] {
-  // Inspect the PR's commits, never the synthetic merge commit from checkout.
-  const hashes = command("git", "rev-list", "--reverse", "--topo-order", `${base}..${head}`);
-  if (!hashes) throw Error("PRにコミットがありません");
-  return hashes.split("\n").map((sha) => {
-    if (command("git", "show", "-s", "--format=%P", sha).split(" ").length !== 1)
-      throw Error("開発順序を確認できるようにPRの履歴を直線にしてください");
-    const subject = commitSubject(command("git", "show", "-s", "--format=%B", sha));
-    const paths = command(
-      "git",
-      "diff",
-      "--no-renames",
-      "--name-status",
-      "-z",
-      `${sha}^`,
-      sha,
-    ).split("\0");
-    const files: string[] = [],
-      removed: string[] = [];
-    for (let i = 0; i + 1 < paths.length; i += 2) {
-      const path = paths[i + 1];
-      if (!path) throw Error("コミットのファイル名を取得できません");
-      files.push(path);
-      if (paths[i] === "D") removed.push(path);
-    }
-    return { sha, subject, files, removed };
-  });
-}
 
 function inspect() {
   const event = process.env.GITHUB_EVENT_PATH;

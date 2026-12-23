@@ -1,8 +1,14 @@
 // Run the trusted main version outside the PR checkout. Only local review decisions enter via stdin.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { commitSubject } from "./cycle.ts";
+import { verifyCycle } from "./cycle.ts";
+import { mainLine, readHistory } from "./history.ts";
+
+let line: string[] = [];
+
 import { branchIssue, linked } from "./policy.ts";
 import { inspectHistory, queueSquash, type Review, register } from "./registration.ts";
 
@@ -60,16 +66,42 @@ function unresolvedThreads() {
     ) !== ""
   );
 }
-const candidates = inspectHistory(() => {
-  const pages = JSON.parse(api(`pulls/${pr}/commits?per_page=100`, "--paginate", "--slurp"));
-  return pages
-    .flat()
-    .map((row: { sha: string; parents: { sha: string }[]; commit: { message: string } }) => ({
-      sha: row.sha,
-      parents: row.parents.map((parent) => parent.sha),
-      subject: commitSubject(row.commit.message),
-    }));
-});
+// Use a fresh object database, never a PR checkout or its executable files.
+const candidates = inspectHistory(
+  ({ base, head }) => {
+    const cwd = mkdtempSync(join(tmpdir(), "casru-review-"));
+    try {
+      const git = (...args: string[]) =>
+        execFileSync("git", args, {
+          cwd,
+          encoding: "utf8",
+          env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+        });
+      git("init", "--bare", "--quiet");
+      git(
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        `https://github.com/${repo}.git`,
+        "refs/heads/main:refs/heads/main",
+        `refs/pull/${pr}/head:refs/heads/candidate`,
+      );
+      if (
+        git("rev-parse", "refs/heads/main").trim() !== base ||
+        git("rev-parse", "refs/heads/candidate").trim() !== head
+      )
+        throw Error("取得中に版が変わりました");
+      const rows = readHistory(base, head, cwd);
+      const errors = verifyCycle(view("title").title, rows);
+      if (errors.length) throw Error(errors.join("\n"));
+      line = mainLine(base, cwd);
+      return rows;
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  },
+  () => line,
+);
 
 function inspect() {
   const info = view(

@@ -29,10 +29,10 @@ export function reusable(image: string) {
     }
   }
   // New containers drop sessions, login limits, logs and temporary files.
-  async function reset({ env, url, withSearch }: NonNullable<typeof current>) {
+  async function reset({ env, withSearch }: NonNullable<typeof current>) {
     const files = "chmod 755 /attachments && find /attachments -mindepth 1 -delete";
     // Nothing may still be writing when the files go.
-    env.compose("rm", "--stop", "--force", "api", "bot", "migrate");
+    env.compose("rm", "--stop", "--force", "web", "api", "bot", "migrate");
     if (withSearch) {
       const body = env.compose(
         "exec",
@@ -69,18 +69,22 @@ export function reusable(image: string) {
       "web",
       ...(withSearch ? ["search"] : []),
     );
-    // The web server finds the new API container a moment after it is ready.
+    // A fresh web server has no cached DNS failures from the API outage.
+    const address = env.compose("port", "web", "80");
+    if (!/^127\.0\.0\.1:\d+$/.test(address)) throw Error("Webの公開先が不正です");
+    const url = `http://${address}`;
     const healthy = () =>
       fetch(`${url}/api/health`)
         .then((r) => r.ok)
         .catch(() => false);
     await until(healthy, "使い回す環境のAPIに届く");
+    return url;
   }
   return {
     dispose,
     async lend(withSearch = false) {
       if (current && current.withSearch !== withSearch) dispose();
-      if (current) await reset(current);
+      if (current) current.url = await reset(current);
       else current = await start(withSearch);
       const { env, url } = current;
       let disturbed = false;

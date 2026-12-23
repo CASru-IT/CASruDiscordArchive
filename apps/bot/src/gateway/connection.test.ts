@@ -467,3 +467,40 @@ it("一時切断で履歴を中断し、再識別と再開の両方で全シャ�
   expect(discover).toHaveBeenLastCalledWith(expect.objectContaining({ name: "再参加" }));
   expect(history.readable(place)).toBe(true);
 });
+
+it("再開の直前に再送された投稿を権限再確認後に受信順で保存し、切断が続く間はチェックポイントを進めない", async () => {
+  const { client } = fixture();
+  const saved: string[] = [];
+  const state = bindGateway(
+    client,
+    async (e) => {
+      saved.push(e.kind);
+      return true;
+    },
+    async () => {},
+    { allowed: new Set(["1"]), discover: async () => {} },
+  );
+  const events = client as unknown as EventEmitter;
+  events.emit(Events.ClientReady, client);
+  await state.settled();
+  events.emit(Events.ShardReconnecting, 0);
+  events.emit(Events.MessageCreate, {
+    ...place,
+    id: "20",
+    author: { username: "合成" },
+    content: "投稿",
+    createdTimestamp: 10,
+  });
+  const raw = client.ws as unknown as EventEmitter;
+  const key = { guild_id: "1", channel_id: "2", id: "20" };
+  raw.emit("MESSAGE_UPDATE", { ...key, content: "編集", edited_timestamp: "2026-01-01T00:00:00Z" });
+  raw.emit("MESSAGE_DELETE", key);
+  for (let i = 0; i < 3; i++) await state.synced();
+  expect(saved).toEqual([]);
+  events.emit(Events.ShardResume, 0, 0);
+  await state.settled();
+  expect(saved).toEqual(["create", "edit", "delete"]);
+  expect(state.connected()).toBe(true);
+  events.emit(Events.ShardDisconnect, {}, 0);
+  for (let i = 0; i < 3; i++) expect(state.connected()).toBe(false);
+});

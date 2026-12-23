@@ -42,7 +42,13 @@ function presentation(row: Revision) {
 }
 
 // Validate the actual per-parent paths. A final diff hides changes later reverted.
-export type VerificationTarget = { sha: string; parent: string; files: string[]; green?: string };
+export type VerificationTarget = {
+  sha: string;
+  parent: string;
+  files: string[];
+  green?: string;
+  implementation?: boolean;
+};
 export function verificationTargets(
   title: string,
   records: (Revision & { parents: string[] })[],
@@ -56,7 +62,9 @@ export function verificationTargets(
       const parent = parents[0];
       if (!parent) throw Error("検証対象の親がありません");
       const green = pairs.get(sha);
-      return green ? { sha, parent, files, green } : { sha, parent, files };
+      const target = { sha, parent, files };
+      if (green) return { ...target, green };
+      return files.some(implementation) ? { ...target, implementation: true } : target;
     });
 }
 

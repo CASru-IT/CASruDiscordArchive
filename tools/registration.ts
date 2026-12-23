@@ -63,7 +63,8 @@ type Verification = {
   parent: string;
   head: string;
   files: string[];
-  method: "new" | "existing" | "regression" | "measured" | "direct";
+  sequence?: string;
+  method: "intermediate" | "new" | "existing" | "regression" | "measured" | "direct";
   risk: string;
   reason: string;
   procedure: string;
@@ -78,7 +79,11 @@ type Verification = {
 
 function covered(targets: VerificationTarget[], head: string, proof: Verification[] = []) {
   if (!Array.isArray(targets) || !Array.isArray(proof)) return false;
-  const remaining = new Map(targets.map((t) => [t.sha, { ...t, paths: new Set(t.files) }]));
+  const remaining = new Map(
+    targets.map((t, index) => [t.sha, { ...t, index, paths: new Set(t.files) }]),
+  );
+  const successful = (sha: string) =>
+    proof.some((p) => p?.sha === sha && p.passedAt === sha && p.candidatePassed === true);
   for (const item of proof) {
     const t = item && remaining.get(item.sha);
     if (
@@ -89,14 +94,46 @@ function covered(targets: VerificationTarget[], head: string, proof: Verificatio
       !item.files.length ||
       !item.files.every((path) => t.paths.delete(path)) ||
       ![item.risk, item.reason, item.procedure, item.expected, item.actual].every(present) ||
-      item.passedAt !== (t.green ?? t.sha) ||
-      item.candidatePassed !== true ||
+      (item.sequence !== undefined && !present(item.sequence)) ||
       item.finalPassed !== true
     )
       return false;
+    const success = remaining.get(item.passedAt);
+    if (item.method === "intermediate") {
+      if (
+        !t.implementation ||
+        !success?.implementation ||
+        success.index <= t.index ||
+        !successful(item.passedAt) ||
+        item.failedAt !== t.sha ||
+        !present(item.failure) ||
+        item.candidatePassed !== false
+      )
+        return false;
+      continue;
+    }
+    if (item.candidatePassed !== true) return false;
     if (t.green) {
-      if (item.method !== "new" || item.failedAt !== t.sha || !present(item.failure)) return false;
-    } else if (item.method === "regression") {
+      const first = remaining.get(t.green);
+      if (
+        !first ||
+        !success ||
+        success.index < first.index ||
+        !successful(item.passedAt) ||
+        item.method !== "new" ||
+        item.failedAt !== t.sha ||
+        !present(item.failure)
+      )
+        return false;
+      const later = item.passedAt !== t.green;
+      if (later && !success.implementation) return false;
+      if (
+        (later || targets.slice(0, t.index).some((row) => row.implementation)) &&
+        !present(item.sequence)
+      )
+        return false;
+    } else if (item.passedAt !== t.sha) return false;
+    else if (item.method === "regression") {
       if (item.failedAt !== t.parent || !present(item.failure)) return false;
     } else if (
       !["existing", "direct", "measured"].includes(item.method) ||
@@ -175,6 +212,7 @@ export function record(review: Review) {
         `検証 ${v.method} · \`${v.parent}\` → \`${v.sha}\` · ${v.files.join("、")}`,
         `想定する実害　${v.risk}　選択理由　${v.reason}`,
         `手順　${v.procedure}　期待　${v.expected}`,
+        ...(v.sequence ? [`対応関係　${v.sequence}`] : []),
         ...(v.failedAt ? [`失敗 ${v.failedAt}　${v.failure}`] : []),
         `成功 ${v.passedAt} と最終版 ${v.head}　${v.actual}`,
       ].join("\n\n"),

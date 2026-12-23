@@ -382,3 +382,54 @@ it("起動時に既知のスレッドを再確認し取得不能な場所を復�
   );
   expect(mark).toHaveBeenCalledWith({ guildId: "7", state: "left" });
 });
+
+it("正常な再検出の途中と切断中は権限拒否と区別して履歴を中断する", async () => {
+  const { client, guild, channel, get } = fixture();
+  const state = bindGateway(
+    client,
+    async () => true,
+    async () => {},
+    { allowed: new Set(["1"]), discover: async () => {} },
+  );
+  client.emit(Events.GuildCreate, guild as never);
+  await state.settled();
+  const source = clientHistory(client, new Set(["1"]), state.ready);
+  get.mockImplementationOnce(async () => {
+    client.emit(Events.ChannelUpdate, channel as never, channel as never);
+    return [];
+  });
+  const page = source.page(place, "12");
+  await expect(page).rejects.toThrow("手動取得を中断");
+  await expect(page).rejects.not.toBeInstanceOf(HistoryDenied);
+  await state.settled();
+  expect(source.readable(place)).toBe(true);
+  (client as unknown as EventEmitter).emit(Events.ShardDisconnect, {}, 0);
+  expect(() => source.readable(place)).toThrow("手動取得を中断");
+  (client as unknown as EventEmitter).emit(Events.ShardResume, 0, 0);
+  await state.settled();
+  expect(source.readable(place)).toBe(true);
+});
+
+it("検出後にキャッシュから消えたスレッドは再検出で閲覧可否を確認し直す", async () => {
+  const { client, guild, channel, thread } = fixture();
+  const state = bindGateway(
+    client,
+    async () => true,
+    async () => {},
+    { allowed: new Set(["1"]), discover: async () => {} },
+  );
+  client.emit(Events.GuildCreate, guild as never);
+  await state.settled();
+  guild.channels.cache.delete("4");
+  vi.mocked(client.channels.fetch).mockImplementation(async (id) => {
+    const c = thread(id);
+    guild.channels.cache.set(id, c);
+    return c as never;
+  });
+  client.emit(Events.ChannelUpdate, channel as never, channel as never);
+  await state.settled();
+  expect(client.channels.fetch).toHaveBeenCalledWith("4");
+  expect(
+    clientHistory(client, new Set(["1"]), state.ready).readable({ ...place, channelId: "4" }),
+  ).toBe(true);
+});

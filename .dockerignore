@@ -42,6 +42,7 @@
 !drizzle.config.ts
 !.github/workflows/pr.yml
 
+!deploy.sh
 !compose.yaml
 
 !.github/workflows/release.yml

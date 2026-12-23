@@ -43,3 +43,7 @@
 !.github/workflows/pr.yml
 
 !compose.yaml
+
+!.github/workflows/release.yml
+!infra/web.conf
+!infra/compatibility.json

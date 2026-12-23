@@ -2,7 +2,15 @@ import { strict as assert } from "node:assert";
 import type { IncomingObservation as Observation } from "@casru/archive";
 import { history, persist, searchAuthors, timeline } from "@casru/archive/postgres";
 import { connect } from "@casru/db";
-import { discover, enable, markSource, readGuild, setRule } from "@casru/scope/postgres";
+import {
+  captureCheckpoint,
+  discover,
+  enable,
+  listGaps,
+  markSource,
+  readGuild,
+  setRule,
+} from "@casru/scope/postgres";
 import { eraseAfterTargetRead } from "../features/api/timeline-race-db.ts";
 
 if (process.env.APP_ENV !== "verify") throw Error("検証用の隔離環境でのみ実行できます");
@@ -38,6 +46,19 @@ try {
     reference: null,
   };
   assert.equal(await save(event), "skipped");
+  await enable(db, guildId, true);
+  // The gateway monitor is stopped in this isolated suite. Reproduce a delayed
+  // disconnect notification without sleeping or relying on wall clock speed.
+  const ack = new Date("2000-01-01T00:00:00Z");
+  await captureCheckpoint(db, false, ack);
+  await enable(db, guildId, false);
+  await captureCheckpoint(db, false, ack);
+  await sql`UPDATE capture_checkpoints SET at = ${new Date(ack.getTime() + 84000).toISOString()} WHERE id = 'gateway'`;
+  await captureCheckpoint(db, true, new Date(ack.getTime() + 90000));
+  const [outage] = await listGaps(db);
+  assert.equal(outage?.from, ack.toISOString());
+  assert.ok(outage?.places.some((p) => p.guildId === guildId && p.channelId === channelId));
+  await sql`DELETE FROM capture_checkpoints WHERE id = 'gateway-ack'`;
   await enable(db, guildId, true);
   const stored = () => db.transaction((tx) => readGuild(tx, guildId));
   const enabledSince = (await stored())?.enabledSince;

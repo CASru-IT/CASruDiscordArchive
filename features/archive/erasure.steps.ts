@@ -215,7 +215,7 @@ function runBan(demo: Demo, input: string) {
     "-e",
     `
     const {spawnSync}=require("node:child_process");
-    const r=spawnSync(process.execPath,["tools/restore-ban.ts"],{input:process.argv[1],timeout:30000});
+    const r=spawnSync(process.execPath,["tools/restore-ban.ts"],{input:process.argv[1]});
     console.log(JSON.stringify({status:r.status,output:r.stdout.toString().trim(),error:r.stderr.toString().trim()}));
   `,
     input,
@@ -257,6 +257,8 @@ When("復旧担当が不正な台帳を読み込む", ({ demo }) => {
     "{",
     "{}",
     '{"guildId":"1","channelId":"111","id":"abc"}',
+    '{"guildId":"abc","channelId":"111","id":"999"}',
+    '{"guildId":"1","channelId":"0","id":"999"}',
     '{"guildId":"1","channelId":"111","id":123}',
   ]) {
     expect(JSON.parse(runBan(demo, input))).toEqual(refused);
@@ -277,15 +279,21 @@ When("復旧担当が台帳の禁止を再適用しても未完了で停止す�
   expect(JSON.parse(restoreBan(demo, "1", minutes))).toEqual(refused);
 });
 Then("再実行しても全体の消去待ちが1件残り、禁止済みでも停止する", async ({ demo }) => {
-  try {
-    expect(JSON.parse(restoreBan(demo, "1", minutes))).toEqual(refused);
-    expect(query(demo, "select guild_id,message_id from blocked_messages")).toBe(
-      `1|${target(demo)}`,
-    );
-    await expectHidden(demo, target(demo));
-    expect(await read(demo, "attachment-cleanup")).toEqual({ pending: 1 });
-    expect(stored(demo)).toBe("1");
-  } finally {
-    permit(demo, "755");
-  }
+  expect(JSON.parse(restoreBan(demo, "1", minutes))).toEqual(refused);
+  expect(query(demo, "select guild_id,message_id from blocked_messages")).toBe(`1|${target(demo)}`);
+  await expectHidden(demo, target(demo));
+  expect(await read(demo, "attachment-cleanup")).toEqual({ pending: 1 });
+  expect(stored(demo)).toBe("1");
+});
+When("管理APIを停止して保存先を復旧し、転送中の印を残して再試行時刻にする", ({ demo }) => {
+  demo.env.compose("stop", "api");
+  permit(demo, "755");
+  expect(
+    query(demo, "update attachment_cleanup set writing=true,next_attempt=now() returning writing"),
+  ).toContain("t");
+  expect(stored(demo)).toBe("1");
+});
+Then("復旧コマンドで消去待ちと添付本体がなくなる", ({ demo }) => {
+  expect(query(demo, "select count(*) from attachment_cleanup")).toBe("0");
+  expect(stored(demo)).toBe("0");
 });

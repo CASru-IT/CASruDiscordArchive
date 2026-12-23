@@ -73,6 +73,43 @@ it("複数回のmain同期を両検査で照合し、競合解消だけを作業
   expect(() =>
     inspectHistory(() => readHistory(base, merged, cwd))({ ...revision, head: merged, count: 3 }),
   ).toThrow();
+  const synced = rows.map((r) => (r.sha === resolved ? { ...r, subject: sync } : r));
+  const existing = inspectHistory(
+    () => synced,
+    () => [fork, one, base],
+  )(revision);
+  expect(existing).toEqual([{ sha: resolved, parent: merged }]);
+  const target = { pr: 1, branch: "ci/1-sync", sha: last };
+  const gate = { ...target, existing, requested: false, pending: false, checked: true };
+  const review = {
+    ...target,
+    decision: "approve" as const,
+    reviewer: "確認者",
+    reason: "競合差分を照合",
+    requirement: "existing" as const,
+    requested: false,
+    milestone: false,
+    unresolved: 0,
+  };
+  const { eligible } = await import("./registration.ts");
+  expect(eligible(review, gate)).toBe(false);
+  expect(
+    eligible(
+      {
+        ...review,
+        existing: [
+          {
+            sha: resolved,
+            parent: merged,
+            tests: "解消内容を再検証",
+            candidatePassed: true,
+            finalPassed: true,
+          },
+        ],
+      },
+      gate,
+    ),
+  ).toBe(true);
   const synthetic = (tree: string, ...parents: string[]) =>
     git(
       "commit-tree",
@@ -81,8 +118,8 @@ it("複数回のmain同期を両検査で照合し、競合解消だけを作業
       "-m",
       sync,
     );
+  expect(() => readHistory(base, synthetic(last, green, one), cwd)).toThrow("競合以外");
   for (const bad of [
-    synthetic(last, green, one),
     synthetic(merged, green, one, base),
     synthetic(merged, green, last),
     synthetic(merged, one, green),

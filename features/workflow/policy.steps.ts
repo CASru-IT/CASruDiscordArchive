@@ -49,7 +49,16 @@ When("テストと実装が「{word}」のPRを検査する", async ({ policy },
     files: ["features/archive/view.contract.ts"],
     removed: [] as string[],
   };
+  const sync = {
+    ...green,
+    sha: "e".repeat(40),
+    subject: "chore(sync): 最新のmainを取り込む",
+    conflict: true,
+  };
   const pairs: Record<string, (typeof existing)[]> = {
+    実装競合解消: [red, green, sync],
+    競合試験削除: [red, green, { ...sync, files: red.files, removed: red.files }],
+    競合時混在: [red, green, { ...sync, files: [...red.files, ...green.files] }],
     既存検証だけ: [existing],
     実装後に既存検証: [red, green, existing],
     既存検証で実装: [existing, green],

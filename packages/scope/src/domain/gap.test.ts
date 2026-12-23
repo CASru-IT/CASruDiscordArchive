@@ -17,3 +17,12 @@ it("初回と、時計が進んでいないか戻ったときは区間にしな�
   expect(missed(undefined, last, true)).toBeUndefined();
   for (const ms of [0, -1, -60000]) expect(missed(last, after(ms), true)).toBeUndefined();
 });
+
+it("通信断を検知するまでDBの記録が進んでも、最後の応答から復帰までを含める", () => {
+  const beforeDetection = after(84000);
+  const restored = after(90000);
+  expect(missed(beforeDetection, restored, false, last)).toBeUndefined();
+  expect(missed(beforeDetection, restored, true, last)).toEqual({ from: last, to: restored });
+  expect(missed(beforeDetection, after(95000), false, last)?.from).toEqual(last);
+  expect(missed(beforeDetection, restored, true, after(87000))?.from).toEqual(beforeDetection);
+});

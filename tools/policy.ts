@@ -1,3 +1,4 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { type Revision, verifyCycle } from "./cycle.ts";
 
 const type = "(?:feat|fix|refactor|perf|test|docs|style|build|ci|chore|revert|spec|ai|arch)";
@@ -114,5 +115,34 @@ export function impact(files: string[], unsafe = false) {
     if (!root) return "all";
     roots.add(root);
   }
-  return roots.size ? [...roots] : "docs";
+  if (!roots.size) return "docs";
+  const workspaces = ["apps", "packages"]
+    .flatMap((base) => readdirSync(base).map((dir) => base + "/" + dir))
+    .filter((dir) => existsSync(dir + "/package.json"))
+    .map((dir) => {
+      const pkg = JSON.parse(readFileSync(dir + "/package.json", "utf8"));
+      const uses = Object.keys({
+        ...pkg.dependencies,
+        ...pkg.devDependencies,
+        ...pkg.peerDependencies,
+        ...pkg.optionalDependencies,
+      });
+      return { dir, name: String(pkg.name), uses };
+    });
+  const names = new Map(workspaces.map((w) => [w.dir, w.name]));
+  // Set iteration also visits newly added consumers, including transitive ones.
+  for (const root of roots) {
+    const name = names.get(root);
+    if (
+      !name ||
+      !/^(apps\/(api|bot|web)|packages\/(archive|api-client|backfill|scope|search|simulator))$/.test(
+        root,
+      )
+    )
+      return "all";
+    for (const w of workspaces) if (w.uses.includes(name)) roots.add(w.dir);
+  }
+  if (![...roots].some((dir) => dir.startsWith("apps/"))) return "all";
+  console.log("変更ファイルと推移的な利用側", files, [...roots]);
+  return [...roots].sort();
 }

@@ -260,9 +260,15 @@ it("検出中に離脱したら古い参加状態に戻さず、Bot自身の権�
   await state.settled();
   expect(events.at(-1)).toBe("access");
   permissions.bitfield &= ~bits.ManageThreads;
+  client.emit(Events.GuildMemberUpdate, me as never, me as never);
+  await state.settled();
+  expect(events.at(-1)).toBe("denied");
+  expect(history.readable({ ...place, channelId: "5" })).toBe(false);
+  const calls = discover.mock.calls.length;
   item.joined = true;
   client.emit(Events.ThreadMembersUpdate, new Map() as never, new Map() as never, item as never);
   await state.settled();
+  expect(discover).toHaveBeenCalledTimes(calls + 1);
   expect(events.slice(-2)).toEqual(["start", "access"]);
   expect(history.readable({ ...place, channelId: "5" })).toBe(true);
 });

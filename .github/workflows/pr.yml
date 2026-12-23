@@ -1,4 +1,5 @@
 name: Validation
+run-name: Validation ${{ github.event.action || github.sha }}
 on:
   pull_request:
     branches: [main]

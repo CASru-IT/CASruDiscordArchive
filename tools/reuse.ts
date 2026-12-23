@@ -14,6 +14,7 @@ export function reusable(identity: string, jobs: Job[]) {
 
 type Run = {
   id: number;
+  display_title: string;
   run_number: number;
   run_attempt: number;
   head_sha: string;
@@ -28,8 +29,15 @@ export function previousSuccess(
 ) {
   try {
     const result = api(`workflows/pr.yml/runs?event=pull_request&head_sha=${sha}&per_page=100`) as {
+      total_count: number;
       workflow_runs: Run[];
     };
+    // A retry keeps its original run number. Do not infer attempt order from it.
+    if (
+      result.total_count !== result.workflow_runs.length ||
+      result.workflow_runs.some((r) => r.run_attempt !== 1)
+    )
+      return false;
     for (const run of result.workflow_runs
       .filter((r) => r.run_number < number)
       .sort((a, b) => b.run_number - a.run_number)) {
@@ -45,7 +53,7 @@ export function previousSuccess(
       };
       if (
         run.conclusion === "cancelled" &&
-        run.run_attempt === 1 &&
+        run.display_title === "Validation edited" &&
         total_count === 0 &&
         jobs.length === 0
       )

@@ -136,3 +136,106 @@ it("検査開始待ちが続く場合は3回で停止する", async () => {
   await expect(queueSquash(ready, request, wait)).rejects.toThrow(pending.message);
   expect(request).toHaveBeenCalledTimes(3);
 });
+
+const base = "b".repeat(40);
+const candidate = { sha: target.sha, parent: base };
+const evidence = {
+  ...candidate,
+  tests: "投稿閲覧の全行",
+  candidatePassed: true,
+  finalPassed: true,
+};
+const gateWithHistory = { ...gate, existing: [candidate] };
+it("候補と親を一対一で照合し、不一致や対象外の記録では公開しない", () => {
+  for (const existing of [
+    [],
+    [evidence, evidence],
+    [{ ...evidence, parent: target.sha }],
+    [{ ...evidence, tests: " " }],
+    [{ ...evidence, candidatePassed: false }],
+    [{ ...evidence, finalPassed: false }],
+  ]) {
+    const input = { ...review, existing };
+    expect(eligible(input, gateWithHistory)).toBe(false);
+  }
+  expect(eligible(review, gateWithHistory)).toBe(false);
+  expect(eligible({ ...review, existing: [evidence] }, gate)).toBe(false);
+  expect(
+    eligible(
+      { ...review, existing: [evidence, evidence] },
+      { ...gate, existing: [candidate, { ...candidate, sha: "c".repeat(40) }] },
+    ),
+  ).toBe(false);
+});
+it("既存試験で直した場合は同じ試験が親で失敗した証拠も必要", async () => {
+  const { inspectHistory } = await import("./registration.ts");
+  const existing = inspectHistory(() => [
+    { sha: target.sha, parents: [base], subject: "fix(existing): 例外処理を復旧する" },
+  ])({ base, head: target.sha, count: 1 });
+  expect(eligible({ ...review, existing: [evidence] }, { ...gate, existing })).toBe(false);
+  expect(
+    eligible({ ...review, existing: [{ ...evidence, parentFailed: true }] }, { ...gate, existing }),
+  ).toBe(true);
+});
+it("承認記録に候補・親・試験の説明を残す", () => {
+  let saved = "";
+  register(
+    { ...review, existing: [evidence] },
+    {
+      inspect: () => gateWithHistory,
+      save: (body) => (saved = body),
+      publish: () => {},
+      merge: () => {},
+    },
+  );
+  for (const value of [target.sha, base, evidence.tests]) expect(saved).toContain(value);
+});
+it("履歴を一度照合し、欠落・重複・非線形・照合中の変更では登録しない", async () => {
+  const { inspectHistory } = await import("./registration.ts");
+  const first = {
+    sha: "c".repeat(40),
+    parents: [base],
+    subject: "test(existing): 投稿閲覧を確認する",
+  };
+  const last = { sha: target.sha, parents: [first.sha], subject: "docs: 結果を説明する" };
+  const revision = { base, head: target.sha, count: 2 };
+  let calls = 0;
+  const inspect = inspectHistory(() => {
+    calls++;
+    return [first, last];
+  });
+  expect(inspect(revision)).toEqual([{ sha: first.sha, parent: base }]);
+  expect(inspect(revision)).toEqual([{ sha: first.sha, parent: base }]);
+  expect(calls).toBe(1);
+  for (const rows of [
+    [last],
+    [first, first],
+    [first, { ...last, parents: [first.sha, base] }],
+    [first, { ...last, parents: [base] }],
+    [{ ...first, parents: [target.sha] }, last],
+    [first, { ...last, sha: base }],
+  ]) {
+    expect(() => inspectHistory(() => rows)(revision)).toThrow();
+  }
+  const actions: string[] = [];
+  let checks = 0;
+  expect(() =>
+    register(
+      { ...review, existing: [{ ...evidence, sha: first.sha }] },
+      {
+        inspect: () => ({
+          ...gate,
+          existing: inspect(++checks === 1 ? revision : { ...revision, head: "d".repeat(40) }),
+        }),
+        save: () => "record",
+        publish: () => {
+          actions.push("publish");
+        },
+        merge: () => {
+          actions.push("merge");
+        },
+      },
+    ),
+  ).toThrow();
+  expect(actions).toEqual([]);
+});

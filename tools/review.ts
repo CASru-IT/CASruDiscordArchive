@@ -2,8 +2,9 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
+import { commitSubject } from "./cycle.ts";
 import { branchIssue, linked } from "./policy.ts";
-import { queueSquash, type Review, register } from "./registration.ts";
+import { inspectHistory, queueSquash, type Review, register } from "./registration.ts";
 
 const repo = "CASru-IT/CASruDiscordArchive";
 const input: Review = JSON.parse(readFileSync(0, "utf8"));
@@ -15,6 +16,7 @@ if (!Number.isSafeInteger(issue)) throw Error("ブランチが不正です");
 function gh(...args: string[]) {
   return execFileSync("gh", args, {
     encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
 }
@@ -58,9 +60,20 @@ function unresolvedThreads() {
     ) !== ""
   );
 }
+const candidates = inspectHistory(() => {
+  const pages = JSON.parse(api(`pulls/${pr}/commits?per_page=100`, "--paginate", "--slurp"));
+  return pages
+    .flat()
+    .map((row: { sha: string; parents: { sha: string }[]; commit: { message: string } }) => ({
+      sha: row.sha,
+      parents: row.parents.map((parent) => parent.sha),
+      subject: commitSubject(row.commit.message),
+    }));
+});
+
 function inspect() {
   const info = view(
-    "number,state,headRepositoryOwner,headRepository,baseRefName,headRefName,headRefOid,body,mergeable,mergeStateStatus,labels,statusCheckRollup,reviewDecision",
+    "number,state,headRepositoryOwner,headRepository,baseRefName,baseRefOid,headRefName,headRefOid,body,mergeable,mergeStateStatus,labels,statusCheckRollup,reviewDecision",
   );
   if (
     info.state !== "OPEN" ||
@@ -71,12 +84,18 @@ function inspect() {
     ["BEHIND", "DIRTY", "UNKNOWN"].includes(info.mergeStateStatus)
   )
     throw Error("同一リポジトリの最新のmainに向けたPRとIssueを確認してください");
+  const revision = JSON.parse(
+    api(`pulls/${pr}`, "--jq", "{head:.head.sha,base:.base.sha,count:.commits}"),
+  );
+  if (revision.head !== info.headRefOid || revision.base !== info.baseRefOid)
+    throw Error("照合中に履歴が変わりました");
   const labels: string[] = info.labels.map((l: { name: string }) => l.name);
   const issueLabels = api(`issues/${issue}`, "--jq", ".labels[].name").split("\n");
   const checks: Check[] = info.statusCheckRollup;
   const required = checks.filter((c) => c.name === "pr-ci");
   return {
     pr: info.number,
+    existing: candidates(revision),
     sha: info.headRefOid,
     branch: info.headRefName,
     pending:

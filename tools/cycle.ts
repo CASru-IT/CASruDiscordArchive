@@ -24,6 +24,22 @@ function implementation(path: string) {
 
 const kind = (subject: string) => subject.split(/[(:!]/, 1)[0];
 
+export const commitSubject = (message: string) => message.trim().split(/\r?\n/, 1)[0] ?? "";
+export const existingFix = (subject: string) => subject.startsWith("fix(existing): ");
+export const existingTest = (subject: string) => subject.startsWith("test(existing): ");
+
+function presentation(row: Revision) {
+  return (
+    row.subject.startsWith("style(web): ") &&
+    row.files.every(
+      (path) =>
+        path.endsWith(".md") ||
+        path === "apps/web/index.html" ||
+        (!testPath(path) && /^apps\/web\/src\/.+\.(?:css|tsx?|svg)$/.test(path)),
+    )
+  );
+}
+
 // Validate the actual per-parent paths. A final diff hides changes later reverted.
 export function verifyCycle(title: string, records: Revision[]) {
   const errors: string[] = [];
@@ -33,9 +49,30 @@ export function verifyCycle(title: string, records: Revision[]) {
     codeCommits.every((c) => kind(c.subject) === "refactor") &&
     !records.some((c) => c.files.some(testPath));
   const needsTests = codeCommits.length > 0 && !onlyRefactoring;
+  const needsImplementation = codeCommits.some((c) => !presentation(c) && !existingFix(c.subject));
   let red = false;
   let completed = false;
   for (const row of records) {
+    if (presentation(row)) continue;
+    if (existingFix(row.subject)) {
+      if (!row.files.some(implementation) || row.files.some(testPath) || row.removed.some(testPath))
+        errors.push(`${row.sha.slice(0, 12)} 既存試験での修正にテスト変更は含められません`);
+      completed = true;
+      continue;
+    }
+    if (existingTest(row.subject)) {
+      const allowed = (path: string) => testPath(path) && path !== "tools/verify.ts";
+      if (
+        !row.files.some(allowed) ||
+        row.files.some((path) => !allowed(path) && !path.endsWith(".md")) ||
+        row.removed.some(testPath)
+      ) {
+        errors.push(
+          `${row.sha.slice(0, 12)} 既存検証はテスト専用の変更と資料に限り、試験の削除はできません`,
+        );
+      }
+      continue;
+    }
     const test = row.files.some(testPath);
     const code = row.files.some(implementation);
     const id = row.sha.slice(0, 12);
@@ -61,6 +98,7 @@ export function verifyCycle(title: string, records: Revision[]) {
     completed = true;
     red = false;
   }
-  if (needsTests && (red || !completed)) errors.push("テストに対応する実装コミットが必要です");
+  if (needsTests && (red || (needsImplementation && !completed)))
+    errors.push("テストに対応する実装コミットが必要です");
   return errors;
 }

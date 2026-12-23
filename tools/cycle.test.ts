@@ -79,3 +79,59 @@ it.each([
   expect(errors([code, red])).not.toEqual([]);
   expect(errors([{ ...red, files: [...red.files, path] }])).not.toEqual([]);
 });
+
+const existing = { ...red, sha: "e".repeat(40), subject: "test(existing): 既存の条件を網羅する" };
+it("テスト専用の補助と資料を使って既存動作を検証できる", () => {
+  expect(
+    errors([
+      red,
+      green,
+      { ...existing, files: ["features/search/navigation.contract.ts", "docs/ui.md"] },
+    ]),
+  ).toEqual([]);
+});
+it.each([
+  "tools/environment.ts",
+  "tools/verify.ts",
+  "infra/web.conf",
+  "package.json",
+  "other.json",
+])("既存検証だけでも実装や検査器の混在を拒否する %s", (path) => {
+  expect(errors([{ ...existing, files: [...existing.files, path] }])).not.toEqual([]);
+});
+it("資料だけの既存検証、試験削除と通常試験の取り残しを拒否する", () => {
+  for (const commits of [
+    [{ ...existing, files: ["docs/ui.md"] }],
+    [{ ...existing, removed: red.files }],
+    [red, green, { ...red, sha: "d".repeat(40) }],
+    [red, green, existing, { ...green, sha: "f".repeat(40) }],
+  ]) {
+    expect(errors(commits)).not.toEqual([]);
+  }
+});
+
+it("既存の失敗を直す変更はテスト混在や未完了の先行試験と区別する", () => {
+  const fix = { ...green, subject: "fix(existing): 例外処理を復旧する" };
+  expect(errors([fix])).toEqual([]);
+  expect(errors([fix, tidy])).toEqual([]);
+  expect(errors([red, fix])).not.toEqual([]);
+  expect(errors([{ ...fix, files: [...green.files, ...red.files] }])).not.toEqual([]);
+  expect(errors([fix, { ...green, sha: "f".repeat(40) }])).not.toEqual([]);
+});
+
+it("表示だけの調整には先行試験を求めず、業務処理の先行試験には流用しない", () => {
+  const style = {
+    ...green,
+    sha: "d".repeat(40),
+    subject: "style(web): 見出しの余白を整える",
+    files: ["apps/web/src/Header.tsx", "apps/web/src/Header.css"],
+  };
+  expect(errors([style])).toEqual([]);
+  expect(errors([{ ...style, files: ["apps/web/index.html"] }])).toEqual([]);
+  expect(errors([{ ...style, files: ["apps/web/src/features/useConversation.ts"] }])).toEqual([]);
+  expect(errors([red, style])).not.toEqual([]);
+  expect(errors([style, { ...red, removed: red.files }])).not.toEqual([]);
+  expect(errors([red, green, style])).toEqual([]);
+  expect(errors([style, green])).not.toEqual([]);
+  expect(errors([{ ...style, files: ["packages/archive/src/delete.ts"] }])).not.toEqual([]);
+});

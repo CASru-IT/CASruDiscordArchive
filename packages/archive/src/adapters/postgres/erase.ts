@@ -56,21 +56,34 @@ export async function erase(
   channelId: string,
   id: string,
   prevent: boolean,
+  options?: { restore: true },
 ) {
   const result = await db.transaction(async (tx) => {
     await lock(tx, id);
     const [message] = await tx
-      .select({ id: messages.id })
+      .select({ guildId: messages.guildId, channelId: messages.channelId })
       .from(messages)
-      .where(
-        and(eq(messages.id, id), eq(messages.guildId, guildId), eq(messages.channelId, channelId)),
-      );
+      .where(eq(messages.id, id));
+    if (message && (message.guildId !== guildId || message.channelId !== channelId)) return;
+    if (options?.restore) {
+      const conflicts = await tx
+        .select({ guildId: blocked.guildId })
+        .from(blocked)
+        .where(eq(blocked.id, id));
+      if (conflicts.some((row) => row.guildId !== guildId)) return;
+    }
     const [prior] = await tx
       .select({ id: blocked.id })
       .from(blocked)
       .where(and(eq(blocked.guildId, guildId), eq(blocked.id, id)));
     if (!message) {
       if (prior) return { blocked: true, keys: [] };
+      if (options?.restore && prevent) {
+        // An approved erasure can postdate the snapshot, including the message itself.
+        await tx.insert(blocked).values({ guildId, id });
+        await tx.insert(outbox).values({ id });
+        return { blocked: true, keys: [] };
+      }
       return;
     }
     if (prevent) await tx.insert(blocked).values({ guildId, id }).onConflictDoNothing();

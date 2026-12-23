@@ -66,8 +66,8 @@ it("先行試験のない設定や追加修正は変更ごとに独立確認へ�
   ]);
   expect(targets).toEqual([
     { sha: red.sha, parent: tidy.sha, files: red.files, green: green.sha },
-    { sha: green.sha, parent: red.sha, files: green.files },
-    { sha: follow.sha, parent: green.sha, files: config.files },
+    { sha: green.sha, parent: red.sha, files: green.files, implementation: true },
+    { sha: follow.sha, parent: green.sha, files: config.files, implementation: true },
   ]);
   expect(() =>
     verificationTargets(title, [
@@ -75,6 +75,15 @@ it("先行試験のない設定や追加修正は変更ごとに独立確認へ�
       { ...red, parents: [green.sha] },
     ]),
   ).toThrow();
+});
+it("実装の後に追加された試験はその前の版には結び付けない", () => {
+  const rows = verificationTargets(title, [
+    { ...green, parents: [tidy.sha] },
+    { ...red, parents: [green.sha] },
+    { ...green, sha: tidy.sha, parents: [red.sha] },
+  ]);
+  expect(rows[1]?.green).toBe(tidy.sha);
+  expect(rows[0]?.implementation).toBe(true);
 });
 it("後続の修正でもテストを先行させ、本文への転記は求めない", () => {
   const sequence = [

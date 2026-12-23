@@ -114,6 +114,71 @@ it("先行試験の省略は同じ版の全変更に具体的な根拠と成功�
     );
   }
 });
+it("中間の失敗を残し、先行試験ごとに後続の成功版と順序を説明する", () => {
+  const [a, b, c, d, e] = ["a", "b", "c", "d", "e"].map((x) => x.repeat(40)) as [
+    string,
+    string,
+    string,
+    string,
+    string,
+  ];
+  const row = (sha: string, parent: string, file: string) => ({ sha, parent, files: [file] });
+  const before = { ...row(b, a, "tools/other.ts"), implementation: true };
+  const test = { ...row(c, b, "tools/a.test.ts"), green: d };
+  const initial = { ...row(d, c, "tools/a.ts"), implementation: true };
+  const last = { ...row(e, d, "tools/a.ts"), implementation: true };
+  const state = { ...gate, sha: e, targets: [before, test, initial, last] };
+  const pass = (r: typeof initial) => ({
+    ...r,
+    head: e,
+    risk: "権限漏れ",
+    reason: "拒否例を実行",
+    procedure: "閲覧試験",
+    actual: "拒否",
+    expected: "拒否",
+    method: "existing" as const,
+    passedAt: r.sha,
+    candidatePassed: true,
+    finalPassed: true,
+  });
+  const failed = {
+    ...pass(initial),
+    method: "intermediate" as const,
+    candidatePassed: false,
+    failedAt: d,
+    failure: "閲覧できた",
+    passedAt: e,
+  };
+  const red = {
+    ...pass({ ...test, implementation: false }),
+    method: "new" as const,
+    failedAt: c,
+    failure: "閲覧できた",
+    passedAt: e,
+    sequence: "bは別機能で、dでは失敗が続きeで初めて拒否",
+  };
+  const input = { ...review, sha: e };
+  const proof = [pass(before), red, failed, pass(last)];
+  expect(eligible({ ...input, verification: proof }, state)).toBe(true);
+  for (const change of [{ passedAt: b }, { passedAt: d }, { sequence: "" }]) {
+    expect(
+      eligible(
+        { ...input, verification: [pass(before), { ...red, ...change }, failed, pass(last)] },
+        state,
+      ),
+    ).toBe(false);
+  }
+  expect(
+    eligible(
+      { ...input, verification: [pass(before), red, { ...failed, failure: "" }, pass(last)] },
+      state,
+    ),
+  ).toBe(false);
+  const post = { ...red, passedAt: d, sequence: "" };
+  expect(
+    eligible({ ...input, verification: [pass(before), post, pass(initial), pass(last)] }, state),
+  ).toBe(false);
+});
 it("指摘なしの独立レビューを最新のPRにだけ適用する", () => {
   expect(eligible(review, gate)).toBe(true);
   for (const change of [

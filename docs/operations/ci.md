@@ -169,3 +169,9 @@ git diff --stat "$red" "$green"
 ## 旧版の中止を確認する
 
 通常の追加push後に `gh run list -w pr.yml -b ブランチ名` で前後の実行IDを確認する。編集時は実行中の版のIDと終了時刻、後続の記述検査ログ、pr-ci の validated 行を照合する。待機中の編集が複数なら最新の記述を検査する。中止した版の承認は持ち越さない。
+
+## 資料の検査計画
+
+plan は依存を入れる前に記述・履歴と変更範囲を調べ、対象を一度決める。README.md、docs内のMarkdown、ルート・apps/web・featuresのAGENTS.md、casru-developmentとcasru-previewのSKILL.mdだけの追加・修正なら check 1件で書式、依存境界、開発ツールとその前提ビルドを確認する。UI・DB・Dockerと分岐集計は起動しない。削除・改名、mainの取り込み、古い分岐、設定・未知のパスは全体を選ぶ。
+
+pr-ci では同じ実行・同じ試行のジョブ名と結果を計画に照合する。部分的な再試行で必要なジョブが欠ける場合は全ジョブを再実行する。mainでは全7件を維持する。

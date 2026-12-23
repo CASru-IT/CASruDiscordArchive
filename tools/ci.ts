@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { attempt } from "./coverage-record.ts";
 import { verificationTargets } from "./cycle.ts";
@@ -8,9 +8,9 @@ import { readHistory as history } from "./history.ts";
 import { evaluate, impact, linked } from "./policy.ts";
 
 import { editOnly, previousSuccess } from "./reuse.ts";
-import { suite } from "./suite.ts";
+import { parseSelection, planned, type Selection, suite } from "./suite.ts";
 
-function inspect() {
+function inspect(): Selection {
   const event = process.env.GITHUB_EVENT_PATH;
   const number = process.argv[2];
   if (!event && (!number || !/^\d+$/.test(number))) throw Error("pnpm ci:verify <PR番号>");
@@ -63,7 +63,11 @@ function inspect() {
     )
       return "same";
   }
-  return impact(files);
+  return impact(
+    files,
+    commits.some((c) => c.parents.length !== 1 || c.removed.length > 0) ||
+      command("git", "merge-base", base.sha, head.sha) !== base.sha,
+  );
 }
 function passed(repository: string, pr: number, base: string, sha: string) {
   const tree = command("git", "rev-parse", "HEAD^{tree}");
@@ -77,8 +81,21 @@ function passed(repository: string, pr: number, base: string, sha: string) {
 function pnpm(...args: string[]) {
   execFileSync("pnpm", args, { stdio: "inherit" });
 }
-const run = suite(process.env.GITHUB_ACTIONS === "true" ? process.env.SUITE : undefined);
-const selection = inspect();
+const ci = process.env.GITHUB_ACTIONS === "true";
+if (ci && process.env.SUITE === "plan") {
+  const selection = inspect();
+  const suites = planned(selection);
+  console.log("検査計画", selection, suites);
+  appendFileSync(
+    process.env.GITHUB_OUTPUT ?? "",
+    `selection=${JSON.stringify(selection)}\nsuites=${JSON.stringify(suites)}\n`,
+  );
+  process.exit(0);
+}
+const selection = ci ? parseSelection(process.env.SELECTION ?? "") : inspect();
+if (ci && (!process.env.SUITE || !planned(selection).includes(process.env.SUITE)))
+  throw Error("計画外の検査です");
+const run = suite(ci ? process.env.SUITE : undefined);
 if (selection === "same") {
   console.log("同じコミットの検査に成功しているため、記述だけを確かめました");
   process.exit(0);
@@ -88,6 +105,14 @@ const coverage =
   process.env.GITHUB_EVENT_NAME === "pull_request" ? resolve("coverage/raw") : undefined;
 // No later step needs access to GitHub.
 delete process.env.GH_TOKEN;
+if (selection === "docs") {
+  console.log("許可した資料のみ。共通検査と開発ツールを実行します");
+  pnpm("lint");
+  pnpm("arch");
+  pnpm("exec", "turbo", "run", "build", "--filter=@casru/search");
+  pnpm("test:tools");
+  process.exit(0);
+}
 if (run.check) {
   if (selection === "all" || selection.some((root) => !existsSync(`${root}/package.json`))) {
     console.log("全体検査");

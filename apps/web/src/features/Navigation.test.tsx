@@ -8,7 +8,12 @@ vi.mock("./export/ExportContext", () => ({
   useExport: () => ({ exportMode: true, exporter: { snapshot, toggle: vi.fn() } }),
 }));
 vi.mock("./backfill/Backfill", () => ({
-  useBackfill: () => ({ summary: { tree: new Map() }, visible: false, toggle: vi.fn() }),
+  useBackfill: () => ({
+    progress: { jobs: [] },
+    summary: { tree: new Map() },
+    visible: false,
+    toggle: vi.fn(),
+  }),
 }));
 
 const guild = {

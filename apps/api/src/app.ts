@@ -90,6 +90,7 @@ type Runtime = {
     | { kind: "error"; status: 422 | 503 | 504 }
     | { kind: "search_error"; failure: import("@casru/search").SearchFailure }
   >;
+  discord?: boolean;
   simulate: import("@casru/simulator").Simulate;
   db: Database;
   passwordHash: string;
@@ -387,6 +388,7 @@ export async function buildApp(runtime?: Runtime) {
     const all = await getRuntime().listGuilds();
     return all.map((guild) => ({
       ...guild,
+      ...(getRuntime().discord ? { discord: true } : {}),
       nodes: guild.nodes.map((node) => ({ ...node, decision: decide(guild, node.id) })),
     }));
   });
@@ -568,18 +570,19 @@ export async function buildApp(runtime?: Runtime) {
       );
     },
   );
-  app.post(
-    `${nodeRoute}/simulate`,
-    {
-      schema: {
-        params: nodePath,
-        headers: writeHeaders,
-        response: { 200: t.Object({ saved: t.Boolean() }), ...authErrors },
+  if (!runtime?.discord)
+    app.post(
+      `${nodeRoute}/simulate`,
+      {
+        schema: {
+          params: nodePath,
+          headers: writeHeaders,
+          response: { 200: t.Object({ saved: t.Boolean() }), ...authErrors },
+        },
       },
-    },
-    async (req) => ({
-      saved: await getRuntime().simulate(req.params.guildId, req.params.channelId),
-    }),
-  );
+      async (req) => ({
+        saved: await getRuntime().simulate(req.params.guildId, req.params.channelId),
+      }),
+    );
   return app;
 }

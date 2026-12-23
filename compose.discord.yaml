@@ -1,0 +1,21 @@
+# Opt-in overlay for an isolated, authorized server. Use a separate Compose project.
+services:
+  bot:
+    environment:
+      APP_ENV: discord
+      DISCORD_GUILDS: ${DISCORD_GUILDS:?Specify approved guild IDs}
+      CAPACITY_LIMITS: ${CAPACITY_LIMITS:?Specify storage thresholds}
+      OPENSEARCH_URL: http://search:9200
+      NODE_OPTIONS: ""
+    networks: [private, discord]
+    secrets: [db_password, discord_token]
+  api:
+    environment:
+      APP_ENV: discord
+      NODE_OPTIONS: ""
+      CAPACITY_LIMITS: ${CAPACITY_LIMITS:?Specify storage thresholds}
+networks:
+  discord: {}
+secrets:
+  discord_token:
+    file: ${SECRETS_DIR:?Specify a separate secrets directory}/discord_token

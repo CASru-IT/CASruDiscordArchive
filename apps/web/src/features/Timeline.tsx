@@ -193,7 +193,13 @@ export function Timeline({
         </div>
       </section>
       <div className="conversation-footer" inert={showResults} aria-hidden={showResults}>
-        <Simulation node={node} ready={!!rows} pending={pending} simulate={simulate} />
+        <Simulation
+          discord={!!guild.discord}
+          node={node}
+          ready={!!rows}
+          pending={pending}
+          simulate={simulate}
+        />
       </div>
     </main>
   );

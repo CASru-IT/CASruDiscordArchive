@@ -44,11 +44,13 @@ function presentation(row: Revision) {
 // Validate the actual per-parent paths. A final diff hides changes later reverted.
 export function verifyCycle(title: string, records: Revision[]) {
   const errors: string[] = [];
-  const codeCommits = records.filter((c) => c.files.some(implementation));
+  const sync = (c: Revision) => c.conflict && c.subject.startsWith("chore(sync): ");
+  const changes = records.filter((c) => !sync(c));
+  const codeCommits = changes.filter((c) => c.files.some(implementation));
   const onlyRefactoring =
     kind(title) === "refactor" &&
     codeCommits.every((c) => kind(c.subject) === "refactor") &&
-    !records.some((c) => c.files.some(testPath));
+    !changes.some((c) => c.files.some(testPath));
   const needsTests = codeCommits.length > 0 && !onlyRefactoring;
   const needsImplementation = codeCommits.some((c) => !presentation(c) && !existingFix(c.subject));
   let red = false;
@@ -60,10 +62,7 @@ export function verifyCycle(title: string, records: Revision[]) {
         (row.files.some(testPath) && row.files.some(implementation))
       )
         errors.push(`${row.sha.slice(0, 12)} 競合解消で試験削除や混在はできません`);
-      if (row.subject.startsWith("chore(sync): ")) {
-        if (row.files.some(implementation)) completed = true;
-        continue;
-      }
+      if (sync(row)) continue;
     }
     if (presentation(row)) continue;
     if (existingFix(row.subject)) {

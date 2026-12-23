@@ -60,3 +60,12 @@ CMD ["node", "apps/api/dist/main.js"]
 
 FROM nginx:1.29.3-alpine AS web
 COPY --from=local /app/apps/web/dist /usr/share/nginx/html
+
+FROM local AS bot-release
+CMD ["node", "apps/bot/dist/main.js"]
+
+FROM local AS api-release
+CMD ["node", "apps/api/dist/main.js"]
+
+FROM web AS web-release
+COPY infra/web.conf /etc/nginx/conf.d/default.conf

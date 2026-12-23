@@ -5,7 +5,7 @@ import { parse } from "yaml";
 it("同じPRへの追加pushだけが進行中の検査を中止する", () => {
   const { concurrency } = parse(readFileSync(".github/workflows/pr.yml", "utf8"));
   expect(concurrency.group).toBe(
-    "validation-${{ github.event.pull_request.number || github.run_id }}",
+    "validation-${{ github.event.pull_request.number && github.run_attempt == 1 && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}",
   );
   expect(concurrency["cancel-in-progress"]).toBe("${{ github.event.action == 'synchronize' }}");
 });

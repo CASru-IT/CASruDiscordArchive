@@ -51,6 +51,14 @@ try {
   });
   await enable(db, guildId, true);
   message.createdAt = new Date().toISOString();
+  const absent = { ...message, id: "9388" };
+  assert.equal(await erase(db, storage, guildId, channelId, absent.id, true), undefined);
+  assert.deepEqual(
+    await erase(db, storage, guildId, channelId, absent.id, true, { restore: true }),
+    { blocked: true, pending: 0 },
+  );
+  for (const mode of ["live", "manual"] as const)
+    assert.equal((await save(absent, mode)).status, "blocked");
   const first = await save(message);
   await completeFiles(db, storage, first.transfers);
   assert.equal(await erase(db, storage, guildId, "9000", id, true), undefined);

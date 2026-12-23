@@ -24,3 +24,5 @@
 [0005_attachment_cleanup.sql](../infra/migrations/0005_attachment_cleanup.sql) は消去待ちテーブルと索引を追加する。旧版へ戻す前に未完了件数が0であることを確認する。[0006](../infra/migrations/0006_transfer_cleanup.sql) で進行中の転送を識別する。旧版に戻す場合もテーブルと列は残す。削除したデータはアプリの切り戻しでは復元されない。
 
 `pnpm test:bdd` で[削除の受付](../features/api/erasure.feature)、Dockerを起動して `pnpm bdd:gen && pnpm exec playwright test --project=integration` で[消去後の結果](../features/archive/erasure.feature)、`pnpm dev:verify` で[同時実行と参照の切り離し](../tools/erasure.integration.ts)を検証する。実際の投稿は使用しない。
+
+古い複製を復旧した場合は、[復旧時の禁止の再適用](operations/release.md#復旧対象のdbより新しい禁止を反映する)を行う。通常の削除APIでは対象がなく禁止もない場合は404を返す。台帳で確認した未保存の投稿を禁止するのは復旧専用コマンドに限る。

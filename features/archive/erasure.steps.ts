@@ -198,3 +198,114 @@ When("保存先が復旧し、消去を再試行する時刻になる", ({ demo 
   permit(demo, "755");
   query(demo, "UPDATE attachment_cleanup SET next_attempt=now()");
 });
+
+When("未保存の投稿への通常の本人依頼は見つからないと応答する", async ({ demo }) => {
+  expect((await erase(demo, "本人依頼")).status).toBe(404);
+  expect(query(demo, "select count(*) from blocked_messages")).toBe("0");
+});
+function restoreBan(demo: Demo, guildId: string, channelId: string) {
+  const id = target(demo);
+  // Only synthetic IDs enter the isolated process. The recovery command reads stdin.
+  return runBan(demo, JSON.stringify({ guildId, channelId, id }));
+}
+function runBan(demo: Demo, input: string, env: "local" | "verify" = "verify") {
+  return demo.env.compose(
+    "exec",
+    "-T",
+    "-e",
+    `APP_ENV=${env}`,
+    "bot",
+    "node",
+    "-e",
+    `
+    const {spawnSync}=require("node:child_process");
+    const r=spawnSync(process.execPath,["tools/restore-ban.ts"],{input:process.argv[1]});
+    console.log(JSON.stringify({status:r.status,output:r.stdout.toString().trim(),error:r.stderr.toString().trim()}));
+  `,
+    input,
+  );
+}
+When("復旧担当が台帳の同じ禁止を2回再適用する", ({ demo }) => {
+  for (let i = 0; i < 2; i++) {
+    const result = JSON.parse(restoreBan(demo, "1", minutes));
+    expect(result).toEqual({ status: 0, output: "再取得禁止を確認しました", error: "" });
+  }
+  expect(query(demo, "select guild_id,message_id from blocked_messages")).toBe(`1|${target(demo)}`);
+});
+When("復旧担当がそのうち1件を別のサーバーまたはチャンネルとして再適用する", ({ demo }) => {
+  for (const [guild, channel] of [
+    ["1", chat],
+    ["2", minutes],
+    ["2", "211"],
+  ] as const) {
+    const result = JSON.parse(restoreBan(demo, guild, channel));
+    expect(result).toEqual({
+      status: 1,
+      output: "",
+      error: "再取得禁止を確認できません。復旧を中断してください",
+    });
+  }
+  expect(query(demo, "select count(*) from blocked_messages")).toBe("0");
+});
+Then("12件の投稿は元のまま残る", async ({ demo, archivedPosts }) => {
+  expect(await posts(demo)).toEqual(archivedPosts);
+});
+const refused = {
+  status: 1,
+  output: "",
+  error: "再取得禁止を確認できません。復旧を中断してください",
+};
+When("復旧担当が不正な台帳を読み込む", ({ demo }) => {
+  for (const input of [
+    "",
+    "{",
+    "{}",
+    '{"guildId":"1","channelId":"111","id":"abc"}',
+    '{"guildId":"abc","channelId":"111","id":"999"}',
+    '{"guildId":"1","channelId":"0","id":"999"}',
+    '{"guildId":"1","channelId":"111","id":123}',
+  ]) {
+    expect(JSON.parse(runBan(demo, input))).toEqual(refused);
+  }
+});
+Then("復旧した全版と添付の本体を消去している", async ({ demo }) => {
+  await expectHidden(demo, target(demo));
+  expectNoContent(demo);
+  expect(stored(demo)).toBe("0");
+  expect(query(demo, "select count(*) from attachments")).toBe("0");
+});
+Given("対象には初版と編集後の2版が残っている", ({ demo }) => {
+  expect(
+    query(demo, `select count(*) from message_revisions where message_id='${target(demo)}'`),
+  ).toBe("2");
+});
+When("復旧担当が台帳の禁止を再適用しても未完了で停止する", ({ demo }) => {
+  expect(JSON.parse(restoreBan(demo, "1", minutes))).toEqual(refused);
+});
+Then("再実行しても全体の消去待ちが1件残り、禁止済みでも停止する", async ({ demo }) => {
+  expect(JSON.parse(restoreBan(demo, "1", minutes))).toEqual(refused);
+  expect(query(demo, "select guild_id,message_id from blocked_messages")).toBe(`1|${target(demo)}`);
+  await expectHidden(demo, target(demo));
+  expect(await read(demo, "attachment-cleanup")).toEqual({ pending: 1 });
+  expect(stored(demo)).toBe("1");
+});
+When("管理APIを停止して保存先を復旧し、転送中の印を残して再試行時刻にする", ({ demo }) => {
+  demo.env.compose("stop", "api");
+  permit(demo, "755");
+  expect(
+    query(demo, "update attachment_cleanup set writing=true,next_attempt=now() returning writing"),
+  ).toContain("t");
+  expect(stored(demo)).toBe("1");
+});
+Then("復旧コマンドで消去待ちと添付本体がなくなる", ({ demo }) => {
+  expect(query(demo, "select count(*) from attachment_cleanup")).toBe("0");
+  expect(stored(demo)).toBe("0");
+});
+When("禁止済みのIDを別サーバーとして登録し直せない", ({ demo }) => {
+  expect(JSON.parse(restoreBan(demo, "2", "211"))).toEqual(refused);
+  expect(query(demo, "select guild_id,message_id from blocked_messages")).toBe(`1|${target(demo)}`);
+});
+When("通常環境で正しい台帳を指定しても拒否される", ({ demo }) => {
+  const entry = JSON.stringify({ guildId: "1", channelId: minutes, id: target(demo) });
+  expect(JSON.parse(runBan(demo, entry, "local"))).toEqual(refused);
+});

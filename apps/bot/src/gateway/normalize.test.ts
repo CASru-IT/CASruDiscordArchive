@@ -26,6 +26,15 @@ it("Snowflakeは文字列を保ち参照元のデータを複製しない", () =
   expect(JSON.stringify(value)).not.toMatch(/秘密|転送元/);
   expect(normalize("create", { ...message, guildId: null })).toBeNull();
 });
+it("投稿者の画像はDiscordのIDとハッシュからだけ決める", () => {
+  const author = { username: "葵", id: message.id, avatar: "a_" + "b".repeat(32) };
+  expect(normalize("create", { ...message, author })).toMatchObject({
+    avatar: "avatars/" + author.id + "/" + author.avatar,
+  });
+  expect(
+    normalize("create", { ...message, author: { ...author, avatar: "../other" } }),
+  ).not.toHaveProperty("avatar");
+});
 it("本文のない部分更新で上書きしない。削除はIDだけを渡す", () => {
   expect(normalize("edit", { ...message, content: null })).toBeNull();
   expect(normalize("delete", message)).toEqual({

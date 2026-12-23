@@ -7,6 +7,7 @@ import { command } from "./environment.ts";
 import { readHistory as history } from "./history.ts";
 import { evaluate, impact, linked } from "./policy.ts";
 
+import { reusable } from "./reuse.ts";
 import { suite } from "./suite.ts";
 
 function inspect() {
@@ -56,19 +57,38 @@ function inspect() {
   // Editing the title or body leaves the code as it was tested.
   if (event && process.env.GITHUB_EVENT_NAME === "pull_request") {
     const { action, changes } = JSON.parse(readFileSync(event, "utf8"));
-    if (action === "edited" && !changes?.base && passed(repository, head.sha)) return "same";
+    if (action === "edited" && !changes?.base && passed(repository, pr.number, base.sha, head.sha))
+      return "same";
   }
   return impact(files);
 }
-// The latest finished run of this suite for the commit. An unfinished one runs again.
-function passed(repository: string, sha: string) {
-  const name = encodeURIComponent(`validate (${process.env.SUITE})`);
-  const query = `repos/${repository}/commits/${sha}/check-runs?filter=all&check_name=${name}`;
-  const { check_runs: runs } = JSON.parse(command("gh", "api", query)) as {
-    check_runs: { id: number; status: string; conclusion: string | null }[];
-  };
-  const [last] = runs.filter((r) => r.status === "completed").sort((a, b) => b.id - a.id);
-  return last?.conclusion === "success";
+// An edit queues behind the current run. Never look past a failed or cancelled run.
+function passed(repository: string, pr: number, base: string, sha: string) {
+  try {
+    const api = (path: string) =>
+      JSON.parse(command("gh", "api", `repos/${repository}/actions/${path}`));
+    const runs = api(
+      `workflows/pr.yml/runs?event=pull_request&head_sha=${sha}&per_page=10`,
+    ).workflow_runs;
+    const previous = runs.find(
+      (run: { id: number }) => run.id !== Number(process.env.GITHUB_RUN_ID),
+    );
+    if (
+      !previous ||
+      previous.conclusion !== "success" ||
+      previous.status !== "completed" ||
+      previous.head_sha !== sha
+    )
+      return false;
+    const tree = command("git", "rev-parse", "HEAD^{tree}");
+    return reusable(
+      `validated ${pr} ${base} ${sha} ${tree}`,
+      api(`runs/${previous.id}/attempts/${previous.run_attempt}/jobs`).jobs,
+    );
+  } catch {
+    console.warn("検証済みの版を確認できないため再検査します");
+    return false;
+  }
 }
 function pnpm(...args: string[]) {
   execFileSync("pnpm", args, { stdio: "inherit" });

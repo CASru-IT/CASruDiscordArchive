@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import {
   type Demo,
@@ -11,6 +12,7 @@ import {
 } from "../deployment.ts";
 import { Then, When } from "../fixtures.ts";
 
+const positions = new WeakMap<Demo, string>();
 const location = "guilds/1/channels/101";
 async function incoming(demo: Demo, levels: number[], saved = true) {
   inBot(
@@ -50,12 +52,13 @@ Then("添付の制限が表示され、新着本文だけを追加する", async
   expect(counts(demo)).toBe("2|1|1");
   expect(await status(demo)).toMatchObject({ level: "text", source: "attachments" });
 });
-Then("手動取得が中断し確定済みの件数と位置を維持する", async ({ demo }) => {
+Then("手動取得は中断して位置と件数を保ち、新規依頼と再開を拒否する", async ({ demo }) => {
   const id = demo.jobId;
   if (!id) throw Error("依頼がありません");
   // Continue from the previous commit, with one post remaining.
   const cursor = query(demo, "select before_id from backup_job_targets");
   expect(cursor).toMatch(/^\d+$/);
+  positions.set(demo, cursor);
   query(
     demo,
     `begin;update backup_jobs set message_limit=2;update backup_job_targets set state='queued',reason=null;commit`,
@@ -65,6 +68,15 @@ Then("手動取得が中断し確定済みの件数と位置を維持する", as
     `${cursor}|1|1`,
   );
   expect((await request(demo, "POST", `backup-jobs/${id}/resume`)).status).toBe(503);
+  expect(
+    (
+      await request(demo, "POST", "backup-jobs", {
+        requestId: randomUUID(),
+        selection: [{ guildId: "1", nodeId: "103" }],
+        limit: 1,
+      })
+    ).status,
+  ).toBe(503);
 });
 When("索引の使用率が95%になり、新着が届く", async ({ demo }) => {
   const saved = snapshot(demo);
@@ -85,8 +97,42 @@ Then("新着の添付も保存し、中断した手動取得は明示的に再�
   if (!id) throw Error("依頼がありません");
   await fetchHistory(demo, "103", 1);
   expect((await readJob(demo, id)).state).toBe("interrupted");
+  expect(
+    query(demo, `select before_id,scanned,added from backup_job_targets where job_id='${id}'`),
+  ).toBe(`${positions.get(demo)}|1|1`);
   expect((await request(demo, "POST", `backup-jobs/${id}/resume`)).status).toBe(202);
   const job = await finishedJob(demo, id);
   expect(job.state).toBe("completed");
   expect(job.targets[0]).toMatchObject({ scanned: 2, added: 2 });
+});
+When("「雑談」の2ページ目の取得中に容量制限が始まる", async ({ demo }) => {
+  demo.env.compose("stop", "bot");
+  const requestId = randomUUID();
+  expect(
+    (
+      await request(demo, "POST", "backup-jobs", {
+        requestId,
+        selection: [{ guildId: "1", nodeId: "101" }],
+        limit: 200,
+      })
+    ).status,
+  ).toBe(202);
+  demo.env.compose(
+    "exec",
+    "-T",
+    "-e",
+    "APP_ENV=verify",
+    "api",
+    "node",
+    "tools/interrupt.integration.ts",
+    "101",
+    "capacity",
+    "1",
+  );
+});
+Then("1ページ目の100件だけが確定し依頼は中断している", ({ demo }) => {
+  expect(query(demo, "select state,scanned,added from backup_job_targets")).toBe(
+    "interrupted|100|100",
+  );
+  expect(query(demo, "select count(*) from messages")).toBe("100");
 });

@@ -4,28 +4,19 @@ CASるのDiscordサーバーにあるメッセージを保存し、管理者が�
 
 ## 開発環境の確認
 
-基本検査にはDiscordのトークン、データベース、外部へのポート公開は不要です。
+Windows・macOS・Linux ともに Linux の Dev Container を使います。Windows は WSL を使わず Docker Desktop の Docker VMM を選べます。[初回の準備、CLI での画面表示、停止方法](docs/operations/local.md)を参照してください。
 
-### Dockerを使う場合
-
-Dockerが起動している状態で、リポジトリのルートから実行します。Node.jsとpnpmはイメージ内にインストールされます。
+Cursor や VS Code でコンテナを開くか、ホストのリポジトリ直下で以下を実行します。コンテナの作成時に依存をインストールします。
 
 ```sh
-docker build --target check .
+devcontainer up --workspace-folder .
+devcontainer exec --workspace-folder . pnpm check
+devcontainer exec --workspace-folder . pnpm dev:up
 ```
 
-### ローカルのNode.jsを使う場合
+コンテナ内のターミナルでは直接 `pnpm check` を実行します。基本検査だけならホストから `docker build --target check .` でも実行できます。Discord トークンや DB は不要です。
 
-Node.js 24.24.0 と pnpm 11.25.0 を使います。バージョンは `.node-version` と `package.json` の `packageManager` に記載しています。
-
-```sh
-pnpm install --frozen-lockfile
-pnpm check
-```
-
-ZIPを作る処理の検査には[Rust](https://rustup.rs/)も必要です。バージョンは [rust-toolchain.toml](packages/zipper/rust-toolchain.toml) に従って自動で入ります。
-
-どちらの方法でも、Biomeの検査、循環依存と未解決の参照の検出、型検査、ビルド、VitestとRustの検査を順に実行します。成功すると終了コードは0です。Vitestの単体テストではポートを開かずに `GET /api/health` がHTTP 200と `{"ok":true}` を返すことを確認します。APIの受け入れテストでは `127.0.0.1` の空きポートを一時的に使用します。外部サービスへの接続状態は検査しません。
+基本検査では、Biomeの検査、循環依存と未解決の参照の検出、型検査、ビルド、VitestとRustの検査を順に実行します。成功すると終了コードは0です。Vitestの単体テストではポートを開かずに `GET /api/health` がHTTP 200と `{"ok":true}` を返すことを確認します。APIの受け入れテストでは `127.0.0.1` の空きポートを一時的に使用します。外部サービスへの接続状態は検査しません。
 
 ## 構成
 

@@ -35,7 +35,7 @@
 
 ## 仕様からテストまで
 
-[README](../README.md) に従って依存を入れ、ブラウザーテストの初回のみ `pnpm exec playwright install chromium` を実行する。開発環境でのGitHub参照には認証済みのGitHub CLIを使う。
+[Dev Container](operations/local.md) を開く。依存と Chromium は作成時に入る。開発環境でのGitHub参照には認証済みのGitHub CLIを使う。
 
 1. `pnpm context 4` を実行し、子Issue #4と親Issue #1の背景、受け入れ条件、判断の記録、資料の索引を確認する。番号を変えればほかのIssueも調べられる。
 2. [仕様のルール](../features/AGENTS.md) に沿って例を追加する。`pnpm bdd:gen` は未定義のステップを行番号付きで報告する。生成先の `.features-gen/` は直接編集しない。

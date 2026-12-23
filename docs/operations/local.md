@@ -1,6 +1,33 @@
 # ローカル環境の検証
 
-Node.jsとpnpmは[READMEの指定](../../README.md#ローカルのnodejsを使う場合)に合わせ、リポジトリのルートで `pnpm install --frozen-lockfile` を実行する。Docker Engine 25以降とCompose v2.20.2以降が必要（起動中だけ短い間隔で準備を確かめる設定を使うため）。macOSまたはLinuxで実行する。
+## Dev Container の準備
+
+ホストには Git と Linux コンテナを起動できる Docker を用意する。Windows 11 x64 では [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/) の Docker VMM を選ぶ。Windows ハイパーバイザー プラットフォームと仮想マシン プラットフォームを有効にし、再起動が必要なら Windows を再起動する。WSL は不要。macOS では Docker Desktop、Linux では Docker Engine も使える。ホストで `docker run --rm hello-world` が完了することを確認する。
+
+信頼できるチェックアウトを Cursor または VS Code の Dev Containers で開く。CLI を使う場合はホストに Node.js と [Dev Container CLI](https://github.com/devcontainers/cli) を用意する。以下はリポジトリ直下で実行する。
+
+```sh
+npm install -g @devcontainers/cli
+devcontainer up --workspace-folder .
+devcontainer exec --workspace-folder . bash
+```
+
+以降の pnpm、GitHub CLI と Docker Compose の操作はコンテナ内で行う。GitHub へのアクセスが必要な場合は中で `gh auth status` を確認する。依存定義の変更後は `pnpm install --frozen-lockfile`、開発イメージやブラウザーの変更後はコンテナを再ビルドする。
+
+- ソースはホストと共有する。改行は LF。古い CRLF のチェックアウトでは変更を退避して新しくクローンする。
+- Docker in Docker Feature が特権付き開発コンテナ内で専用の Docker を起動する。ホストの Docker ソケットは共有しない。DB、添付、検索、ビルドキャッシュは内側の Docker にあり、ホスト側の既存データは引き継がない。
+- 依存、Rust の生成物、セッションを作業場所別のボリュームに分ける。ワークスペースを追加したら [マウント一覧](../../.devcontainer/devcontainer.json) も確認する。ログイン用のファイルはコンテナ内で開く。
+- `pnpm check` の後、画面と再起動は `pnpm exec playwright test --project=ui roundtrip`、DB と検索の結合試験は `pnpm dev:verify` で確認する。初回は内側でもイメージを取得する。
+
+## ホストから管理画面を開く
+
+Web は開発コンテナ内の 127.0.0.1 の空きポートに公開される。エディタのポート転送で表示された番号を転送する。CLI の場合はホストの別のターミナルで、起動時の containerId と Web のポート番号を指定する。例えば次のように実行し、表示された URL を開く。
+
+```sh
+node .devcontainer/forward.mjs abcdef123456 49152
+```
+
+転送はホストのループバックに限る。Ctrl+C で転送を終了する。開発を終えるときは中で `pnpm dev:down` を実行し、ホストで `docker stop <containerId>` を実行する。
 
 ## 普段の環境
 

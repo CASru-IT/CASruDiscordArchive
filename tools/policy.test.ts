@@ -58,7 +58,9 @@ it("存在しないIssue、PR番号との混同、親Issueへの直接紐付け�
 });
 it("アプリ単独は影響先、共通設定や未知のパスは全体を検査する", () => {
   expect(impact(["apps/web/src/a.tsx", "docs/web.md"])).toEqual(["apps/web"]);
-  expect(impact(["packages/archive/src/index.ts"])).toEqual(["packages/archive"]);
+  expect(impact(["packages/archive/src/index.ts"])).toEqual(
+    expect.arrayContaining(["packages/archive", "apps/bot", "apps/web", "apps/api"]),
+  );
   for (const files of [
     [],
     ["apps/web/package.json"],
@@ -106,4 +108,22 @@ it("予定したすべての担当が1回ずつ成功したときだけ集約す
     ]),
   ])
     expect(complete("all", bad)).toBe(false);
+});
+
+it("利用側を含む計画でWebだけのときだけ保存系を省き、欠落を拒む", () => {
+  const web = ["check", "ui-1/3", "ui-2/3", "ui-3/3"];
+  for (const root of ["apps/web", "packages/api-client"]) {
+    const selection = impact([root + "/src/index.ts", "README.md"]);
+    expect(selection).toContain("apps/web");
+    expect(planned(selection)).toEqual(web);
+    const jobs = web.map((s) => ({ name: "validate (" + s + ")", conclusion: "success" }));
+    expect(complete(selection, jobs)).toBe(true);
+    expect(complete(selection, jobs.slice(0, 3))).toBe(false);
+  }
+  for (const root of ["apps/api", "apps/bot", "packages/search"]) {
+    expect(planned(impact([root + "/src/a.ts"]))).toEqual(planned("all"));
+    expect(planned(impact([root + "/src/a.ts", "apps/web/src/a.ts"]))).toEqual(planned("all"));
+  }
+  for (const root of ["packages/db", "packages/zipper", "apps/unknown", "packages/new"])
+    expect(impact([root + "/src/a.ts"])).toBe("all");
 });

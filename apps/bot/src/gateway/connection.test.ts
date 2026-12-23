@@ -259,6 +259,12 @@ it("検出中に離脱したら古い参加状態に戻さず、Bot自身の権�
   client.emit(Events.GuildMemberUpdate, me as never, me as never);
   await state.settled();
   expect(events.at(-1)).toBe("access");
+  permissions.bitfield &= ~bits.ManageThreads;
+  item.joined = true;
+  client.emit(Events.ThreadMembersUpdate, new Map() as never, new Map() as never, item as never);
+  await state.settled();
+  expect(events.slice(-2)).toEqual(["start", "access"]);
+  expect(history.readable({ ...place, channelId: "5" })).toBe(true);
 });
 
 it("模擬起動では秘密に触れず、接続先と秘密が欠けたときやログイン失敗時に秘密を出さない", async () => {
@@ -330,9 +336,15 @@ it("再検出中は同じ投稿の新着・編集・削除の順を保ち、再�
   await state.settled();
   expect(state.ready("1")).toBe(false);
   expect(events).toHaveLength(3);
+  const history = clientHistory(client, new Set(["1"]), state.ready);
+  expect(history.readable(place)).toBe(false);
+  await expect(history.page(place, "15")).rejects.toBeInstanceOf(HistoryDenied);
+  await expect(history.threads(place)).rejects.toBeInstanceOf(HistoryDenied);
+  expect(client.rest.get).not.toHaveBeenCalled();
   client.emit(Events.GuildAvailable, guild as never);
   await state.settled();
   expect(state.ready("1")).toBe(true);
+  expect(history.readable(place)).toBe(true);
 });
 
 it("起動時に既知のスレッドを再確認し取得不能な場所を復活させず、停止中に離脱した先を区別する", async () => {

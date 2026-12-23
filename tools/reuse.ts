@@ -16,6 +16,7 @@ type Run = {
   id: number;
   display_title: string;
   run_number: number;
+  run_started_at: string;
   run_attempt: number;
   head_sha: string;
   status: string;
@@ -32,19 +33,29 @@ export function previousSuccess(
       total_count: number;
       workflow_runs: Run[];
     };
-    // A retry keeps its original run number. Do not infer attempt order from it.
+    if (result.total_count !== result.workflow_runs.length) return false;
+    const earlier = result.workflow_runs.filter((r) => r.run_number < number);
     if (
-      result.total_count !== result.workflow_runs.length ||
-      result.workflow_runs.some((r) => r.run_attempt !== 1)
+      earlier.some(
+        (run) =>
+          run.head_sha !== sha ||
+          run.status !== "completed" ||
+          !Number.isFinite(Date.parse(run.run_started_at)),
+      )
     )
       return false;
-    for (const run of result.workflow_runs
-      .filter((r) => r.run_number < number)
-      .sort((a, b) => b.run_number - a.run_number)) {
+    // Reruns retain the original number. Ambiguous timestamps require a fresh check.
+    earlier.sort(
+      (a, b) =>
+        Date.parse(b.run_started_at) - Date.parse(a.run_started_at) || b.run_number - a.run_number,
+    );
+    for (const [index, run] of earlier.entries()) {
+      if (!["success", "cancelled"].includes(run.conclusion ?? "")) return false;
+      const next = earlier[index + 1];
       if (
-        run.head_sha !== sha ||
-        run.status !== "completed" ||
-        !["success", "cancelled"].includes(run.conclusion ?? "")
+        next &&
+        next.run_started_at === run.run_started_at &&
+        (run.run_attempt > 1 || next.run_attempt > 1)
       )
         return false;
       const { jobs, total_count } = api(`runs/${run.id}/attempts/${run.run_attempt}/jobs`) as {
@@ -53,6 +64,7 @@ export function previousSuccess(
       };
       if (
         run.conclusion === "cancelled" &&
+        run.run_attempt === 1 &&
         run.display_title === "Validation edited" &&
         total_count === 0 &&
         jobs.length === 0

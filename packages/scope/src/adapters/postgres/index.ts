@@ -45,8 +45,8 @@ export async function readGuild(
 export function listGuilds(db: Database) {
   return db.transaction(readGuilds);
 }
-export function captureCheckpoint(db: Database, interrupted: boolean) {
-  return db.transaction(async (tx) => checkpoint(tx, await readGuilds(tx), interrupted));
+export function captureCheckpoint(db: Database, interrupted: boolean, confirmed?: Date) {
+  return db.transaction(async (tx) => checkpoint(tx, await readGuilds(tx), interrupted, confirmed));
 }
 async function readGuilds(tx: Transaction) {
   const rows = await tx.select({ id: guilds.id }).from(guilds).orderBy(asc(guilds.id));

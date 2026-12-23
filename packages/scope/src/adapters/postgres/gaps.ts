@@ -5,7 +5,12 @@ import { type CaptureGap, decide, type Guild } from "../../domain/selection.js";
 import { checkpoints, gaps } from "./schema.js";
 
 // A committed database write is the checkpoint. During a failure the last good snapshot is retained.
-export async function checkpoint(tx: Transaction, guilds: Guild[], interrupted: boolean) {
+export async function checkpoint(
+  tx: Transaction,
+  guilds: Guild[],
+  interrupted: boolean,
+  confirmed?: Date,
+) {
   const id = "gateway";
   const current = guilds.flatMap((g) =>
     g.nodes
@@ -17,12 +22,28 @@ export async function checkpoint(tx: Transaction, guilds: Guild[], interrupted: 
     sql`select floor(extract(epoch from clock_timestamp())*1000) as ms`,
   );
   const at = new Date(Number(clock?.ms));
-  const period = missed(last?.at, at, interrupted);
+  // Read the previous acknowledgement before replacing it: the current one
+  // may already be from the new connection. Persist both in the same transaction.
+  const ackId = "gateway-ack";
+  const [ack] = confirmed
+    ? await tx.select().from(checkpoints).where(eq(checkpoints.id, ackId))
+    : [];
+  const period = missed(last?.at, at, interrupted, ack?.at);
   if (last && period) {
     const places = new Map(
-      [...last.places, ...current].map((p) => [p.guildId + "/" + p.channelId, p]),
+      [...(ack?.places ?? []), ...last.places, ...current].map((p) => [
+        p.guildId + "/" + p.channelId,
+        p,
+      ]),
     );
     if (places.size) await tx.insert(gaps).values({ ...period, places: [...places.values()] });
+  }
+  if (confirmed && ack?.at.getTime() !== confirmed.getTime()) {
+    const record = { id: ackId, at: confirmed, places: current };
+    await tx
+      .insert(checkpoints)
+      .values(record)
+      .onConflictDoUpdate({ target: checkpoints.id, set: record });
   }
   const entry = { id, at, places: current };
   await tx

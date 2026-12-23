@@ -6,7 +6,8 @@
     "target": "development"
   },
   "features": {
-    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {},
+    "ghcr.io/devcontainers/features/github-cli:1": {}
   },
   "remoteUser": "node",
   "workspaceFolder": "/workspaces/archive",
@@ -26,7 +27,9 @@
     "source=casru-${devcontainerId}-packages-simulator-node_modules,target=/workspaces/archive/packages/simulator/node_modules,type=volume",
     "source=casru-${devcontainerId}-packages-zipper-target,target=/workspaces/archive/packages/zipper/target,type=volume",
     "source=casru-${devcontainerId}-.turbo,target=/workspaces/archive/.turbo,type=volume",
-    "source=casru-${devcontainerId}-.local-sessions,target=/workspaces/archive/.local/sessions,type=volume"
+    "source=casru-${devcontainerId}-local,target=/workspaces/archive/.local,type=volume"
   ],
-  "postCreateCommand": "bash .devcontainer/setup.sh"
+  "postCreateCommand": "bash .devcontainer/setup.sh",
+  "postStartCommand": "timeout 90 bash -c 'until docker info >/dev/null 2>&1; do sleep 1; done' && docker compose version",
+  "waitFor": "postStartCommand"
 }

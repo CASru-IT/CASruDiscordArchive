@@ -38,7 +38,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 
 FROM toolchain AS development
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
-RUN apt-get update && apt-get install -y --no-install-recommends git gh openssh-client socat sudo \
+RUN apt-get update && apt-get install -y --no-install-recommends git openssh-client socat sudo \
     && echo 'node ALL=(root) NOPASSWD:ALL' > /etc/sudoers.d/node \
     && rustup component add clippy rustfmt \
     && pnpm exec playwright install --with-deps chromium \

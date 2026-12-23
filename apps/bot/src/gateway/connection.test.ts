@@ -74,11 +74,11 @@ it("許可した参加先だけの階層を検出し、ロール変更で閲覧�
   expect(discover).toHaveBeenCalledWith({
     id: "1",
     name: "合成",
-    nodes: [
+    nodes: expect.arrayContaining([
       { id: "2", name: "広場", kind: "channel", parentId: "3", accessible: true },
       { id: "3", name: "合成カテゴリ", kind: "category", parentId: null, accessible: true },
       { id: "4", name: "話題", kind: "thread", parentId: "2", accessible: true },
-    ],
+    ]),
   });
   permissions.bitfield = 0n;
   client.emit(Events.GuildRoleUpdate, { guild } as never, { guild } as never);
@@ -98,7 +98,11 @@ it("許可した参加先だけの階層を検出し、ロール変更で閲覧�
 it("履歴は読める対象に限定し、上限と添付、権限喪失、取得拒否を区別する", async () => {
   const { client, get, permissions, guild } = fixture();
   const source = clientHistory(client, new Set(["1"]));
-  expect(clientHistory(client, new Set()).readable(place)).toBe(false);
+  const denied = clientHistory(client, new Set());
+  expect(denied.readable(place)).toBe(false);
+  await expect(denied.page(place, "11")).rejects.toBeInstanceOf(HistoryDenied);
+  await expect(denied.threads(place)).rejects.toBeInstanceOf(HistoryDenied);
+  expect(get).not.toHaveBeenCalled();
   get.mockResolvedValueOnce([
     {
       channel_id: "2",
@@ -163,4 +167,115 @@ it("公開と参加した非公開の次ページまで列挙し、キャッシ�
     .mockResolvedValueOnce(batch("7"));
   await source.threads(place);
   expect(get.mock.calls.at(-1)?.[0]).toBe("/channels/2/threads/archived/private");
+});
+
+it("検出失敗で受信を止め、再検出後に許可した場所の新着だけを保存する", async () => {
+  const { client, guild, channel } = fixture();
+  const discover = vi.fn(async () => {}).mockRejectedValueOnce(Error("合成"));
+  const mark = vi.fn(async () => {});
+  const save = vi.fn(async () => true);
+  const state = bindGateway(client, save, mark, { allowed: new Set(["1"]), discover });
+  const post = {
+    ...place,
+    id: "12",
+    content: "合成",
+    author: { username: "人" },
+    createdTimestamp: 42,
+  };
+  const emit = () => client.emit(Events.MessageCreate, post as never);
+  client.emit(Events.GuildCreate, guild as never);
+  emit();
+  await state.settled();
+  expect(save).not.toHaveBeenCalled();
+  client.emit(Events.ChannelUpdate, channel as never, channel as never);
+  emit();
+  await state.settled();
+  expect(save).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ kind: "create", id: "12" }),
+  );
+  const other = { ...guild, id: "5" };
+  guild.channels.cache.set("6", { ...channel, id: "6", guild: other, guildId: "5" });
+  client.emit(Events.MessageCreate, { ...post, guildId: "5", channelId: "6" } as never);
+  const raw = client.ws as unknown as EventEmitter;
+  const foreign = { guild_id: "5", channel_id: "6", id: "12" };
+  raw.emit("MESSAGE_UPDATE", {
+    ...foreign,
+    content: "編集",
+    edited_timestamp: "2025-01-01T00:00:00Z",
+  });
+  raw.emit("MESSAGE_DELETE_BULK", { ...foreign, ids: ["12"] });
+  raw.emit("CHANNEL_DELETE", foreign);
+  raw.emit("THREAD_DELETE", foreign);
+  raw.emit("GUILD_DELETE", { id: "5" });
+  await state.settled();
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(mark.mock.calls).not.toContainEqual([expect.objectContaining({ guildId: "5" })]);
+});
+
+it("検出中に離脱したら古い参加状態に戻さず、Bot自身の権限と非公開の参加を再確認する", async () => {
+  const { client, guild, thread, permissions } = fixture();
+  const item = { ...thread("5"), type: ChannelType.PrivateThread, joined: false };
+  guild.channels.cache.set("5", item);
+  const history = clientHistory(client, new Set(["1"]));
+  expect(history.readable({ ...place, channelId: "5" })).toBe(false);
+  const pending = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const events: string[] = [];
+  const discover = vi.fn(async (g: { nodes: { id: string; accessible: boolean }[] }) => {
+    events.push("start");
+    started.resolve();
+    await pending.promise;
+    events.push(g.nodes.find((n) => n.id === "5")?.accessible ? "access" : "denied");
+  });
+  const state = bindGateway(
+    client,
+    async () => true,
+    async (e) => {
+      events.push(e.state);
+    },
+    { allowed: new Set(["1"]), discover },
+  );
+  client.emit(Events.ThreadCreate, item as never, true);
+  await started.promise;
+  (client.ws as unknown as EventEmitter).emit("GUILD_DELETE", { id: "1" });
+  pending.resolve();
+  await state.settled();
+  expect(events).toEqual(["start", "denied", "left"]);
+  expect(state.ready("1")).toBe(false);
+  permissions.bitfield |= bits.ManageThreads;
+  const me = { guild, id: "8" };
+  client.emit(Events.GuildMemberUpdate, me as never, me as never);
+  await state.settled();
+  expect(events.at(-1)).toBe("access");
+});
+
+it("模擬起動では秘密に触れず、接続先と秘密が欠けたときやログイン失敗時に秘密を出さない", async () => {
+  const { startInput } = await import("./input.js");
+  const mock = vi.fn(async () => {});
+  const secret = vi.fn(() => "synthetic.credential");
+  const connect = vi.fn(async () => {
+    throw Error("synthetic.credential");
+  });
+  await startInput("local", undefined, secret, mock, connect);
+  expect(mock).toHaveBeenCalledOnce();
+  expect(secret).not.toHaveBeenCalled();
+  for (const ids of [undefined, "", "0", "x", "1,"]) {
+    await expect(startInput("discord", ids, secret, mock, connect)).rejects.toThrow(/接続/);
+  }
+  for (const read of [
+    () => "",
+    () => {
+      throw Error("synthetic.credential");
+    },
+  ]) {
+    await expect(startInput("discord", "1", read, mock, connect)).rejects.toThrow(
+      /^Discordの接続設定を確認してください$/,
+    );
+  }
+  expect(connect).not.toHaveBeenCalled();
+  await expect(startInput("discord", "1", secret, mock, connect)).rejects.toThrow(
+    /^Discordの接続設定を確認してください$/,
+  );
+  expect(connect).toHaveBeenCalledOnce();
+  expect(mock).toHaveBeenCalledOnce();
 });

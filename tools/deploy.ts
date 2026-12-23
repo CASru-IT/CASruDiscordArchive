@@ -391,6 +391,9 @@ async function main() {
   // biome-ignore lint/suspicious/noUndeclaredEnvVars: only read by the uncached operator CLI
   const dir = process.env.DEPLOY_DIR;
   if (!dir || !isAbsolute(dir) || process.argv.length !== 3) return notice("rejected");
+  return withLock(dir, () => execute(dir, process.argv[2] ?? ""));
+}
+export async function withLock(dir: string, operation: () => Promise<Outcome>) {
   const lock = join(dir, "deploy.lock");
   try {
     writeFileSync(lock, "pending\n", { flag: "wx", mode: 0o600, flush: true });
@@ -399,7 +402,7 @@ async function main() {
   }
   let result: Outcome;
   try {
-    result = await execute(dir, process.argv[2] ?? "");
+    result = await operation();
   } catch {
     result = "rejected";
   }

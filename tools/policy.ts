@@ -100,13 +100,19 @@ export function evaluate(change: Change, issue?: Issue, tracked: readonly string
   }
   return { errors, warnings };
 }
-export function impact(files: string[]) {
+export function impact(files: string[], unsafe = false) {
+  if (unsafe || !files.length) return "all";
   const roots = new Set<string>();
   for (const file of files) {
-    if (file.startsWith("docs/") || file === "README.md") continue;
+    if (
+      /^(README\.md|docs\/.+\.md|(?:apps\/web\/|features\/)?AGENTS\.md|\.agents\/skills\/casru-(?:development|preview)\/SKILL\.md)$/.test(
+        file,
+      )
+    )
+      continue;
     const root = file.match(/^((?:apps|packages)\/[a-z0-9-]+)\/src\//)?.[1];
     if (!root) return "all";
     roots.add(root);
   }
-  return roots.size ? [...roots] : "all";
+  return roots.size ? [...roots] : "docs";
 }

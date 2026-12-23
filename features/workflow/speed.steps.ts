@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { expect } from "@playwright/test";
 import { parse } from "yaml";
+import { planned } from "../../tools/suite.ts";
 import { Then } from "../fixtures.ts";
 
 const {
@@ -23,7 +24,8 @@ Then(
   "通常検査、UIの全分割、使い捨てのDBのシナリオの全分割、保存先の分離検査を並行して実行できる",
   () => {
     const strategy = validate.strategy;
-    expect(strategy?.matrix.suite).toEqual([
+    expect(strategy?.matrix.suite).toContain("fromJSON(needs.plan.outputs.suites)");
+    expect(planned("all")).toEqual([
       "check",
       "ui-1/3",
       "ui-2/3",
@@ -72,11 +74,12 @@ Then("復元と保存に同じ固定版を使い、Node.js 20の警告が出た�
 });
 Then("シナリオの通過結果は、合否を決めずに別の担当がまとめる", async () => {
   const { gherkinSuites } = await import("../../tools/coverage-report.ts");
-  const suites: string[] = validate.strategy.matrix.suite;
+  const suites = planned("all");
   expect(gherkinSuites).toEqual(suites.filter((name) => name !== "dev-verify"));
   expect(coverage.needs).toEqual(["validate"]);
   expect(coverage.if).toContain("always()");
-  expect(gate.needs).toEqual(["validate"]);
+  expect(gate.needs).toEqual(["plan", "validate"]);
+  expect(gate.steps.some((s: Step) => s.run?.includes("tools/aggregate.ts"))).toBe(true);
   const upload = steps.find((s) => s.uses?.startsWith("actions/upload-artifact@"));
   expect(upload?.["continue-on-error"]).toBe(true);
   // Records written by the containers' user are unreadable to the runner until this.
@@ -85,4 +88,47 @@ Then("シナリオの通過結果は、合否を決めずに別の担当がま�
   // Only Playwright may turn the request into a recording, so Vitest stays out.
   for (const file of [".github/workflows/pr.yml", "tools/ci.ts", "package.json"])
     expect(readFileSync(file, "utf8")).not.toContain("NODE_V8_COVERAGE");
+});
+
+Then("資料だけは共通検査、混在・削除・改名は追加検査が必要で、計画の欠落は拒否する", async () => {
+  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { impact } = await import("../../tools/policy.ts");
+  const { readHistory } = await import("../../tools/history.ts");
+  const { complete } = await import("../../tools/suite.ts");
+  const cwd = mkdtempSync(join(tmpdir(), "docs-plan-"));
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+  try {
+    git("init", "-b", "main");
+    git("config", "user.name", "fixture");
+    git("config", "user.email", "fixture@example.invalid");
+    const save = () => {
+      git("add", "-A");
+      git("commit", "-m", "docs: 合成例");
+      return git("rev-parse", "HEAD");
+    };
+    writeFileSync(join(cwd, "README.md"), "one");
+    let base = save();
+    function next() {
+      const head = save();
+      const [row] = readHistory(base, head, cwd);
+      base = head;
+      if (!row) throw Error("履歴なし");
+      return impact(row.files, row.removed.length > 0);
+    }
+    writeFileSync(join(cwd, "README.md"), "two");
+    const docs = next();
+    expect(planned(docs)).toEqual(["check"]);
+    expect(complete(docs, [])).toBe(false);
+    git("mv", "README.md", "AGENTS.md");
+    expect(next()).toBe("all");
+    git("rm", "AGENTS.md");
+    expect(next()).toBe("all");
+    expect(planned(impact(["README.md", "apps/web/src/index.ts"]))).toContain("ui-1/3");
+    expect(impact(["README.md", "Dockerfile"])).toBe("all");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });

@@ -19,14 +19,36 @@ permissions:
   issues: read
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      suites: ${{ steps.plan.outputs.suites }}
+      selection: ${{ steps.plan.outputs.selection }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUITE: plan
+        run: node tools/ci.ts
   validate:
+    needs: plan
     outputs:
       tree: ${{ steps.source.outputs.tree }}
+      selection: ${{ needs.plan.outputs.selection }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        suite: [check, ui-1/3, ui-2/3, ui-3/3, integration-1/2, integration-2/2, dev-verify]
+        suite: ${{ fromJSON(needs.plan.outputs.suites) }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -61,7 +83,7 @@ jobs:
       - name: 変更の影響範囲を検証
         env:
           SUITE: ${{ matrix.suite }}
-          GH_TOKEN: ${{ github.token }}
+          SELECTION: ${{ needs.plan.outputs.selection }}
           TURBO_TELEMETRY_DISABLED: 1
         run: node tools/ci.ts
       - name: シナリオの通過をまとめる
@@ -82,7 +104,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
   coverage:
-    if: always() && github.event_name == 'pull_request'
+    if: always() && github.event_name == 'pull_request' && needs.validate.outputs.selection != '"docs"' && needs.validate.outputs.selection != '"same"'
     needs: [validate]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -105,15 +127,29 @@ jobs:
         run: node tools/coverage.ts report
   pr-ci:
     if: always()
-    needs: [validate]
+    needs: [plan, validate]
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     steps:
       - name: 検証の失敗・中断・スキップを拒否
         env:
           RESULT: ${{ needs.validate.result }}
         run: test "$RESULT" = success
 
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: 計画と試行中の全ジョブを照合
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLAN: ${{ needs.plan.result }}
+          SELECTION: ${{ needs.plan.outputs.selection }}
+        run: gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" | node tools/aggregate.ts
       - name: validated ${{ github.event.pull_request.number }} ${{ github.event.pull_request.base.sha }} ${{ github.event.pull_request.head.sha }} ${{ needs.validate.outputs.tree }}
         if: github.event_name == 'pull_request'
         run: test -n "${{ needs.validate.outputs.tree }}"

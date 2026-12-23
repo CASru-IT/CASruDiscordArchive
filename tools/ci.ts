@@ -117,6 +117,8 @@ if (run.check) {
     const filters = selection.map((dir) => `--filter=...{./${dir}}`);
     console.log("影響範囲の検査", selection);
     pnpm("arch");
+    // rebuild.test imports the search adapter and its workspace dependencies from dist.
+    pnpm("exec", "turbo", "run", "build", "--filter=@casru/search");
     pnpm("test:tools");
     pnpm("exec", "biome", "check", ...selection);
     pnpm("exec", "turbo", "run", "typecheck", "build", "test", ...filters);

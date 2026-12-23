@@ -242,6 +242,9 @@ it("検出中に離脱したら古い参加状態に戻さず、Bot自身の権�
   await state.settled();
   expect(events).toEqual(["start", "denied", "left"]);
   expect(state.ready("1")).toBe(false);
+  client.emit(Events.GuildCreate, guild as never);
+  await state.settled();
+  expect(events.at(-1)).toBe("denied");
   permissions.bitfield |= bits.ManageThreads;
   const me = { guild, id: "8" };
   client.emit(Events.GuildMemberUpdate, me as never, me as never);

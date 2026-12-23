@@ -14,6 +14,8 @@
 - [機能とプロセスの境界・技術選定](adr/0001-architecture.md)は `pnpm arch` と `pnpm api:verify`、[保存・ジョブ・検索・Rustの境界](adr/0002-data-flow.md)は保存の結合試験と今後の競合・出力試験で確かめる。
 - [性能目標と容量制限](operations/capacity.md)は合成データで検証する。[配布・切り戻しと実データ利用の条件](operations/release.md)に沿って、[復旧後に再取得禁止を再適用する手順](operations/release.md#障害復旧と再取得禁止)を隔離環境で試す。
 
+- [CIの段階と測定基準](adr/0003-ci-strategy.md)
+
 ## 開発の入口
 
 作業を別のAIに渡すときは、[委任の約束と個人設定の使い方](operations/aidd.md)を確認する。

@@ -1,4 +1,5 @@
 import type { Channel, Guild } from "@casru/api-client";
+import { coverage } from "@casru/backfill";
 import {
   Aperture,
   Boxes,
@@ -13,7 +14,9 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { CrossfadeText } from "../components/CrossfadeText";
-import { TargetCheck } from "./backfill/TargetCheck";
+import { useBackfill } from "./backfill/Backfill";
+import { useExport } from "./export/ExportContext";
+import { TargetCheck as ControlledTargetCheck } from "./TargetCheck";
 
 export function Servers({
   guilds,
@@ -58,18 +61,63 @@ function RuleMark({ rule }: { rule: Channel["rule"] }) {
   );
 }
 
+function TargetCheck({
+  guild,
+  node,
+  open,
+  exportMode,
+  exporter,
+  view,
+  tree,
+  manual,
+}: {
+  guild: Guild;
+  node?: Channel;
+  open: boolean;
+  exportMode: boolean;
+  exporter: ReturnType<typeof useExport>["exporter"];
+  view: ReturnType<ReturnType<typeof useExport>["exporter"]["snapshot"]>;
+  tree: ReturnType<typeof coverage> | undefined;
+  manual: ReturnType<typeof useBackfill>;
+}) {
+  const id = node?.id ?? null;
+  const inherited = id !== null && tree?.inherited.has(id) === true;
+  return (
+    <ControlledTargetCheck
+      label={`${node?.name ?? `${guild.name}全体`}${exportMode ? "を書き出す" : "を取得"}`}
+      visible={exportMode ? open : manual.visible}
+      inherited={inherited}
+      checked={inherited || !!tree?.selected.has(id)}
+      disabled={inherited || (exportMode ? view.pending : !!manual.busy)}
+      toggle={() => (exportMode ? exporter.toggle(guild.id, id) : manual.toggle(guild.id, id))}
+    />
+  );
+}
+
 export function Channels({
   guild,
   selected,
   select,
   logout,
+  open,
 }: {
   guild: Guild;
   selected: Channel;
   select: (node: Channel) => void;
   logout: () => void;
+  open: boolean;
 }) {
   const [closed, setClosed] = useState<string[]>([]);
+  const { exportMode, exporter } = useExport();
+  const manual = useBackfill();
+  const view = exporter.snapshot();
+  const tree = exportMode
+    ? coverage(
+        guild,
+        view.selection.filter((item) => item.guildId === guild.id),
+      )
+    : manual.summary.tree.get(guild.id);
+  const checkProps = { guild, open, exportMode, exporter, view, tree, manual };
   function row(node: Channel) {
     const Icon = node.kind === "thread" ? MessagesSquare : Hash;
     return (
@@ -89,7 +137,7 @@ export function Channels({
             <RuleMark rule={node.rule} />
           )}
         </button>
-        <TargetCheck guild={guild} node={node} />
+        <TargetCheck {...checkProps} node={node} />
       </div>
     );
   }
@@ -109,7 +157,7 @@ export function Channels({
           <CrossfadeText>{guild.name}</CrossfadeText>
         </h1>
         <span className="local">LOCAL</span>
-        <TargetCheck guild={guild} />
+        <TargetCheck {...checkProps} />
       </header>
       <nav className="scroll" aria-label="チャンネル">
         {children(null).map((node) => {
@@ -137,7 +185,7 @@ export function Channels({
                   {node.name}
                   <RuleMark rule={node.rule} />
                 </button>
-                <TargetCheck guild={guild} node={node} />
+                <TargetCheck {...checkProps} node={node} />
               </div>
               <div className="fold" aria-hidden={!open} inert={!open}>
                 <div>{children(node.id).map(branch)}</div>

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export function crossfadeLayers(layers: string[], text: string) {
   if (layers.at(-1) === text) return layers;
@@ -21,6 +21,20 @@ export function CrossfadeText({ children }: { children: string }) {
   const current = useRef<HTMLSpanElement>(null);
   const [layers, setLayers] = useState([children]);
   if (layers.at(-1) !== children) setLayers(crossfadeLayers(layers, children));
+
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const stop = () => {
+      if (!media.matches) return;
+      for (const node of current.current?.children ?? []) {
+        for (const animation of node.getAnimations()) animation.cancel();
+      }
+      fade.current = null;
+      setLayers((active) => [active.at(-1) ?? ""]);
+    };
+    media.addEventListener("change", stop);
+    return () => media.removeEventListener("change", stop);
+  }, []);
 
   useLayoutEffect(() => {
     const root = current.current;

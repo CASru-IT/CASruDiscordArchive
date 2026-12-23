@@ -3,11 +3,11 @@ import { ApiError } from "../../client";
 import { parseSearchInput } from "./query";
 import type { SearchOutcome, SearchRequest } from "./types";
 
-export async function searchGateway(request: SearchRequest): Promise<SearchOutcome> {
-  const { draft, cursor } = request;
+export function buildSearchCriteria(request: SearchRequest) {
+  const { draft } = request;
   const clauses: object[] = [];
   const parsed = draft.query ? parseSearchInput(draft.query) : null;
-  if (parsed && !parsed.ok) return { status: "rejected", reason: parsed.message };
+  if (parsed && !parsed.ok) throw new Error(parsed.message);
   if (parsed?.ok) clauses.push(parsed.condition);
   if (draft.author) clauses.push({ type: "author", value: draft.author });
   if (draft.messageId) clauses.push({ type: "messageId", value: draft.messageId });
@@ -28,21 +28,36 @@ export async function searchGateway(request: SearchRequest): Promise<SearchOutco
   if (draft.state?.deleted !== undefined)
     clauses.push({ type: "deleted", value: draft.state.deleted });
 
-  if (!clauses.length) return { status: "rejected", reason: "検索する条件を入力してください。" };
+  if (!clauses.length) throw new Error("検索する条件を入力してください。");
 
+  return {
+    selection:
+      draft.roots ?? request.places.map((p) => ({ guildId: p.guildId, nodeId: p.channelId })),
+    condition: clauses.length === 1 ? clauses[0] : { type: "and", clauses },
+    includeThreads: draft.includeThreads && (parsed?.ok ? parsed.includeThreads : true),
+    includeHistory: draft.history || (parsed?.ok ? parsed.history : false),
+  };
+}
+
+export async function searchGateway(request: SearchRequest): Promise<SearchOutcome> {
+  let criteria: ReturnType<typeof buildSearchCriteria>;
+  try {
+    criteria = buildSearchCriteria(request);
+  } catch (error) {
+    return {
+      status: "rejected",
+      reason: error instanceof Error ? error.message : "検索条件を確認してください",
+    };
+  }
   try {
     const response = await fetch("/api/search", {
       method: "POST",
       headers: { "content-type": "application/json", "x-casru": "1" },
       body: JSON.stringify({
-        scope: {
-          selection:
-            draft.roots ?? request.places.map((p) => ({ guildId: p.guildId, nodeId: p.channelId })),
-          includeThreads: draft.includeThreads && (parsed?.ok ? parsed.includeThreads : true),
-        },
-        condition: clauses.length === 1 ? clauses[0] : { type: "and", clauses },
-        includeHistory: draft.history || (parsed?.ok ? parsed.history : false),
-        ...(cursor ? { cursor } : {}),
+        scope: { selection: criteria.selection, includeThreads: criteria.includeThreads },
+        condition: criteria.condition,
+        includeHistory: criteria.includeHistory,
+        ...(request.cursor ? { cursor: request.cursor } : {}),
       }),
     });
     if (response.status === 401 || response.status === 403) return { status: "unauthorized" };

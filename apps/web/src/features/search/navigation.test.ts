@@ -752,3 +752,52 @@ it("会話から戻ると編集中の候補を破棄し復元条件を書き換�
   nav.selectCandidate();
   expect(nav.snapshot().draft.query).toBe("投稿 history:true threads:false");
 });
+
+it("新しい検索中と失敗後には古い検索の書き出し範囲を使えない", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const pending = deferred<SearchOutcome>();
+  const search = vi
+    .fn()
+    .mockResolvedValueOnce({ status: "ok", hits: [], nextCursor: "next", indexLag: false })
+    .mockReturnValueOnce(pending.promise);
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: { search },
+  });
+  nav.updateDraft({ query: "first" });
+  await nav.submit();
+  expect(nav.snapshot().exportScope).not.toBeNull();
+  nav.updateDraft({ query: "id:abc" });
+  expect(await nav.submit()).toBe(false);
+  expect(nav.snapshot().exportScope).toBeNull();
+  const result = nav.snapshot().result;
+  expect(result.kind === "ok" && result.nextCursor).toBeFalsy();
+  nav.updateDraft({ query: "second" });
+  const task = nav.submit();
+  expect(nav.snapshot().exportScope).toBeNull();
+  pending.resolve({ status: "unavailable" });
+  await task;
+  expect(nav.snapshot().exportScope).toBeNull();
+});
+
+it.each([{ query: "id:abc" }, { roots: [] }])(
+  "無効な再検索の後に遅延応答が届いても書き出せない %o",
+  async (invalid) => {
+    const { createSearchNavigation } = await loadNavigation();
+    const pending = deferred<SearchOutcome>();
+    const nav = createSearchNavigation({
+      guilds,
+      current: { guildId: "1", nodeId: "11" },
+      gateway: { search: () => pending.promise },
+    });
+    nav.updateDraft({ query: "最初" });
+    const task = nav.submit();
+    nav.updateDraft(invalid);
+    expect(await nav.submit()).toBe(false);
+    pending.resolve({ status: "ok", hits: [], nextCursor: "more", indexLag: false });
+    await task;
+    expect(nav.snapshot()).toMatchObject({ exportScope: null, loading: false });
+    expect(await nav.loadMore()).toBe(false);
+  },
+);

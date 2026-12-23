@@ -8,6 +8,8 @@ import { useBackfill } from "./backfill/Backfill";
 import { ManualPanel } from "./backfill/ManualPanel";
 import { CaptureStatus } from "./CaptureStatus";
 import { ChannelIcon } from "./ChannelIcon";
+import { useExport } from "./export/ExportContext";
+import { ExportPanel } from "./export/ExportPanel";
 
 const choices = [
   ["inherit", "上位に従う", "親の設定を引き継ぎます"],
@@ -27,24 +29,49 @@ type Props = {
 };
 export function Settings({ guild, node, open, busy, fail, close, enable, change }: Props) {
   const { manual, setManual } = useBackfill();
+  const { exportMode, setExportMode, exporter, startExport } = useExport();
   const parent = guild.nodes.find((n) => n.id === node.parentId);
   return (
     <aside className="settings" inert={!open} aria-label="保存設定">
       <header>
-        <div className="management-mode" data-manual={manual}>
-          <button type="button" aria-pressed={!manual} onClick={() => setManual(false)}>
+        <div className="management-mode" data-manual={manual} data-export={exportMode}>
+          <button
+            type="button"
+            aria-pressed={!manual && !exportMode}
+            onClick={() => {
+              setExportMode(false);
+              setManual(false);
+            }}
+          >
             保存設定
           </button>
-          <button type="button" aria-pressed={manual} onClick={() => setManual(true)}>
+          <button
+            type="button"
+            aria-pressed={manual}
+            onClick={() => {
+              setExportMode(false);
+              setManual(true);
+            }}
+          >
             手動取得
+          </button>
+          <button type="button" aria-pressed={exportMode} onClick={() => setExportMode(true)}>
+            書き出し
           </button>
         </div>
         <button type="button" onClick={close} aria-label="保存設定を閉じる">
           <X size={17} />
         </button>
       </header>
-      <div className="management-content">
-        <div className="scroll management-pane" inert={manual} aria-hidden={manual}>
+      <div
+        className="management-content"
+        data-mode={exportMode ? "export" : manual ? "manual" : "settings"}
+      >
+        <div
+          className="scroll management-pane"
+          inert={manual || exportMode}
+          aria-hidden={manual || exportMode}
+        >
           <section>
             <h3>サーバー</h3>
             <div className="setting-line">
@@ -117,6 +144,11 @@ export function Settings({ guild, node, open, busy, fail, close, enable, change 
           <AttachmentSettings fail={fail} />
         </div>
         <ManualPanel />
+        <ExportPanel
+          view={exporter.snapshot()}
+          start={() => void startExport()}
+          active={exportMode}
+        />
       </div>
     </aside>
   );

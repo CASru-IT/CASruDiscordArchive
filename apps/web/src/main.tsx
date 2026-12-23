@@ -1,9 +1,10 @@
 import type { Channel, Guild } from "@casru/api-client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ApiError, api } from "./client";
 import { ToastRegion } from "./components/Toast";
 import { BackfillProvider } from "./features/backfill/Backfill";
+import { ExportProvider } from "./features/export/ExportContext";
 import { Login } from "./features/Login";
 import { Channels, Servers } from "./features/Navigation";
 import { Settings } from "./features/Settings";
@@ -13,6 +14,10 @@ import { createRequestScope } from "./requestScope";
 import "./styles.css";
 
 function App() {
+  const exportInvalidation = useRef<(() => void) | null>(null);
+  const registerExport = useCallback((fn: (() => void) | null) => {
+    exportInvalidation.current = fn;
+  }, []);
   const [guilds, setGuilds] = useState<Guild[] | null>();
   const [selected, setSelected] = useState(() => location.hash.slice(1));
   const [open, setOpen] = useState(true);
@@ -23,6 +28,7 @@ function App() {
   const [session] = useState(createRequestScope);
   const [guildRequests] = useState(createRequestScope);
   const endSession = useCallback(() => {
+    exportInvalidation.current?.();
     session.invalidate();
     setBusy(false);
     setGuilds(null);
@@ -130,43 +136,46 @@ function App() {
   return (
     <ToastRegion location={selected}>
       <BackfillProvider guilds={guilds ?? []} open={open} fail={fail} refresh={refresh}>
-        <div className="workspace enter" data-panel={open}>
-          {servers}
-          <Channels
-            guild={guild}
-            selected={node}
-            select={(n) => select(guild, n)}
-            logout={logout}
-          />
-          <Timeline
-            guilds={guilds ?? []}
-            select={select}
-            onUnauthorized={endSession}
-            guild={guild}
-            node={node}
-            open={open}
-            toggle={() => setOpen(!open)}
-            fail={fail}
-          />
-          <Settings
-            fail={fail}
-            guild={guild}
-            node={node}
-            open={open}
-            busy={busy}
-            close={() => setOpen(false)}
-            enable={(enabled) => apply(() => api.enable(guild.id, enabled))}
-            change={(rule) => apply(() => api.rule(guild.id, node.id, rule))}
-          />
-          {error && (
-            <div className="toast" role="alert">
-              {error}
-              <button type="button" onClick={() => refresh().catch(fail)}>
-                再読み込み
-              </button>
-            </div>
-          )}
-        </div>
+        <ExportProvider guilds={guilds ?? []} fail={fail} register={registerExport}>
+          <div className="workspace enter" data-panel={open}>
+            {servers}
+            <Channels
+              open={open}
+              guild={guild}
+              selected={node}
+              select={(n) => select(guild, n)}
+              logout={logout}
+            />
+            <Timeline
+              guilds={guilds ?? []}
+              select={select}
+              onUnauthorized={endSession}
+              guild={guild}
+              node={node}
+              open={open}
+              toggle={() => setOpen(!open)}
+              fail={fail}
+            />
+            <Settings
+              fail={fail}
+              guild={guild}
+              node={node}
+              open={open}
+              busy={busy}
+              close={() => setOpen(false)}
+              enable={(enabled) => apply(() => api.enable(guild.id, enabled))}
+              change={(rule) => apply(() => api.rule(guild.id, node.id, rule))}
+            />
+            {error && (
+              <div className="toast" role="alert">
+                {error}
+                <button type="button" onClick={() => refresh().catch(fail)}>
+                  再読み込み
+                </button>
+              </div>
+            )}
+          </div>
+        </ExportProvider>
       </BackfillProvider>
     </ToastRegion>
   );

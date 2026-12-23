@@ -83,18 +83,36 @@ export async function holdResponse(page: Page, url: string) {
   const ready = new Promise<void>((resolve) => {
     captured = resolve;
   });
+  let cancelled = false;
+  let finished!: () => void;
+  const handled = new Promise<void>((resolve) => {
+    finished = resolve;
+  });
   await page.route(
     url,
     async (route) => {
-      const response = await route.fetch();
-      captured();
-      await gate;
-      await route.fulfill({ response });
+      try {
+        const response = await route.fetch();
+        captured();
+        await gate;
+        try {
+          await route.fulfill({ response });
+        } catch (error) {
+          if (!cancelled) throw error;
+        }
+      } finally {
+        finished();
+      }
     },
     { times: 1 },
   );
   return {
     ready,
+    async releaseAfterFailure() {
+      cancelled = true;
+      resume();
+      await handled;
+    },
     async release() {
       const done = page.waitForResponse(url);
       resume();

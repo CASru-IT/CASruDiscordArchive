@@ -24,3 +24,14 @@
 [DiscordのGatewayイベント](https://docs.discord.com/developers/events/gateway-events#message-delete)の `MESSAGE_DELETE` と `MESSAGE_DELETE_BULK` はキャッシュに依存しない。通知のIDを使い、同じ投稿への書き込みは受信順に処理する。DMと記録のない投稿に削除用の空のレコードは作らない。
 
 チャンネル・スレッドの削除通知では取得元に `removed` を設定する。スレッドのアーカイブ、閲覧権限の不足、一覧に見当たらないことだけでは削除と断定しない。サーバーの `source` は一時障害なら `unavailable`、Botが離脱した場合は `left` とする。どの場合も記録済みの階層と[投稿の履歴](storage.md#版の読み出し)は読める。完全な階層を再検出したらアクセス可否と対象復帰時刻を再評価する。
+
+## 許可先への接続
+
+通常のComposeとCIは模擬入力専用。接続先と認証を明示しない限り実際のBotにログインしない。事前に[運営の確認](operations/release.md#実データを使う前に)を終え、運営の許可済み試験サーバーだけに参加した専用のBotを用意する。サーバー全体の投稿がGatewayから届き得るため、除外設定だけを根拠に参加させない。
+
+- 開発・本番の双方と別のComposeプロジェクト、ボリュームと秘密ファイルを使う。検証したイメージ名を `LOCAL_IMAGE`、秘密のディレクトリを `SECRETS_DIR` に指定する。通常のDB用・管理用に加えて `discord_token` ファイルを用意する。Botだけに読み取りを許可し、値を環境変数、ログ、リポジトリに入れない。
+- `DISCORD_GUILDS` に許可したサーバーIDだけをカンマ区切りで、`CAPACITY_LIMITS` に検討済みの[容量制限](operations/capacity.md)を指定する。[接続用の上書き](../compose.discord.yaml)は `docker compose -p archive-trial -f compose.yaml -f compose.discord.yaml` の順で重ねる。BotとAPIは `APP_ENV=discord`、Discordへの接続はBotが担当する。Webはループバック、管理画面の表示はDISCORD、模擬投稿の操作とAPIは無効。秘密ファイルや許可先の指定が不正な場合は起動に失敗する。
+- [Gateway Intents](https://docs.discord.com/developers/events/gateway#gateway-intents) はGuilds、GuildMessages、MessageContent。Message Content Intentを有効にする。DMは購読しない。参加先を初めて検出したときは無効。保存対象を確認してから管理者が有効にする。
+- 階層とBotの権限を再検出し、失敗中は古い階層で新たな本文を取り込まない。接続中の未検出先は約1分ごとに再確認する。切断後は再接続して欠損の可能性を記録する。手動取得が取得不能となった場合は復帰後に進捗と対象を確認する。非公開スレッドには参加か管理権限が必要。[アーカイブ済みの一覧](https://docs.discord.com/developers/resources/channel#list-joined-private-archived-threads)は管理権限に応じて取得範囲を切り替える。
+
+合成入力では[起動条件と通知順](../apps/bot/src/gateway/connection.test.ts)、[模擬操作の分離](../features/api/discord.feature)を確認する。外部通信を遮断してクライアントを差し替える演習と、許可済み試験サーバーでの試験を分けて記録する。後者は未実施。実際の参加、権限の取り消しと復帰、投稿・編集・削除、添付、履歴、切断・復帰、消去と再取得禁止は運営が試験範囲を確認してから試す。

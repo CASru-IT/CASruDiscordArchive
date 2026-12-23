@@ -816,6 +816,7 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            discord?: boolean;
                             id: string;
                             name: string;
                             enabledSince: string | null;

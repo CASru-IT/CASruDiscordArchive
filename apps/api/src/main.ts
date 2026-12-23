@@ -31,7 +31,9 @@ import { hash } from "@node-rs/argon2";
 import { buildApp } from "./app.js";
 import { createExportService } from "./export-service.js";
 
-if (!["local", "verify"].includes(process.env.APP_ENV ?? "")) throw Error("模擬環境専用です");
+const discord = process.env.APP_ENV === "discord";
+if (!discord && !["local", "verify"].includes(process.env.APP_ENV ?? ""))
+  throw Error("起動環境が不正です");
 const { sql, db } = connect();
 const password = readFileSync("/run/secrets/admin_password", "utf8").trim();
 if (password.length < 16) throw Error("管理用パスワードを生成してください");
@@ -104,7 +106,8 @@ const app = await buildApp({
     if (!file) return;
     return { name: file.name, size: file.size, bytes: await storage.read(file.key) };
   },
-  simulate: await openSimulator(sql),
+  discord,
+  simulate: discord ? async () => false : await openSimulator(sql),
   db,
   passwordHash,
   listGuilds: () => listGuilds(db),

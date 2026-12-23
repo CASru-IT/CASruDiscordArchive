@@ -1,0 +1,141 @@
+import type { Node, SourceChange } from "@casru/scope";
+import {
+  ChannelType,
+  type Client,
+  Events,
+  PermissionFlagsBits as flags,
+  type Guild,
+  type GuildBasedChannel,
+} from "discord.js";
+
+type Snapshot = { id: string; name: string; nodes: Omit<Node, "rule" | "since" | "removed">[] };
+export type Discovery = {
+  allowed: ReadonlySet<string>;
+  discover: (snapshot: Snapshot) => Promise<void>;
+  known?: (guildId: string) => string[];
+  missed?: () => void;
+};
+export function permissions(item: GuildBasedChannel) {
+  const me = item.guild.members.me;
+  if (!me || !item.guild.available) return 0n;
+  const grants = item.permissionsFor(me);
+  if (!grants) return 0n;
+  if (item.type === ChannelType.PrivateThread && !item.joined && !grants.has(flags.ManageThreads))
+    return 0n;
+  if (item.isVoiceBased() && !grants.has(flags.Connect)) return 0n;
+  return grants.has(flags.Administrator)
+    ? flags.ViewChannel | flags.ReadMessageHistory | flags.ManageThreads
+    : grants.bitfield;
+}
+function snapshot(guild: Guild): Snapshot {
+  const nodes: Snapshot["nodes"] = [];
+  for (const item of guild.channels.cache.values()) {
+    const category = item.type === ChannelType.GuildCategory;
+    if (
+      !category &&
+      !item.isTextBased() &&
+      item.type !== ChannelType.GuildForum &&
+      item.type !== ChannelType.GuildMedia
+    )
+      continue;
+    nodes.push({
+      id: item.id,
+      name: item.name,
+      parentId: item.parentId,
+      kind: category ? "category" : item.isThread() ? "thread" : "channel",
+      accessible: category || !!(permissions(item) & flags.ViewChannel),
+    });
+  }
+  return { id: guild.id, name: guild.name, nodes };
+}
+
+export function trackGuilds(
+  client: Client,
+  options: Discovery,
+  mark: (e: SourceChange) => Promise<void>,
+) {
+  const { allowed } = options;
+  const active = new Set<string>();
+  const pending = new Map<string, Promise<void>>();
+  const ready = (id: string) => active.has(id) && !pending.has(id) && client.isReady();
+  function schedule(id: string, work: () => Promise<void>) {
+    if (!allowed.has(id)) return;
+    const task = (pending.get(id) ?? Promise.resolve())
+      .then(work)
+      .catch(async () => {
+        active.delete(id);
+        options.missed?.();
+        console.error("取得元の検出に失敗しました");
+        await mark({ guildId: id, state: "unavailable" }).catch(() => {});
+      })
+      .finally(() => {
+        if (pending.get(id) === task) pending.delete(id);
+      });
+    pending.set(id, task);
+  }
+  function lost(event: SourceChange) {
+    schedule(event.guildId, async () => {
+      if (event.state !== "removed") active.delete(event.guildId);
+      await mark(event);
+    });
+  }
+  function refresh(guild: Guild, restore = false) {
+    const id = guild.id;
+    if (!guild.available) {
+      lost({ guildId: id, state: "unavailable" });
+      return;
+    }
+    schedule(id, async () => {
+      if (restore) {
+        for (const key of options.known?.(id) ?? []) {
+          if (guild.channels.cache.has(key)) continue;
+          try {
+            await client.channels.fetch(key);
+          } catch (error) {
+            if (![403, 404].includes((error as { status: number }).status)) throw error;
+          }
+        }
+      }
+      if (!guild.available || !guild.members.me) throw Error("取得元が利用できません");
+      await options.discover(snapshot(guild));
+      active.add(id);
+    });
+  }
+  function reconnect() {
+    for (const id of allowed) {
+      const guild = client.guilds.cache.get(id);
+      if (guild) refresh(guild, true);
+      else lost({ guildId: id, state: "left" });
+    }
+  }
+  client.on(Events.ClientReady, reconnect);
+  client.on(Events.GuildAvailable, (g) => refresh(g, true));
+  client.on(Events.GuildCreate, (g) => refresh(g, true));
+  client.on(Events.GuildUpdate, (_, g) => refresh(g));
+  client.on(Events.ChannelCreate, (c) => {
+    if ("guild" in c) refresh(c.guild);
+  });
+  client.on(Events.ChannelUpdate, (_, c) => {
+    if ("guild" in c) refresh(c.guild);
+  });
+  client.on(Events.ThreadCreate, (c) => refresh(c.guild));
+  client.on(Events.ThreadUpdate, (_, c) => refresh(c.guild));
+  client.on(Events.ThreadListSync, (_, g) => refresh(g));
+  client.on(Events.ThreadMembersUpdate, (_a, _r, c) => refresh(c.guild));
+  client.on(Events.GuildRoleUpdate, (_, role) => refresh(role.guild));
+  client.on(Events.GuildRoleDelete, (role) => refresh(role.guild));
+  client.on(Events.GuildRoleCreate, (role) => refresh(role.guild));
+  client.on(Events.GuildMemberUpdate, (_, me) => {
+    if (me.id === me.guild.members.me?.id) refresh(me.guild);
+  });
+  client.on(Events.ShardDisconnect, () => {
+    active.clear();
+    options.missed?.();
+  });
+  client.on(Events.ShardResume, reconnect);
+  async function settled(id?: string) {
+    while (id ? pending.has(id) : pending.size)
+      await (id ? pending.get(id) : Promise.all(pending.values()));
+  }
+  return { ready, settled, lost, refresh, reconnect };
+}

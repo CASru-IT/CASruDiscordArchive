@@ -120,6 +120,7 @@ export const rule = t.Union([t.Literal("inherit"), t.Literal("include"), t.Liter
 export const ok = t.Object({ ok: t.Boolean() });
 export const guilds = t.Array(
   t.Object({
+    discord: t.Optional(t.Boolean()),
     id,
     name: t.String(),
     enabledSince: nullable,

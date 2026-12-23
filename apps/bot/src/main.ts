@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import {
   claimIndex,
   completeFiles,
@@ -17,6 +17,7 @@ import {
   captureCheckpoint,
   discover,
   listGuilds,
+  markSource,
   readGuild,
 } from "@casru/scope/postgres";
 import { indexStep, startIndexing } from "@casru/search";
@@ -24,26 +25,32 @@ import { ensureIndex, indexGeneration, removeIndex, writer } from "@casru/search
 import { listenMock } from "@casru/simulator";
 import { PermissionFlagsBits } from "discord.js";
 import { acceptLive } from "./gateway/capacity.js";
+import { connectDiscord } from "./gateway/connect.js";
 import { receive } from "./gateway/dispatch.js";
+import { startInput } from "./gateway/input.js";
 import { sample, sampleFile } from "./gateway/sample.js";
 import { servers } from "./gateway/servers.js";
 import { archived, synthetic } from "./history/synthetic.js";
 
-if (!["local", "verify"].includes(process.env.APP_ENV ?? "")) throw Error("合成データ専用です");
+const mode = process.env.APP_ENV;
+if (!["local", "verify", "discord"].includes(mode ?? "")) throw Error("起動環境が不正です");
+let connection: Awaited<ReturnType<typeof connectDiscord>> | undefined;
+let disconnected = false;
 const { db, sql } = connect();
 const storage = volume("/attachments");
 const capacity = capacityReader(process.env.CAPACITY_LIMITS);
 const canFetch = () => ["normal", "warning"].includes(capacity().level);
-let missed = false;
 await recoverFiles(db, storage);
 const previous = await listGuilds(db);
-for (const server of servers) {
-  const known = previous.find((g) => g.id === server.id);
-  const parentId = server.id + "21";
-  const restored = archived({ guildId: server.id, channelId: parentId })
-    .filter((t) => known?.nodes.some((n) => n.id === t.id && !n.removed && n.accessible))
-    .map((t) => ({ ...t, kind: "thread" as const, parentId, accessible: true }));
-  await discover(db, { ...server, nodes: [...server.nodes, ...restored] });
+async function mockDiscovery() {
+  for (const server of servers) {
+    const known = previous.find((g) => g.id === server.id);
+    const parentId = server.id + "21";
+    const restored = archived({ guildId: server.id, channelId: parentId })
+      .filter((t) => known?.nodes.some((n) => n.id === t.id && !n.removed && n.accessible))
+      .map((t) => ({ ...t, kind: "thread" as const, parentId, accessible: true }));
+    await discover(db, { ...server, nodes: [...server.nodes, ...restored] });
+  }
 }
 const history: Services = {
   canFetch,
@@ -109,51 +116,74 @@ async function poll() {
   }
   if (!stopping) setTimeout(poll, busy ? 0 : 750).unref();
 }
-void poll();
-await listenMock(sql, async (guildId, channelId) => {
-  const node = servers.find((s) => s.id === guildId)?.nodes.find((n) => n.id === channelId);
-  if (!node || node.kind === "category") return false;
-  const current = sample(guildId, channelId);
-  const permissions = node.accessible ? PermissionFlagsBits.ViewChannel : 0n;
-  const save: Parameters<typeof receive>[0] = async (event) => {
-    if (!acceptLive(capacity().level, event.kind)) {
-      missed = true;
-      return false;
-    }
-    const observed =
-      event.kind === "create" ? { ...event, attachments: [sampleFile(event.id)] } : event;
-    const saved = await db.transaction((tx) =>
-      persist(tx, observed, "live", (id) => readGuild(tx, id)),
+const saveLive: Parameters<typeof receive>[0] = async (event) => {
+  if (!acceptLive(capacity().level, event.kind)) {
+    disconnected = true;
+    return false;
+  }
+  const saved = await db.transaction((tx) => persist(tx, event, "live", (id) => readGuild(tx, id)));
+  await history.finish(saved.transfers);
+  return saved.status === "new";
+};
+await startInput(
+  mode,
+  process.env.DISCORD_GUILDS,
+  () => readFileSync("/run/secrets/discord_token", "utf8"),
+  async () => {
+    await mockDiscovery();
+    await listenMock(sql, async (guildId, channelId) => {
+      const node = servers.find((s) => s.id === guildId)?.nodes.find((n) => n.id === channelId);
+      if (!node || node.kind === "category") return false;
+      const current = sample(guildId, channelId);
+      const permissions = node.accessible ? PermissionFlagsBits.ViewChannel : 0n;
+      const save: Parameters<typeof receive>[0] = async (event) => {
+        const observed =
+          event.kind === "create" ? { ...event, attachments: [sampleFile(event.id)] } : event;
+        return saveLive(observed);
+      };
+      // The fixture never contacts the CDN. The real transfer and policy still apply.
+      const created = await receive(
+        save,
+        "create",
+        { ...current, content: "打ち合わせ用のメモを共有します。" },
+        permissions,
+        true,
+      );
+      if (!created) return false;
+      await receive(
+        save,
+        "edit",
+        { ...current, editedTimestamp: current.createdTimestamp + 1, attachments: [] },
+        permissions,
+        true,
+      );
+      if (node.kind === "thread") await receive(save, "delete", current, permissions, true);
+      return true;
+    });
+  },
+  async (allowed, token) => {
+    connection = await connectDiscord(
+      allowed,
+      token,
+      previous,
+      saveLive,
+      (e) => markSource(db, e),
+      (g) => discover(db, g),
+      () => {
+        disconnected = true;
+      },
     );
-    await completeFiles(db, storage, saved.transfers, canFetch);
-    return saved.status === "new";
-  };
-  // The fixture never contacts the CDN. The real transfer and policy still apply.
-  const created = await receive(
-    save,
-    "create",
-    { ...current, content: "打ち合わせ用のメモを共有します。" },
-    permissions,
-    true,
-  );
-  if (!created) return false;
-  await receive(
-    save,
-    "edit",
-    { ...current, editedTimestamp: current.createdTimestamp + 1, attachments: [] },
-    permissions,
-    true,
-  );
-  if (node.kind === "thread") await receive(save, "delete", current, permissions, true);
-  return true;
-});
+    history.source = connection.source;
+  },
+);
+void poll();
 async function monitor(interrupted: boolean) {
   let failed = false;
   try {
-    if (capacity().level === "stop") missed = true;
+    if (capacity().level === "stop" || (connection && !connection.connected())) disconnected = true;
     else {
-      const gap = missed;
-      missed = false;
+      const gap = disconnected;
+      disconnected = false;
       await captureCheckpoint(db, interrupted || gap);
     }
   } catch {
@@ -163,10 +193,11 @@ async function monitor(interrupted: boolean) {
   if (!stopping) setTimeout(() => monitor(failed), 3000).unref();
 }
 await monitor(true);
-writeFileSync("/tmp/bot.ready", "mock");
-console.log("模擬Gatewayを開始しました");
+writeFileSync("/tmp/bot.ready", connection ? "discord" : "mock");
+console.log(connection ? "Discordに接続しました" : "模擬Gatewayを開始しました");
 process.once("SIGTERM", async () => {
   stopping = true;
   stopIndexing?.();
+  await connection?.close();
   await sql.end({ timeout: 2 });
 });

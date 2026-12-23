@@ -7,6 +7,7 @@ import {
   GatewayIntentBits,
   type GatewayMessageUpdateDispatchData,
 } from "discord.js";
+import { type Discovery, permissions as granted, trackGuilds } from "./discovery.js";
 import { access, normalize } from "./normalize.js";
 
 type Accept = (event: Observation) => Promise<boolean>;
@@ -27,13 +28,28 @@ export function bindGateway(
   client: Client,
   save: Accept,
   markSource: (event: SourceChange) => Promise<void>,
+  options?: Discovery,
 ) {
+  const tracker = options ? trackGuilds(client, options, markSource) : undefined;
+  function accept(event: Observation) {
+    if (!tracker) return save(event);
+    return tracker.settled(event.guildId).then(() => {
+      if (event.kind !== "delete") {
+        const ch = client.guilds.cache.get(event.guildId)?.channels.cache.get(event.channelId);
+        if (!tracker.ready(event.guildId) || !ch || !access(granted(ch), true, "live"))
+          return false;
+      }
+      return save(event);
+    });
+  }
   // Serialize writes to one ID without making unrelated channels wait.
   const pending = new Map<string, Promise<boolean>>();
   function ordered(event: Observation) {
+    if (options && !options.allowed.has(event.guildId)) return Promise.resolve(false);
     const previous = pending.get(event.id);
-    const task = (previous ? previous.then(() => save(event)) : save(event))
+    const task = (previous ? previous.then(() => accept(event)) : accept(event))
       .catch(() => {
+        options?.missed?.();
         console.error("通知の保存に失敗しました");
         return false;
       })
@@ -52,7 +68,9 @@ export function bindGateway(
       !channel.guild.members.me
     )
       return;
-    const permissions = channel.permissionsFor(channel.guild.members.me)?.bitfield ?? 0n;
+    const permissions = options
+      ? granted(channel)
+      : (channel.permissionsFor(channel.guild.members.me)?.bitfield ?? 0n);
     void receive(
       ordered,
       kind,
@@ -117,6 +135,7 @@ export function bindGateway(
     for (const id of data.ids) deleted(data, id);
   });
   function lost(event: SourceChange) {
+    if (tracker) return tracker.lost(event);
     void markSource(event).catch(() => console.error("取得元の状態を記録できませんでした"));
   }
   const removed = (data: { guild_id?: string; id: string }) => {
@@ -127,4 +146,14 @@ export function bindGateway(
   client.ws.on(GatewayDispatchEvents.GuildDelete, (data) =>
     lost({ guildId: data.id, state: data.unavailable ? "unavailable" : "left" }),
   );
+  return {
+    ready: (id: string) => tracker?.ready(id) ?? false,
+    refresh: tracker?.refresh,
+    reconnect: tracker?.reconnect,
+    async settled() {
+      await tracker?.settled();
+      await Promise.all(pending.values());
+    },
+    synced: () => tracker?.settled(),
+  };
 }

@@ -195,7 +195,7 @@ export function Channels({
         <h1 className="truncate">
           <CrossfadeText>{guild.name}</CrossfadeText>
         </h1>
-        <span className="local">LOCAL</span>
+        <span className="local">{guild.discord ? "DISCORD" : "LOCAL"}</span>
         <TargetCheck {...checkProps} />
       </header>
       <nav className="scroll" aria-label="チャンネル">

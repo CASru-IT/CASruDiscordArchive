@@ -8,6 +8,7 @@ import {
   GatewayIntentBits,
   Routes,
 } from "discord.js";
+import { permissions } from "../gateway/discovery.js";
 import { access, normalize, retryAfter } from "../gateway/normalize.js";
 
 export type Lookup = {
@@ -139,7 +140,11 @@ export function discordHistory(lookup: Lookup): HistorySource {
 }
 
 // Only a connected client can supply the bot's own permissions. Never assume an empty result means access.
-export function clientHistory(client: Client) {
+export function clientHistory(
+  client: Client,
+  allowed: ReadonlySet<string>,
+  ready: (id: string) => boolean = () => true,
+) {
   const channel = ({ guildId, channelId }: Place) =>
     client.guilds.cache.get(guildId)?.channels.cache.get(channelId);
   const source = discordHistory({
@@ -149,22 +154,20 @@ export function clientHistory(client: Client) {
     kind: (p) => channel(p)?.type,
     permissions(p) {
       const item = channel(p);
-      const me = item?.guild.members.me;
-      if (!item || !me) return 0n;
-      const permissions = item.permissionsFor(me);
-      if (item.isVoiceBased() && !permissions.has(flags.Connect)) return 0n;
-      return permissions.has(flags.Administrator)
-        ? flags.ViewChannel | flags.ReadMessageHistory | flags.ManageThreads
-        : permissions.bitfield;
+      return item && allowed.has(p.guildId) && ready(p.guildId) && client.isReady()
+        ? permissions(item)
+        : 0n;
     },
   });
   return {
     ...source,
     async threads(p: Place) {
+      if (!source.readable(p)) throw new HistoryDenied();
       const threads = await source.threads(p);
       for (const t of threads) {
         if (channel({ ...p, channelId: t.id })) continue;
         try {
+          if (!source.readable(p)) throw new HistoryDenied();
           await client.channels.fetch(t.id);
         } catch (error) {
           const status = (error as { status?: number })?.status;

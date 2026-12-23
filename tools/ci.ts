@@ -7,7 +7,7 @@ import { command } from "./environment.ts";
 import { readHistory as history } from "./history.ts";
 import { evaluate, impact, linked } from "./policy.ts";
 
-import { reusable } from "./reuse.ts";
+import { previousSuccess } from "./reuse.ts";
 import { suite } from "./suite.ts";
 
 function inspect() {
@@ -62,33 +62,14 @@ function inspect() {
   }
   return impact(files);
 }
-// An edit queues behind the current run. Never look past a failed or cancelled run.
 function passed(repository: string, pr: number, base: string, sha: string) {
-  try {
-    const api = (path: string) =>
-      JSON.parse(command("gh", "api", `repos/${repository}/actions/${path}`));
-    const runs = api(
-      `workflows/pr.yml/runs?event=pull_request&head_sha=${sha}&per_page=10`,
-    ).workflow_runs;
-    const previous = runs.find(
-      (run: { id: number }) => run.id !== Number(process.env.GITHUB_RUN_ID),
-    );
-    if (
-      !previous ||
-      previous.conclusion !== "success" ||
-      previous.status !== "completed" ||
-      previous.head_sha !== sha
-    )
-      return false;
-    const tree = command("git", "rev-parse", "HEAD^{tree}");
-    return reusable(
-      `validated ${pr} ${base} ${sha} ${tree}`,
-      api(`runs/${previous.id}/attempts/${previous.run_attempt}/jobs`).jobs,
-    );
-  } catch {
-    console.warn("検証済みの版を確認できないため再検査します");
-    return false;
-  }
+  const tree = command("git", "rev-parse", "HEAD^{tree}");
+  return previousSuccess(
+    Number(process.env.GITHUB_RUN_NUMBER),
+    sha,
+    `validated ${pr} ${base} ${sha} ${tree}`,
+    (path) => JSON.parse(command("gh", "api", `repos/${repository}/actions/${path}`)),
+  );
 }
 function pnpm(...args: string[]) {
   execFileSync("pnpm", args, { stdio: "inherit" });

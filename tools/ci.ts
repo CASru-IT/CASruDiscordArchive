@@ -142,7 +142,8 @@ if (run.check && coverage) {
 }
 if (coverage && (run.ui || run.integration)) process.env.GHERKIN_COVERAGE = coverage;
 if (run.ui) {
-  if (!run.check) pnpm("--filter", "@casru/api...", "build");
+  if (!run.check)
+    pnpm("exec", "turbo", "run", "build", "--filter=@casru/api", "--cache-dir=.turbo/ci-build");
   if (process.env.CI === "true") pnpm("exec", "playwright", "install", "--with-deps", "chromium");
   pnpm("bdd:gen");
   pnpm("exec", "playwright", "test", "--project=ui", ...run.shard);
@@ -153,7 +154,8 @@ if (run.integration || run.verify) {
     selection.some((dir) => dir.startsWith("packages/") || dir === "apps/api" || dir === "apps/bot")
   ) {
     if (run.integration) {
-      if (!run.check) pnpm("--filter", "@casru/api...", "build");
+      if (!run.check)
+        pnpm("exec", "turbo", "run", "build", "--filter=@casru/api", "--cache-dir=.turbo/ci-build");
       if (!run.ui) pnpm("bdd:gen");
       pnpm("exec", "playwright", "test", "--project=integration", ...run.shard);
     }

@@ -69,3 +69,41 @@ it("アプリ単独は影響先、共通設定や未知のパスは全体を検�
   ])
     expect(impact(files)).toBe("all");
 });
+
+it("資料の許可範囲を限定し削除・設定・未知のパスを軽量化しない", () => {
+  expect(
+    impact([
+      "docs/operations/development.md",
+      "AGENTS.md",
+      ".agents/skills/casru-development/SKILL.md",
+    ]),
+  ).toBe("docs");
+  expect(impact(["README.md", "features/AGENTS.md", "apps/web/AGENTS.md"])).toBe("docs");
+  for (const file of [
+    "docs/task.ts",
+    "unknown.md",
+    ".agents/x.md",
+    ".github/workflows/pr.yml",
+    "docs/test.json",
+  ])
+    expect(impact(["README.md", file])).toBe("all");
+  expect(impact(["docs/new.md"], true)).toBe("all");
+});
+it("予定したすべての担当が1回ずつ成功したときだけ集約する", async () => {
+  const { planned, complete } = await import("./suite.ts");
+  expect(planned("docs")).toEqual(["check"]);
+  const jobs = planned("all").map((s) => ({ name: "validate (" + s + ")", conclusion: "success" }));
+  expect(jobs).toHaveLength(7);
+  expect(complete("all", jobs)).toBe(true);
+  expect(complete("docs", jobs.slice(0, 1))).toBe(true);
+  for (const bad of [
+    [],
+    jobs.slice(1),
+    [...jobs, jobs[0]],
+    ...["skipped", "failure", "cancelled", null].map((conclusion) => [
+      { ...jobs[0], conclusion },
+      ...jobs.slice(1),
+    ]),
+  ])
+    expect(complete("all", bad)).toBe(false);
+});

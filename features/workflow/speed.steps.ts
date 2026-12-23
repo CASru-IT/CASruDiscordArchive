@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { expect } from "@playwright/test";
 import { parse } from "yaml";
+import { planned } from "../../tools/suite.ts";
 import { Then } from "../fixtures.ts";
 
 const {
@@ -23,7 +24,8 @@ Then(
   "通常検査、UIの全分割、使い捨てのDBのシナリオの全分割、保存先の分離検査を並行して実行できる",
   () => {
     const strategy = validate.strategy;
-    expect(strategy?.matrix.suite).toEqual([
+    expect(strategy?.matrix.suite).toContain("fromJSON(needs.plan.outputs.suites)");
+    expect(planned("all")).toEqual([
       "check",
       "ui-1/3",
       "ui-2/3",
@@ -72,11 +74,12 @@ Then("復元と保存に同じ固定版を使い、Node.js 20の警告が出た�
 });
 Then("シナリオの通過結果は、合否を決めずに別の担当がまとめる", async () => {
   const { gherkinSuites } = await import("../../tools/coverage-report.ts");
-  const suites: string[] = validate.strategy.matrix.suite;
+  const suites = planned("all");
   expect(gherkinSuites).toEqual(suites.filter((name) => name !== "dev-verify"));
   expect(coverage.needs).toEqual(["validate"]);
   expect(coverage.if).toContain("always()");
-  expect(gate.needs).toEqual(["validate"]);
+  expect(gate.needs).toEqual(["plan", "validate"]);
+  expect(gate.steps.some((s: Step) => s.run?.includes("tools/aggregate.ts"))).toBe(true);
   const upload = steps.find((s) => s.uses?.startsWith("actions/upload-artifact@"));
   expect(upload?.["continue-on-error"]).toBe(true);
   // Records written by the containers' user are unreadable to the runner until this.

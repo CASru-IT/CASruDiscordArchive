@@ -1,8 +1,10 @@
 import { EventEmitter } from "node:events";
+import { createServer } from "node:http";
 import { HistoryDenied } from "@casru/backfill";
-import { PermissionFlagsBits as bits, ChannelType, type Client, Events } from "discord.js";
+import { PermissionFlagsBits as bits, ChannelType, Client, Events, RESTEvents } from "discord.js";
 import { expect, it, vi } from "vitest";
-import { clientHistory } from "../history/discord.js";
+import { clientHistory, historyTransport } from "../history/discord.js";
+import { connectDiscord } from "./connect.js";
 import { bindGateway } from "./dispatch.js";
 
 const place = { guildId: "1", channelId: "2" };
@@ -95,6 +97,64 @@ it("許可した参加先だけの階層を検出し、ロール変更で閲覧�
   await session?.settled();
   expect(discover).toHaveBeenCalledTimes(2);
   expect(save).not.toHaveBeenCalled();
+});
+
+it("実際の接続設定でSDKが429を再試行する直前にも権限を確認する", async () => {
+  const { client: local, permissions } = fixture();
+  let calls = 0;
+  const server = createServer((_, response) => {
+    calls++;
+    response.writeHead(calls === 1 ? 429 : 200, {
+      "content-type": "application/json",
+      "retry-after": "0.01",
+      "x-ratelimit-remaining": "0",
+      "x-ratelimit-reset-after": "0.01",
+      via: "test",
+    });
+    response.end(calls === 1 ? '{"retry_after":0.01}' : "[]");
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const login = vi.spyOn(Client.prototype, "login").mockImplementation(async function (
+    this: Client,
+  ) {
+    this.emit(Events.ClientReady, this as Client<true>);
+    return "synthetic";
+  });
+  try {
+    const connection = await connectDiscord(
+      new Set(),
+      "synthetic",
+      [],
+      async () => true,
+      async () => {},
+      async () => {},
+      () => {},
+    );
+    try {
+      const real = login.mock.contexts[0] as Client;
+      const address = server.address();
+      if (!address || typeof address === "string") throw Error("試験用ポートなし");
+      expect(real.rest.options.makeRequest).toBe(historyTransport);
+      real.rest.options.api = "http://127.0.0.1:" + address.port;
+      real.rest.setToken("synthetic");
+      real.rest.once(RESTEvents.RateLimited, () => {
+        permissions.bitfield = 0n;
+      });
+      Object.assign(local, { rest: real.rest });
+      const source = clientHistory(local, new Set(["1"]));
+      await expect(source.page(place, "11")).rejects.toBeInstanceOf(HistoryDenied);
+      expect(calls).toBe(1);
+      expect(permissions.bitfield).toBe(0n);
+    } finally {
+      await connection.close();
+    }
+  } finally {
+    login.mockRestore();
+    server.close();
+  }
 });
 
 it("チャンネルをまたぐ一括取得でも直近60秒に最大100件を30回まで要求する", async () => {
@@ -241,6 +301,7 @@ it("公開と参加した非公開の次ページまで列挙し、キャッシ�
     .mockResolvedValueOnce(batch("8"));
   expect((await source.threads(place)).map((t) => t.id).sort()).toEqual(["4", "5", "6", "7", "8"]);
   expect(client.channels.fetch).toHaveBeenCalledTimes(4);
+  expect(performance.now()).toBe(8000);
   expect(get.mock.calls[2]?.[1].query.get("before")).toBe("2020-01-01T00:00:00Z");
   expect(get.mock.calls[4]?.[1].query.get("before")).toBe("7");
   permissions.bitfield |= bits.ManageThreads;

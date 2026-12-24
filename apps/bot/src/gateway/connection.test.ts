@@ -97,6 +97,34 @@ it("許可した参加先だけの階層を検出し、ロール変更で閲覧�
   expect(save).not.toHaveBeenCalled();
 });
 
+it("手動取得の間隔を共有し、429の指定と待機中の権限喪失を反映する", async () => {
+  vi.useFakeTimers();
+  try {
+    const { client, get, permissions } = fixture();
+    const source = clientHistory(client, new Set(["1"]));
+    const times: number[] = [];
+    get.mockImplementation(async () => {
+      times.push(performance.now());
+      if (times.length === 2) throw { status: 429, retry_after: 1.5 };
+      return [];
+    });
+    await source.page(place, "11");
+    await vi.advanceTimersByTimeAsync(300);
+    const next = source.page({ ...place, channelId: "4" }, "10");
+    await vi.advanceTimersByTimeAsync(2500);
+    await next;
+    expect(times).toEqual([0, 1000, 2500]);
+    const denied = expect(source.page(place, "9")).rejects.toBeInstanceOf(HistoryDenied);
+    await vi.advanceTimersByTimeAsync(100);
+    permissions.bitfield = 0n;
+    await vi.advanceTimersByTimeAsync(1000);
+    await denied;
+    expect(get).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("履歴は読める対象に限定し、上限と添付、権限喪失、取得拒否を区別する", async () => {
   const { client, get, permissions, guild } = fixture();
   const source = clientHistory(client, new Set(["1"]));

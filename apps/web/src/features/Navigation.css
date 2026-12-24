@@ -37,11 +37,12 @@
 .discord-image[data-loaded="true"] {
   opacity: 1;
 }
-.avatar b,
+.avatar > span,
 .servers button > svg {
   transition: opacity var(--motion);
 }
-:is(.avatar, .servers button):has(.discord-image[data-loaded="true"]) > :is(b, svg) {
+.avatar:has(.discord-image[data-loaded="true"]) > span,
+.servers button:has(.discord-image[data-loaded="true"]) > svg {
   opacity: 0;
 }
 .servers button:where(:hover) {

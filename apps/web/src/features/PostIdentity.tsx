@@ -13,7 +13,7 @@ const timestamp = new Intl.DateTimeFormat("ja-JP", {
 export function Avatar({ author, avatar }: Pick<Message, "author" | "avatar">) {
   return (
     <span className="avatar" aria-hidden="true">
-      <b>{Array.from(author)[0]}</b>
+      <span>{Array.from(author)[0]}</span>
       <DiscordImage key={avatar} path={avatar} />
     </span>
   );

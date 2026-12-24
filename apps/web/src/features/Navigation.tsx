@@ -212,6 +212,7 @@ export function Channels({
         {children(null).map((node) => {
           if (node.kind !== "category") return branch(node);
           const open = !closed.includes(node.id);
+          const current = open ? undefined : targets.get(node.id);
           return (
             <section key={node.id} className="category-block">
               <div className="category">
@@ -229,11 +230,14 @@ export function Channels({
                   type="button"
                   aria-label={node.name}
                   aria-current={selected.id === node.id}
+                  aria-description={
+                    current ? `配下の手動取得中・期間の${current.periodPercent}%` : undefined
+                  }
                   title={node.name}
                   onClick={() => select(node)}
                 >
                   <span className="truncate">{node.name}</span>
-                  <Period target={open ? undefined : targets.get(node.id)} />
+                  <Period target={current} />
                   <RuleMark rule={node.rule} />
                 </button>
                 <TargetCheck {...checkProps} node={node} />

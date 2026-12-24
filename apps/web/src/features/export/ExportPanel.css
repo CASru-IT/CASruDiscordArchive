@@ -1,5 +1,5 @@
 .export .export-origin {
-  font-size: 11px;
+  font-size: var(--caption-size);
   color: #b8b8bf;
   background: #19191c;
   padding: 4px 7px;
@@ -9,7 +9,7 @@
   list-style: none;
   margin: 12px 0;
   padding: 0;
-  font-size: 12px;
+  font-size: var(--label-size);
   line-height: 1.65;
 }
 .export li {

@@ -56,7 +56,7 @@
   padding: 20px 22px 22px;
 }
 .dialog-body p {
-  font-size: 13px;
+  font-size: var(--control-size);
   line-height: 1.7;
   color: var(--muted);
   text-wrap: pretty;
@@ -69,7 +69,7 @@
 .quiet {
   padding: 8px 12px;
   border-radius: 7px;
-  font-size: 13px;
+  font-size: var(--control-size);
 }
 .quiet:hover {
   background: #18181a;

@@ -77,7 +77,7 @@
   position: absolute;
   left: 51px;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--label-size);
   background: #222;
   color: #efefef;
   border: 1px solid #333;
@@ -93,7 +93,7 @@
 .local {
   margin-left: auto;
   letter-spacing: 0.08em;
-  font-size: 9px;
+  font-size: var(--badge-size);
   font-weight: 600;
   padding: 2px 5px;
   border: 1px solid #313133;
@@ -108,7 +108,7 @@
 .category {
   gap: 2px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--label-size);
   font-weight: 500;
   margin-bottom: 4px;
 }
@@ -116,7 +116,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  height: 25px;
+  min-height: 28px;
 }
 .category button:first-child {
   width: 20px;
@@ -141,7 +141,7 @@
 }
 .tree-row {
   border-radius: 7px;
-  height: 35px;
+  min-height: 38px;
   padding: 0 11px;
   color: #a7a7ad;
   width: 100%;
@@ -153,7 +153,7 @@
 }
 .tree-row.thread {
   padding-left: 31px;
-  font-size: 13px;
+  font-size: var(--control-size);
 }
 .tree-row:hover {
   background: #101010;
@@ -171,7 +171,7 @@
 .channels footer {
   border-top: 1px solid var(--line);
   padding: 14px 16px;
-  font-size: 13px;
+  font-size: var(--control-size);
 }
 .channels .capacity {
   flex: none;
@@ -180,8 +180,8 @@
   align-items: center;
   gap: 4px 8px;
   padding: 12px 16px;
-  font-size: 12px;
-  line-height: 18px;
+  font-size: var(--label-size);
+  line-height: 1.45;
   color: var(--muted);
   transition:
     color var(--swap),

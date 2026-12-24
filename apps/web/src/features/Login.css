@@ -19,7 +19,7 @@
 .wordmark {
   top: 26px;
   left: 32px;
-  font-size: 16px;
+  font-size: var(--heading-size);
 }
 .wordmark img {
   width: 24px;
@@ -33,7 +33,7 @@
 .env {
   bottom: 26px;
   left: 32px;
-  font-size: 12px;
+  font-size: var(--label-size);
 }
 .login form {
   width: 352px;
@@ -41,10 +41,10 @@
 .login h1 {
   margin: 20px 0 8px;
   letter-spacing: -0.035em;
-  font-size: 23px;
+  font-size: var(--title-size);
 }
 .login p {
-  font-size: 13px;
+  font-size: var(--control-size);
   color: var(--muted);
 }
 .login .text-field {
@@ -54,7 +54,7 @@
   width: 100%;
   margin-top: 14px;
   height: 42px;
-  font-size: 14px;
+  font-size: var(--body-size);
 }
 .login .primary svg {
   width: 16px;
@@ -62,7 +62,7 @@
 .error {
   margin-top: 12px;
   height: 20px;
-  font-size: 13px;
+  font-size: var(--control-size);
   color: #ef9994;
 }
 .login .error {

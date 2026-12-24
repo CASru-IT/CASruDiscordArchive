@@ -2,7 +2,7 @@
   display: grid;
   gap: 8px;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--control-size);
 }
 .text-field label {
   font-weight: 500;
@@ -42,7 +42,7 @@
   outline: none;
   background: transparent;
   color: #eeeeef;
-  font-size: 14px;
+  font-size: var(--body-size);
   caret-color: #eee;
   font-variant-numeric: tabular-nums;
 }
@@ -51,16 +51,16 @@
 }
 .field-surface input::placeholder {
   color: #83838a;
-  font-size: 13px;
+  font-size: var(--control-size);
 }
 .field-surface > span {
-  font-size: 12px;
+  font-size: var(--label-size);
   font-weight: 500;
 }
 .field-hint {
-  font-size: 12px;
-  line-height: 18px;
-  min-height: 18px;
+  font-size: var(--label-size);
+  line-height: 1.5;
+  min-height: 1.5em;
   color: var(--muted);
   transition: color var(--motion);
 }

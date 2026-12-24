@@ -52,7 +52,7 @@ article[data-highlighted="true"] .post-actions {
   padding: 4px 7px;
   border-radius: 6px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--label-size);
 }
 .reference {
   margin-top: 4px;
@@ -78,7 +78,7 @@ article[data-highlighted="true"] .post-actions {
   border: 1px solid #313133;
   border-radius: 8px;
   padding: 11px 12px;
-  font-size: 13px;
+  font-size: var(--control-size);
   transition:
     outline-color var(--motion),
     background-color var(--motion),
@@ -106,7 +106,7 @@ a.file-line:hover {
   min-height: 34px;
   border-top: 1px solid var(--line);
   padding-top: 14px;
-  font-size: 12px;
+  font-size: var(--label-size);
   color: var(--muted);
 }
 .policy-status,
@@ -161,7 +161,7 @@ a.file-line:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--label-size);
 }
 .version-title time {
   margin: 0;
@@ -172,7 +172,7 @@ a.file-line:hover {
   color: #cacacc;
   overflow-wrap: anywhere;
   margin-top: 6px;
-  font-size: 14px;
+  font-size: var(--body-size);
 }
 .file-line {
   margin-top: 10px;
@@ -183,7 +183,7 @@ a.file-line:hover {
 }
 .file-line small {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--label-size);
   white-space: nowrap;
 }
 
@@ -196,7 +196,7 @@ a.file-line:hover {
   margin-bottom: 16px;
 }
 .erase-preview > :where(b) {
-  font-size: 13px;
+  font-size: var(--control-size);
 }
 .erase-choices {
   margin-top: 16px;
@@ -205,7 +205,7 @@ a.file-line:hover {
   padding: 12px 14px;
 }
 .erase-choices .choice small {
-  font-size: 12px;
+  font-size: var(--label-size);
 }
 .primary.danger {
   width: 210px;

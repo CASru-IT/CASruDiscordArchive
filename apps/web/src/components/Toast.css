@@ -13,7 +13,7 @@
   background: #151517;
   border: 1px solid #37373a;
   box-shadow: 0 8px 24px #0007;
-  font-size: 13px;
+  font-size: var(--control-size);
   line-height: 20px;
   pointer-events: none;
   transform: translate(-50%, 0);

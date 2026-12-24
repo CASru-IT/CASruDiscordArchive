@@ -13,9 +13,14 @@
 
 :root {
   color-scheme: dark;
-  font-family:
-    Inter, -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
-  font-size: 14px;
+  font-family: system-ui, sans-serif;
+  --badge-size: 0.75rem;
+  --caption-size: 0.8125rem;
+  --label-size: 0.875rem;
+  --control-size: 0.9375rem;
+  --body-size: 1rem;
+  --heading-size: 1.125rem;
+  --title-size: 1.5rem;
   background: #000;
   color: #c8c8ca;
   --line: #232325;
@@ -23,7 +28,7 @@
   --motion: 120ms ease-out;
   --swap: 160ms linear;
   --panel: 160ms cubic-bezier(0.2, 0.7, 0.25, 1);
-  --width: clamp(280px, 23vw, 320px);
+  --width: clamp(300px, 24vw, 360px);
 }
 * {
   scrollbar-color: #38383a transparent;
@@ -105,7 +110,7 @@ b {
   background: #eee;
   color: #101010;
   border-radius: 7px;
-  font-size: 13px;
+  font-size: var(--control-size);
   font-weight: 600;
   padding: 9px 14px;
 }
@@ -190,10 +195,10 @@ header {
   color: #999;
 }
 header h1 {
-  font-size: 16px;
+  font-size: var(--heading-size);
 }
 header h2 {
-  font-size: 14px;
+  font-size: var(--body-size);
 }
 :where(.loading) button {
   text-decoration: underline;
@@ -220,7 +225,7 @@ header button:hover,
   min-height: 36px;
   gap: 10px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--label-size);
 }
 .page-edge button {
   color: #eee;
@@ -295,7 +300,7 @@ i.exclude,
 .settings p {
   color: var(--muted);
   line-height: 1.75;
-  font-size: 13px;
+  font-size: var(--control-size);
   overflow-wrap: anywhere;
 }
 @media (prefers-reduced-motion: reduce) {

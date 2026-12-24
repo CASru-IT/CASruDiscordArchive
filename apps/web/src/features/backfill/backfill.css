@@ -34,9 +34,9 @@
   border-radius: 7px;
   margin: 0;
   width: 100%;
-  height: 27px;
+  min-height: 30px;
   font-weight: 500;
-  font-size: 12px;
+  font-size: var(--label-size);
 }
 .management-mode button:is([aria-pressed="true"], :hover) {
   color: #f2f2f2;
@@ -165,10 +165,10 @@
 }
 .target-summary {
   min-height: 27px;
-  font-size: 13px;
+  font-size: var(--control-size);
 }
 :is(.manual, .export) .subtle {
-  font-size: 11px;
+  font-size: var(--caption-size);
   color: #a8a8ac;
   padding: 5px;
   border-radius: 6px;
@@ -201,7 +201,7 @@
 .report {
   padding: 9px 0;
   border-bottom: 1px solid var(--line);
-  font-size: 12px;
+  font-size: var(--label-size);
   font-variant-numeric: tabular-nums;
 }
 .report:last-child {
@@ -230,7 +230,7 @@
 .report time,
 .report small {
   display: block;
-  font-size: 11px;
+  font-size: var(--caption-size);
   color: var(--muted);
   line-height: 1.65;
 }
@@ -263,9 +263,9 @@
   flex: none;
   align-items: center;
   justify-content: space-between;
-  width: 54px;
+  width: calc(4ch + 24px);
   font-variant-numeric: tabular-nums;
-  font-size: 11px;
+  font-size: var(--caption-size);
   color: var(--muted);
   transition:
     width var(--motion),
@@ -316,7 +316,7 @@
   top: calc(50% - 8px);
 }
 .tree-row .period[data-state] {
-  width: 31px;
+  width: 4ch;
   justify-content: flex-end;
 }
 .tree-row .period > .crossfade,
@@ -333,7 +333,7 @@
   border-radius: 7px;
   width: 100%;
   color: #eee;
-  font-size: 12px;
+  font-size: var(--label-size);
   margin: 6px 0;
 }
 .report .action:disabled {

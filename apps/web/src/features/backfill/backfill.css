@@ -317,7 +317,7 @@
   pointer-events: none;
 }
 .row-status > svg.lucide-pause {
-  color: #f2c454;
+  color: #ad945d;
 }
 .row-status .period {
   flex-direction: row-reverse;

@@ -97,6 +97,23 @@ it("許可した参加先だけの階層を検出し、ロール変更で閲覧�
   expect(save).not.toHaveBeenCalled();
 });
 
+it("429の待機中は別の要求も送らない", async () => {
+  vi.useFakeTimers();
+  try {
+    const { client, get } = fixture();
+    const source = clientHistory(client, new Set(["1"]));
+    get.mockRejectedValueOnce({ status: 429, retry_after: 3 }).mockResolvedValue([]);
+    const pages = Promise.all([source.page(place, "11"), source.page(place, "9")]);
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(get).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1001);
+    await pages;
+    expect(get).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("手動取得の間隔を共有し、429の指定と待機中の権限喪失を反映する", async () => {
   vi.useFakeTimers();
   try {

@@ -145,7 +145,54 @@ function covered(targets: VerificationTarget[], head: string, proof: Verificatio
   return [...remaining.values()].every((t) => !t.paths.size);
 }
 
+const checks = {
+  specification: "仕様から導いた期待結果",
+  expectations: "期待値の変更",
+  reproduction: "修正前の失敗再現",
+  boundaries: "境界値と異常系",
+  mutation: "不具合を戻したときの検出",
+  regression: "既存試験の検証力",
+};
+type Finding = { sha: string } & Record<keyof typeof checks, string>;
+type Additional = Target & {
+  reviewer: string;
+  decision: "approve" | "hold";
+  unresolved: number;
+  findings: Finding[];
+};
+function independent(review: Review, gate: Gate) {
+  const extra = review.additional;
+  const required = new Set(gate.targets.filter((t) => t.mixed).map((t) => t.sha));
+  if (!required.size) return extra === undefined;
+  if (
+    !extra ||
+    extra.pr !== gate.pr ||
+    extra.sha !== gate.sha ||
+    extra.decision !== "approve" ||
+    extra.unresolved !== 0
+  )
+    return false;
+  const names = [review.implementer, review.reviewer, extra.reviewer];
+  if (
+    !names.every(present) ||
+    new Set(names.map((n) => n?.normalize("NFKC").trim().toLowerCase())).size !== 3
+  )
+    return false;
+  return (
+    Array.isArray(extra.findings) &&
+    extra.findings.length === required.size &&
+    extra.findings.every(
+      (f: Finding) =>
+        f &&
+        required.delete(f.sha) &&
+        (Object.keys(checks) as (keyof typeof checks)[]).every((key) => present(f[key])),
+    ) &&
+    !required.size
+  );
+}
 export type Review = Target & {
+  implementer?: string;
+  additional?: Additional;
   verification?: Verification[];
   existing?: Evidence[];
   branch: string;
@@ -176,6 +223,7 @@ export function eligible(review: Review, gate: Gate) {
     !/^[a-f0-9]{40}$/.test(review.sha) ||
     !gate.checked ||
     !covered(gate.targets, gate.sha, review.verification) ||
+    !independent(review, gate) ||
     !verified(gate.existing, review.existing) ||
     gate.pending ||
     review.decision !== "approve" ||
@@ -207,6 +255,20 @@ export function record(review: Review) {
     `対象 #${review.pr} · \`${review.sha}\``,
     `判断者　${review.reviewer}`,
     `承認理由　${review.reason}`,
+    ...(review.additional
+      ? [
+          "## テストと実装の混在に対する追加独立レビュー",
+          `実装担当　${review.implementer}　追加確認者　${review.additional.reviewer}　承認・未解決なし`,
+          ...review.additional.findings.map((f) =>
+            [
+              `混在コミット　${f.sha}`,
+              ...Object.entries(checks).map(
+                ([key, label]) => `${label}　${f[key as keyof typeof checks]}`,
+              ),
+            ].join("\n\n"),
+          ),
+        ]
+      : []),
     ...(review.verification ?? []).map((v) =>
       [
         `検証 ${v.method} · \`${v.parent}\` → \`${v.sha}\` · ${v.files.join("、")}`,

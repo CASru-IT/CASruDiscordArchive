@@ -247,10 +247,6 @@ i {
     transform var(--motion);
   border-radius: 50%;
 }
-i.inherit {
-  opacity: 0;
-  transform: scale(0.4);
-}
 .capture-status {
   display: inline-flex;
   min-width: calc(5em + 13px);
@@ -287,11 +283,9 @@ i.inherit {
   overflow: hidden;
   min-height: 0;
 }
-i.include,
 .included i {
   background: #6bd5a7;
 }
-i.exclude,
 .excluded i,
 .denied i {
   background: #daab6d;

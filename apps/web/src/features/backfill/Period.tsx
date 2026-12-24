@@ -1,7 +1,7 @@
 import type { Guild, Job } from "@casru/api-client";
 import { CrossfadeText } from "../../components/CrossfadeText";
 
-type Target = Job["targets"][number];
+export type Target = Job["targets"][number];
 export function activeTargets(jobs: Job[], guild: Guild) {
   const result = new Map<string, Target>();
   const nodes = new Map(guild.nodes.map((n) => [n.id, n]));

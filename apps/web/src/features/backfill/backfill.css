@@ -292,36 +292,40 @@
   margin-left: -9px;
   pointer-events: none;
 }
-.category .period[aria-hidden="true"] {
-  margin-left: -7px;
-}
-.tree-row {
-  position: relative;
-  --leading: 11px;
-  padding-left: var(--leading);
-}
-.tree-row.thread {
-  --leading: 31px;
-}
-.tree-row > svg:first-child {
+.channels .tree-row > svg:first-child {
   flex: none;
+}
+.row-status {
+  display: grid;
+  flex: none;
+  align-items: center;
+  justify-items: end;
+  min-width: 16px;
+}
+.category .row-status {
+  /* The category already has a 9px gap before its checkbox. */
+  margin-right: 2px;
+}
+.row-status > * {
+  grid-area: 1 / 1;
+}
+.row-status > svg[data-visible] {
   transition: opacity var(--motion);
 }
-.tree-row:has(.period[data-state]) > svg:first-child {
+.row-status > svg[data-visible="false"] {
   opacity: 0;
+  pointer-events: none;
 }
-.tree-row .period > svg {
-  position: absolute;
-  left: var(--leading);
-  top: calc(50% - 8px);
+.row-status > svg.lucide-pause {
+  color: #f2c454;
 }
-.tree-row .period[data-state] {
-  width: 4ch;
-  justify-content: flex-end;
-}
-.tree-row .period > .crossfade,
-.category .period {
+.row-status .period {
+  flex-direction: row-reverse;
   overflow: hidden;
+}
+.row-status .period[aria-hidden="true"] {
+  width: 16px;
+  margin: 0;
 }
 .period-line > .crossfade {
   min-width: 0;

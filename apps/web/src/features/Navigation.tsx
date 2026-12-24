@@ -11,13 +11,15 @@ import {
   LogOut,
   MessagesSquare,
   Orbit,
+  Pause,
   ShieldCheck,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type Capacity } from "../client";
 import { CrossfadeText } from "../components/CrossfadeText";
 import { useBackfill } from "./backfill/Backfill";
-import { activeTargets, Period } from "./backfill/Period";
+import { activeTargets, Period, type Target } from "./backfill/Period";
+import { captureNames } from "./CaptureStatus";
 import { DiscordImage } from "./DiscordImage";
 import { useExport } from "./export/ExportContext";
 import { TargetCheck as ControlledTargetCheck } from "./TargetCheck";
@@ -94,15 +96,29 @@ export function Servers({
   );
 }
 
-function RuleMark({ rule }: { rule: Channel["rule"] }) {
+function RowStatus({ node, target }: { node: Channel; target: Target | undefined }) {
+  const locked = !node.accessible || node.decision === "denied";
   return (
-    <i
-      className={rule}
-      role="img"
-      aria-hidden={rule === "inherit"}
-      aria-label={rule === "include" ? "例外" : "除外"}
-    />
+    <span
+      className="row-status"
+      aria-hidden="true"
+      title={target ? undefined : captureNames[locked ? "denied" : node.decision]}
+    >
+      <Period target={target} />
+      <LockKeyhole size={14} data-visible={!target && locked} />
+      <Pause
+        size={15}
+        fill="currentColor"
+        strokeWidth={1}
+        data-visible={!target && !locked && node.decision !== "included"}
+      />
+    </span>
   );
+}
+
+function description(node: Channel, target: Target | undefined) {
+  if (!target) return captureNames[node.accessible ? node.decision : "denied"];
+  return `${node.kind === "category" ? "配下の" : ""}手動取得中・期間の${target.periodPercent}%`;
 }
 
 function TargetCheck({
@@ -175,16 +191,11 @@ export function Channels({
           aria-current={node.id === selected.id}
           aria-label={node.name}
           title={node.name}
-          aria-description={target ? `手動取得中・期間の${target.periodPercent}%` : undefined}
+          aria-description={description(node, target)}
         >
           <Icon size={17} />
           <span className="truncate">{node.name}</span>
-          <Period target={target} />
-          {!node.accessible ? (
-            <LockKeyhole size={13} aria-label="権限なし" />
-          ) : (
-            <RuleMark rule={node.rule} />
-          )}
+          <RowStatus node={node} target={target} />
         </button>
         <TargetCheck {...checkProps} node={node} />
       </div>
@@ -230,15 +241,12 @@ export function Channels({
                   type="button"
                   aria-label={node.name}
                   aria-current={selected.id === node.id}
-                  aria-description={
-                    current ? `配下の手動取得中・期間の${current.periodPercent}%` : undefined
-                  }
+                  aria-description={description(node, current)}
                   title={node.name}
                   onClick={() => select(node)}
                 >
                   <span className="truncate">{node.name}</span>
-                  <Period target={current} />
-                  <RuleMark rule={node.rule} />
+                  <RowStatus node={node} target={current} />
                 </button>
                 <TargetCheck {...checkProps} node={node} />
               </div>

@@ -1,4 +1,3 @@
-import { setTimeout as delay } from "node:timers/promises";
 import { HistoryDenied, type HistorySource, type Place, type Thread } from "@casru/backfill";
 import {
   type APIMessage,
@@ -12,7 +11,7 @@ import { permissions } from "../gateway/discovery.js";
 import { access, normalize, retryAfter } from "../gateway/normalize.js";
 
 export type Lookup = {
-  get(path: `/${string}`, params?: URLSearchParams): Promise<unknown>;
+  get(path: `/${string}`, params: URLSearchParams | undefined, place: Place): Promise<unknown>;
   permissions(place: Place): bigint;
   intent: boolean;
   wait(ms: number): Promise<void>;
@@ -57,7 +56,7 @@ export function discordHistory(lookup: Lookup): HistorySource {
     for (;;) {
       if (!readable(p)) throw new HistoryDenied();
       try {
-        const result = await lookup.get(path, params);
+        const result = await lookup.get(path, params, p);
         if (!readable(p)) throw new HistoryDenied();
         return result;
       } catch (error) {
@@ -148,9 +147,29 @@ export function clientHistory(
 ) {
   const channel = ({ guildId, channelId }: Place) =>
     client.guilds.cache.get(guildId)?.channels.cache.get(channelId);
-  const source = discordHistory({
+  const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  let nextAt = 0;
+  let queue = Promise.resolve();
+  function request(p: Place, send: () => Promise<unknown>) {
+    const result = queue.then(async () => {
+      const remaining = Math.ceil(nextAt - performance.now());
+      if (remaining > 0) await delay(remaining);
+      if (!source.readable(p)) throw new HistoryDenied();
+      try {
+        return await send();
+      } finally {
+        nextAt = performance.now() + 1000;
+      }
+    });
+    queue = result.then(
+      () => {},
+      () => {},
+    );
+    return result;
+  }
+  const source: HistorySource = discordHistory({
     intent: client.options.intents.has(GatewayIntentBits.MessageContent),
-    get: (path, query) => client.rest.get(path, query ? { query } : {}),
+    get: (path, query, p) => request(p, () => client.rest.get(path, query ? { query } : {})),
     wait: (ms) => delay(ms),
     kind: (p) => channel(p)?.type,
     permissions(p) {
@@ -170,7 +189,7 @@ export function clientHistory(
         if (channel({ ...p, channelId: t.id })) continue;
         try {
           if (!source.readable(p)) throw new HistoryDenied();
-          await client.channels.fetch(t.id);
+          await request(p, () => client.channels.fetch(t.id));
         } catch (error) {
           const status = (error as { status?: number })?.status;
           if (status !== 403 && status !== 404) throw error;

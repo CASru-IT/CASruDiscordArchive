@@ -125,7 +125,14 @@ it("手動取得の間隔を共有し、429の指定と待機中の権限喪失�
   }
 });
 
-it("履歴は読める対象に限定し、上限と添付、権限喪失、取得拒否を区別する", async () => {
+it("履歴は読める対象に限定し、上限と添付、権限喪失、取得拒否を区別する", async ({
+  onTestFinished,
+}) => {
+  vi.useFakeTimers();
+  vi.setTimerTickMode("nextTimerAsync");
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const { client, get, permissions, guild } = fixture();
   const source = clientHistory(client, new Set(["1"]));
   const denied = clientHistory(client, new Set());
@@ -166,7 +173,14 @@ it("履歴は読める対象に限定し、上限と添付、権限喪失、取�
   expect(get).toHaveBeenCalledTimes(3);
 });
 
-it("公開と参加した非公開の次ページまで列挙し、キャッシュにないスレッドを確認する", async () => {
+it("公開と参加した非公開の次ページまで列挙し、キャッシュにないスレッドを確認する", async ({
+  onTestFinished,
+}) => {
+  vi.useFakeTimers();
+  vi.setTimerTickMode("nextTimerAsync");
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const { client, get, permissions } = fixture();
   const source = clientHistory(client, new Set(["1"]));
   const batch = (id: string, has_more = false) => ({

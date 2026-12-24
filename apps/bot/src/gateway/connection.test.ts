@@ -97,6 +97,28 @@ it("許可した参加先だけの階層を検出し、ロール変更で閲覧�
   expect(save).not.toHaveBeenCalled();
 });
 
+it("チャンネルをまたぐ一括取得でも直近60秒に最大100件を30回まで要求する", async () => {
+  vi.useFakeTimers();
+  try {
+    const { client, get } = fixture();
+    const source = clientHistory(client, new Set(["1"]));
+    get.mockResolvedValue([]);
+    const pages = Promise.all(
+      Array.from({ length: 31 }, (_, i) =>
+        source.page({ ...place, channelId: i % 2 ? "4" : "2" }, String(100 - i)),
+      ),
+    );
+    await vi.advanceTimersByTimeAsync(59999);
+    expect(get).toHaveBeenCalledTimes(30);
+    expect(get.mock.calls.every(([, options]) => options.query.get("limit") === "100")).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    await pages;
+    expect(get).toHaveBeenCalledTimes(31);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("429の待機中は別の要求も送らない", async () => {
   vi.useFakeTimers();
   try {
@@ -106,7 +128,7 @@ it("429の待機中は別の要求も送らない", async () => {
     const pages = Promise.all([source.page(place, "11"), source.page(place, "9")]);
     await vi.advanceTimersByTimeAsync(2999);
     expect(get).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(1001);
+    await vi.advanceTimersByTimeAsync(2001);
     await pages;
     expect(get).toHaveBeenCalledTimes(3);
   } finally {
@@ -122,19 +144,19 @@ it("手動取得の間隔を共有し、429の指定と待機中の権限喪失�
     const times: number[] = [];
     get.mockImplementation(async () => {
       times.push(performance.now());
-      if (times.length === 2) throw { status: 429, retry_after: 1.5 };
+      if (times.length === 2) throw { status: 429, retry_after: 2.5 };
       return [];
     });
     await source.page(place, "11");
     await vi.advanceTimersByTimeAsync(300);
     const next = source.page({ ...place, channelId: "4" }, "10");
-    await vi.advanceTimersByTimeAsync(2500);
+    await vi.advanceTimersByTimeAsync(4500);
     await next;
-    expect(times).toEqual([0, 1000, 2500]);
+    expect(times).toEqual([0, 2000, 4500]);
     const denied = expect(source.page(place, "9")).rejects.toBeInstanceOf(HistoryDenied);
     await vi.advanceTimersByTimeAsync(100);
     permissions.bitfield = 0n;
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(2000);
     await denied;
     expect(get).toHaveBeenCalledTimes(3);
   } finally {

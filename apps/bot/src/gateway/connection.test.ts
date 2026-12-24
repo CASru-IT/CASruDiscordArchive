@@ -1,8 +1,10 @@
 import { EventEmitter } from "node:events";
+import { createServer } from "node:http";
 import { HistoryDenied } from "@casru/backfill";
-import { PermissionFlagsBits as bits, ChannelType, type Client, Events } from "discord.js";
+import { PermissionFlagsBits as bits, ChannelType, Client, Events, RESTEvents } from "discord.js";
 import { expect, it, vi } from "vitest";
-import { clientHistory } from "../history/discord.js";
+import { clientHistory, historyTransport } from "../history/discord.js";
+import { connectDiscord } from "./connect.js";
 import { bindGateway } from "./dispatch.js";
 
 const place = { guildId: "1", channelId: "2" };
@@ -97,7 +99,139 @@ it("許可した参加先だけの階層を検出し、ロール変更で閲覧�
   expect(save).not.toHaveBeenCalled();
 });
 
-it("履歴は読める対象に限定し、上限と添付、権限喪失、取得拒否を区別する", async () => {
+it("実際の接続設定でSDKが429を再試行する直前にも権限を確認する", async () => {
+  const { client: local, permissions } = fixture();
+  let calls = 0;
+  const server = createServer((_, response) => {
+    calls++;
+    response.writeHead(calls === 1 ? 429 : 200, {
+      "content-type": "application/json",
+      "retry-after": "0.01",
+      "x-ratelimit-remaining": "0",
+      "x-ratelimit-reset-after": "0.01",
+      via: "test",
+    });
+    response.end(calls === 1 ? '{"retry_after":0.01}' : "[]");
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const login = vi.spyOn(Client.prototype, "login").mockImplementation(async function (
+    this: Client,
+  ) {
+    this.emit(Events.ClientReady, this as Client<true>);
+    return "synthetic";
+  });
+  try {
+    const connection = await connectDiscord(
+      new Set(),
+      "synthetic",
+      [],
+      async () => true,
+      async () => {},
+      async () => {},
+      () => {},
+    );
+    try {
+      const real = login.mock.contexts[0] as Client;
+      const address = server.address();
+      if (!address || typeof address === "string") throw Error("試験用ポートなし");
+      expect(real.rest.options.makeRequest).toBe(historyTransport);
+      real.rest.options.api = "http://127.0.0.1:" + address.port;
+      real.rest.setToken("synthetic");
+      real.rest.once(RESTEvents.RateLimited, () => {
+        permissions.bitfield = 0n;
+      });
+      Object.assign(local, { rest: real.rest });
+      const source = clientHistory(local, new Set(["1"]));
+      await expect(source.page(place, "11")).rejects.toBeInstanceOf(HistoryDenied);
+      expect(calls).toBe(1);
+      expect(permissions.bitfield).toBe(0n);
+    } finally {
+      await connection.close();
+    }
+  } finally {
+    login.mockRestore();
+    server.close();
+  }
+});
+
+it("チャンネルをまたぐ一括取得でも直近60秒に最大100件を30回まで要求する", async () => {
+  vi.useFakeTimers();
+  try {
+    const { client, get } = fixture();
+    const source = clientHistory(client, new Set(["1"]));
+    get.mockResolvedValue([]);
+    const pages = Promise.all(
+      Array.from({ length: 31 }, (_, i) =>
+        source.page({ ...place, channelId: i % 2 ? "4" : "2" }, String(100 - i)),
+      ),
+    );
+    await vi.advanceTimersByTimeAsync(59999);
+    expect(get).toHaveBeenCalledTimes(30);
+    expect(get.mock.calls.every(([, options]) => options.query.get("limit") === "100")).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    await pages;
+    expect(get).toHaveBeenCalledTimes(31);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("429の待機中は別の要求も送らない", async () => {
+  vi.useFakeTimers();
+  try {
+    const { client, get } = fixture();
+    const source = clientHistory(client, new Set(["1"]));
+    get.mockRejectedValueOnce({ status: 429, retry_after: 3 }).mockResolvedValue([]);
+    const pages = Promise.all([source.page(place, "11"), source.page(place, "9")]);
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(get).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2001);
+    await pages;
+    expect(get).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("手動取得の間隔を共有し、429の指定と待機中の権限喪失を反映する", async () => {
+  vi.useFakeTimers();
+  try {
+    const { client, get, permissions } = fixture();
+    const source = clientHistory(client, new Set(["1"]));
+    const times: number[] = [];
+    get.mockImplementation(async () => {
+      times.push(performance.now());
+      if (times.length === 2) throw { status: 429, retry_after: 2.5 };
+      return [];
+    });
+    await source.page(place, "11");
+    await vi.advanceTimersByTimeAsync(300);
+    const next = source.page({ ...place, channelId: "4" }, "10");
+    await vi.advanceTimersByTimeAsync(4500);
+    await next;
+    expect(times).toEqual([0, 2000, 4500]);
+    const denied = expect(source.page(place, "9")).rejects.toBeInstanceOf(HistoryDenied);
+    await vi.advanceTimersByTimeAsync(100);
+    permissions.bitfield = 0n;
+    await vi.advanceTimersByTimeAsync(2000);
+    await denied;
+    expect(get).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("履歴は読める対象に限定し、上限と添付、権限喪失、取得拒否を区別する", async ({
+  onTestFinished,
+}) => {
+  vi.useFakeTimers();
+  vi.setTimerTickMode("nextTimerAsync");
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const { client, get, permissions, guild } = fixture();
   const source = clientHistory(client, new Set(["1"]));
   const denied = clientHistory(client, new Set());
@@ -138,7 +272,14 @@ it("履歴は読める対象に限定し、上限と添付、権限喪失、取�
   expect(get).toHaveBeenCalledTimes(3);
 });
 
-it("公開と参加した非公開の次ページまで列挙し、キャッシュにないスレッドを確認する", async () => {
+it("公開と参加した非公開の次ページまで列挙し、キャッシュにないスレッドを確認する", async ({
+  onTestFinished,
+}) => {
+  vi.useFakeTimers();
+  vi.setTimerTickMode("nextTimerAsync");
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const { client, get, permissions } = fixture();
   const source = clientHistory(client, new Set(["1"]));
   const batch = (id: string, has_more = false) => ({
@@ -160,6 +301,7 @@ it("公開と参加した非公開の次ページまで列挙し、キャッシ�
     .mockResolvedValueOnce(batch("8"));
   expect((await source.threads(place)).map((t) => t.id).sort()).toEqual(["4", "5", "6", "7", "8"]);
   expect(client.channels.fetch).toHaveBeenCalledTimes(4);
+  expect(performance.now()).toBe(8000);
   expect(get.mock.calls[2]?.[1].query.get("before")).toBe("2020-01-01T00:00:00Z");
   expect(get.mock.calls[4]?.[1].query.get("before")).toBe("7");
   permissions.bitfield |= bits.ManageThreads;

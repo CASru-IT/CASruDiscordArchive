@@ -1,9 +1,10 @@
-import { setTimeout as delay } from "node:timers/promises";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { HistoryDenied, type HistorySource, type Place, type Thread } from "@casru/backfill";
 import {
   type APIMessage,
   ChannelType,
   type Client,
+  DefaultRestOptions,
   PermissionFlagsBits as flags,
   GatewayIntentBits,
   Routes,
@@ -11,8 +12,23 @@ import {
 import { permissions } from "../gateway/discovery.js";
 import { access, normalize, retryAfter } from "../gateway/normalize.js";
 
+const pageSize = 100;
+const messagesPerMinute = 3000;
+const pageInterval = Math.ceil(60000 / Math.floor(messagesPerMinute / pageSize));
+
+// discord.js may retry inside a single REST call. Check again before each network attempt.
+const beforeAttempt = new AsyncLocalStorage<() => Promise<() => void>>();
+export const historyTransport: typeof DefaultRestOptions.makeRequest = async (url, init) => {
+  const finished = await beforeAttempt.getStore()?.();
+  try {
+    return await DefaultRestOptions.makeRequest(url, init);
+  } finally {
+    finished?.();
+  }
+};
+
 export type Lookup = {
-  get(path: `/${string}`, params?: URLSearchParams): Promise<unknown>;
+  get(path: `/${string}`, params: URLSearchParams | undefined, place: Place): Promise<unknown>;
   permissions(place: Place): bigint;
   intent: boolean;
   wait(ms: number): Promise<void>;
@@ -51,26 +67,31 @@ function message(raw: APIMessage, place: Place) {
   return post;
 }
 
+function retryDelay(error: unknown) {
+  const e = error as {
+    status?: number;
+    retry_after?: number;
+    rawError?: { retry_after?: number };
+  };
+  return retryAfter({
+    status: e?.status ?? 0,
+    retry_after: e?.retry_after ?? e?.rawError?.retry_after ?? Number.NaN,
+  });
+}
+
 export function discordHistory(lookup: Lookup): HistorySource {
   const readable = (p: Place) => access(lookup.permissions(p), lookup.intent, "manual");
   async function get(p: Place, path: `/${string}`, params?: URLSearchParams) {
     for (;;) {
       if (!readable(p)) throw new HistoryDenied();
       try {
-        const result = await lookup.get(path, params);
+        const result = await lookup.get(path, params, p);
         if (!readable(p)) throw new HistoryDenied();
         return result;
       } catch (error) {
-        const e = error as {
-          status?: number;
-          retry_after?: number;
-          rawError?: { retry_after?: number };
-        };
+        const e = error as { status?: number };
         if (e?.status === 403 || e?.status === 404) throw new HistoryDenied();
-        const wait = retryAfter({
-          status: e?.status ?? 0,
-          retry_after: e?.retry_after ?? e?.rawError?.retry_after ?? Number.NaN,
-        });
+        const wait = retryDelay(e);
         if (wait === null) throw error;
         await lookup.wait(wait);
       }
@@ -85,7 +106,7 @@ export function discordHistory(lookup: Lookup): HistorySource {
       const rows = await get(
         p,
         Routes.channelMessages(p.channelId),
-        new URLSearchParams({ before, limit: "100" }),
+        new URLSearchParams({ before, limit: String(pageSize) }),
       );
       if (!Array.isArray(rows)) throw Error("履歴の応答が不正です");
       return rows.map((row) => message(row, p));
@@ -148,9 +169,47 @@ export function clientHistory(
 ) {
   const channel = ({ guildId, channelId }: Place) =>
     client.guilds.cache.get(guildId)?.channels.cache.get(channelId);
-  const source = discordHistory({
+  const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  let nextAt = 0;
+  let queue = Promise.resolve();
+  function request(p: Place, send: () => Promise<unknown>, interval = 1000) {
+    const result = queue.then(async () => {
+      async function readyToSend() {
+        while (performance.now() < nextAt) await delay(Math.ceil(nextAt - performance.now()));
+        if (!source.readable(p)) throw new HistoryDenied();
+      }
+      for (;;) {
+        await readyToSend();
+        try {
+          return await beforeAttempt.run(async () => {
+            await readyToSend();
+            return () => {
+              nextAt = performance.now() + interval;
+            };
+          }, send);
+        } catch (error) {
+          const wait = retryDelay(error);
+          if (wait === null) throw error;
+          nextAt = performance.now() + wait;
+        } finally {
+          nextAt = Math.max(nextAt, performance.now() + interval);
+        }
+      }
+    });
+    queue = result.then(
+      () => {},
+      () => {},
+    );
+    return result;
+  }
+  const source: HistorySource = discordHistory({
     intent: client.options.intents.has(GatewayIntentBits.MessageContent),
-    get: (path, query) => client.rest.get(path, query ? { query } : {}),
+    get: (path, query, p) =>
+      request(
+        p,
+        () => client.rest.get(path, query ? { query } : {}),
+        path === Routes.channelMessages(p.channelId) ? pageInterval : 1000,
+      ),
     wait: (ms) => delay(ms),
     kind: (p) => channel(p)?.type,
     permissions(p) {
@@ -170,7 +229,7 @@ export function clientHistory(
         if (channel({ ...p, channelId: t.id })) continue;
         try {
           if (!source.readable(p)) throw new HistoryDenied();
-          await client.channels.fetch(t.id);
+          await request(p, () => client.channels.fetch(t.id));
         } catch (error) {
           const status = (error as { status?: number })?.status;
           if (status !== 403 && status !== 404) throw error;

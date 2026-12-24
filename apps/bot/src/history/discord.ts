@@ -50,6 +50,18 @@ function message(raw: APIMessage, place: Place) {
   return post;
 }
 
+function retryDelay(error: unknown) {
+  const e = error as {
+    status?: number;
+    retry_after?: number;
+    rawError?: { retry_after?: number };
+  };
+  return retryAfter({
+    status: e?.status ?? 0,
+    retry_after: e?.retry_after ?? e?.rawError?.retry_after ?? Number.NaN,
+  });
+}
+
 export function discordHistory(lookup: Lookup): HistorySource {
   const readable = (p: Place) => access(lookup.permissions(p), lookup.intent, "manual");
   async function get(p: Place, path: `/${string}`, params?: URLSearchParams) {
@@ -60,16 +72,9 @@ export function discordHistory(lookup: Lookup): HistorySource {
         if (!readable(p)) throw new HistoryDenied();
         return result;
       } catch (error) {
-        const e = error as {
-          status?: number;
-          retry_after?: number;
-          rawError?: { retry_after?: number };
-        };
+        const e = error as { status?: number };
         if (e?.status === 403 || e?.status === 404) throw new HistoryDenied();
-        const wait = retryAfter({
-          status: e?.status ?? 0,
-          retry_after: e?.retry_after ?? e?.rawError?.retry_after ?? Number.NaN,
-        });
+        const wait = retryDelay(e);
         if (wait === null) throw error;
         await lookup.wait(wait);
       }
@@ -152,13 +157,19 @@ export function clientHistory(
   let queue = Promise.resolve();
   function request(p: Place, send: () => Promise<unknown>) {
     const result = queue.then(async () => {
-      const remaining = Math.ceil(nextAt - performance.now());
-      if (remaining > 0) await delay(remaining);
-      if (!source.readable(p)) throw new HistoryDenied();
-      try {
-        return await send();
-      } finally {
-        nextAt = performance.now() + 1000;
+      for (;;) {
+        const remaining = Math.ceil(nextAt - performance.now());
+        if (remaining > 0) await delay(remaining);
+        if (!source.readable(p)) throw new HistoryDenied();
+        try {
+          return await send();
+        } catch (error) {
+          const wait = retryDelay(error);
+          if (wait === null) throw error;
+          nextAt = performance.now() + wait;
+        } finally {
+          nextAt = Math.max(nextAt, performance.now() + 1000);
+        }
       }
     });
     queue = result.then(

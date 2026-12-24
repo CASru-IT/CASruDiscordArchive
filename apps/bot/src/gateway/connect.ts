@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import type { Guild } from "@casru/scope";
 import { Client, Events, GatewayIntentBits } from "discord.js";
-import { clientHistory } from "../history/discord.js";
+import { clientHistory, historyTransport } from "../history/discord.js";
 import type { Discovery } from "./discovery.js";
 import { bindGateway } from "./dispatch.js";
 
@@ -16,6 +16,7 @@ export async function connectDiscord(
 ) {
   const started = Date.now();
   const client = new Client({
+    rest: { makeRequest: historyTransport },
     intents: [
       GatewayIntentBits.Guilds,
       GatewayIntentBits.GuildMessages,

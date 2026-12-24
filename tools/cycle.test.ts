@@ -48,7 +48,7 @@ it("件名では隠せない混在・実装先行・途中でのテスト削除�
     [green, red],
     [{ ...red, files: [...red.files, ...green.files] }, green],
     [{ ...red, files: green.files }, green],
-    [red, { ...green, files: [...red.files, ...green.files] }],
+    [red, { ...green, files: [...red.files, ...green.files], removed: red.files }],
     [red, green, { ...red, sha: "c".repeat(40), removed: red.files }, tidy],
     [tidy, red, green],
   ])
@@ -175,4 +175,33 @@ it("表示だけの調整には先行試験を求めず、業務処理の先行�
       [style, green].map((row) => ({ ...row, parents: [red.sha] })),
     ),
   ).toHaveLength(2);
+});
+
+it("公開された混在は先行試験の対応を保持し、追加レビュー対象として表示する", () => {
+  const mixed = { ...green, files: [...red.files, ...green.files] };
+  expect(verifyCycle(title, [red, mixed])).not.toEqual([]);
+  const report = evaluate(
+    {
+      title,
+      branch: "feat/42-thread-rules",
+      commits: [red, mixed],
+      subjects: [red.subject, title],
+      files: [...mixed.files, "docs/INDEX.md"],
+      body: "Closes #42\n## 変更内容\n- 判定を追加\n## 検証\n- 保存できた\n## 関連資料\ndocs/INDEX.md",
+    },
+    issue,
+  );
+  expect(report.errors).toEqual([]);
+  expect(report.warnings.join("")).toContain(mixed.sha);
+  const rows = [
+    { ...red, parents: [tidy.sha] },
+    { ...mixed, parents: [red.sha] },
+  ];
+  expect(verificationTargets(title, rows)).toMatchObject([
+    { green: mixed.sha },
+    { mixed: true, implementation: true },
+  ]);
+  expect(() =>
+    verificationTargets(title, [{ ...mixed, parents: [red.sha], removed: red.files }]),
+  ).toThrow();
 });

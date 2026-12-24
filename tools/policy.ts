@@ -65,7 +65,12 @@ export function evaluate(change: Change, issue?: Issue, tracked: readonly string
   for (const label of ["変更内容", "検証"])
     if (!/^[ \t]*[-*+][ \t]+\S/m.test(section(change.body, label)))
       errors.push(`${label}を箇条書きで記入してください`);
-  if (change.commits) errors.push(...verifyCycle(change.title, change.commits));
+  if (change.commits) {
+    const mixed = new Set<string>();
+    errors.push(...verifyCycle(change.title, change.commits, new Map(), mixed));
+    for (const sha of mixed)
+      warnings.push(`${sha} テストと実装が混在。追加の独立レビューが必要です`);
+  }
   const references = section(change.body, "関連資料");
   if (!references) errors.push("未記入 関連資料");
   const paths = Array.from(

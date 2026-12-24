@@ -48,13 +48,15 @@ export type VerificationTarget = {
   files: string[];
   green?: string;
   implementation?: boolean;
+  mixed?: boolean;
 };
 export function verificationTargets(
   title: string,
   records: (Revision & { parents: string[] })[],
 ): VerificationTarget[] {
   const pairs = new Map<string, string>();
-  const errors = verifyCycle(title, records, pairs);
+  const mixed = new Set<string>();
+  const errors = verifyCycle(title, records, pairs, mixed);
   if (errors.length) throw Error(errors.join("\n"));
   return records
     .filter((row) => row.files.length)
@@ -63,12 +65,18 @@ export function verificationTargets(
       if (!parent) throw Error("検証対象の親がありません");
       const green = pairs.get(sha);
       const target = { sha, parent, files };
+      if (mixed.has(sha)) return { ...target, mixed: true, implementation: true };
       if (green) return { ...target, green };
       return files.some(implementation) ? { ...target, implementation: true } : target;
     });
 }
 
-export function verifyCycle(title: string, records: Revision[], pairs = new Map<string, string>()) {
+export function verifyCycle(
+  title: string,
+  records: Revision[],
+  pairs = new Map<string, string>(),
+  mixed?: Set<string>,
+) {
   const errors: string[] = [];
   const sync = (c: Revision) => c.conflict && c.subject.startsWith("chore(sync): ");
   const changes = records.filter((c) => !sync(c));
@@ -114,9 +122,20 @@ export function verifyCycle(title: string, records: Revision[], pairs = new Map<
     const test = row.files.some(testPath);
     const code = row.files.some(implementation);
     const id = row.sha.slice(0, 12);
-    if (test && code) errors.push(`${id} テストと実装を別のコミットにしてください`);
+    if (test && code) {
+      if (
+        !mixed ||
+        row.conflict ||
+        row.removed.some(testPath) ||
+        ["test", "spec", "refactor"].includes(kind(row.subject) ?? "")
+      ) {
+        errors.push(`${id} テストと実装を別のコミットにしてください`);
+        continue;
+      }
+      mixed.add(row.sha);
+    }
     if (!needsTests) continue;
-    if (test) {
+    if (test && !code) {
       if (!["test", "spec"].includes(kind(row.subject) ?? "") || row.removed.some(testPath))
         errors.push(`${id} テストを残して test または spec で分けてください`);
       red.push(row.sha);

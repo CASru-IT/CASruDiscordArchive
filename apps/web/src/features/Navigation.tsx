@@ -107,7 +107,7 @@ function RowStatus({ node, target }: { node: Channel; target: Target | undefined
       <Period target={target} />
       <LockKeyhole size={14} data-visible={!target && locked} />
       <Pause
-        size={15}
+        size={11}
         fill="currentColor"
         strokeWidth={1}
         data-visible={!target && !locked && node.decision !== "included"}

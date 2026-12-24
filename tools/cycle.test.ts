@@ -202,6 +202,6 @@ it("公開された混在は先行試験の対応を保持し、追加レビュ�
     { mixed: true, implementation: true },
   ]);
   expect(() =>
-    verificationTargets(title, [rows[0]!, { ...rows[1]!, removed: red.files }]),
+    verificationTargets(title, [{ ...mixed, parents: [red.sha], removed: red.files }]),
   ).toThrow();
 });

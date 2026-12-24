@@ -51,7 +51,7 @@ it("先行試験の省略は同じ版の全変更に具体的な根拠と成功�
   };
   const valid = { ...review, verification: [entry, other] };
   expect(eligible(valid, state)).toBe(true);
-  const mixed = { ...state, targets: [{ ...state.targets[0]!, mixed: true }] };
+  const mixed = { ...state, targets: [{ sha: target.sha, parent, files, mixed: true }] };
   const evidence = {
     sha: target.sha,
     specification: "仕様から上限を算出",

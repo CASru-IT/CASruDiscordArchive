@@ -1,0 +1,161 @@
+import { expect } from "@playwright/test";
+import { type Demo, fetchHistory, inBot, query, read, readJob, request } from "../deployment.ts";
+import { Then, When } from "../fixtures.ts";
+
+const minutes = "111";
+const chat = "101";
+type Emoji = { id: string | null; name: string; animated: boolean; image: boolean };
+type Reaction = { emoji: Emoji; count: number; users: { id: string; name: string | null }[] };
+type Change = {
+  action: "add" | "remove";
+  source: "live" | "sync";
+  emoji: Emoji;
+  user: { id: string; name: string | null } | null;
+};
+type Detail = { reactions: Reaction[]; history: Change[] };
+type Post = { id: string; content: string; reactions: Reaction[] };
+
+const place = (channel: string) => `guilds/1/channels/${channel}/messages`;
+const detail = (demo: Demo, channel = minutes) =>
+  read<Detail>(demo, `${place(channel)}/${demo.messageId}/reactions`);
+const run = (demo: Demo, action: string, channel: string, id: string) =>
+  inBot(demo, "node", "tools/reactions.integration.ts", action, channel, id);
+const short = (rows: Change[]) =>
+  rows.map((r) => [r.action, r.source, r.emoji.name, r.user?.name ?? null]);
+
+When(
+  "「議事録」の投稿にリアクションの追加・取り消し・絵文字ごとの消去・全消去が届き、保存対象外と未保存の投稿にも届く",
+  ({ demo }) => {
+    demo.messageId = "9601";
+    run(demo, "live", minutes, demo.messageId);
+  },
+);
+Then(
+  "現在のリアクションは残った分だけが読め、付け外しは古い順にすべて履歴に残る",
+  async ({ demo }) => {
+    const { reactions, history } = await detail(demo);
+    expect(reactions).toMatchObject([
+      { emoji: { id: null, name: "👍" }, count: 1, users: [{ id: "501", name: "葵" }] },
+    ]);
+    expect(short(history)).toEqual([
+      ["add", "live", "🎉", "透"],
+      ["remove", "live", "🎉", "透"],
+      ["add", "live", "👍", "葵"],
+      ["add", "live", "👍", "透"],
+      ["remove", "live", "👍", "透"],
+      ["add", "live", "party", "葵"],
+      ["remove", "live", "party", "葵"],
+    ]);
+    const posts = await read<Post[]>(demo, place(minutes));
+    expect(posts.find((p) => p.id === demo.messageId)?.reactions).toEqual(reactions);
+  },
+);
+Then("保存対象外と未保存の投稿のリアクションは記録されない", ({ demo }) => {
+  expect(
+    query(demo, "select count(*) from reaction_events where message_id in ('9602','9603')"),
+  ).toBe("0");
+});
+
+const newest = async (demo: Demo) => {
+  const posts = await read<Post[]>(demo, place(minutes));
+  const post = posts.find((p) => p.content === "展示会の準備メモ（12）");
+  if (!post) throw Error("合成の投稿がありません");
+  demo.messageId = post.id;
+  return post;
+};
+const expected = [
+  {
+    emoji: { id: null, name: "👍", image: false },
+    count: 2,
+    users: [
+      { id: "501", name: "三浦 透" },
+      { id: "502", name: "佐々木 凛" },
+    ],
+  },
+  { emoji: { id: "1900", name: "casru", image: true }, count: 1, users: [{ id: "501" }] },
+];
+
+When("「議事録」の過去の投稿を手動取得する", async ({ demo }) => {
+  await fetchHistory(demo, minutes, null);
+});
+Then("リアクションの件数と付けた人と独自の絵文字の画像が保存される", async ({ demo }) => {
+  expect((await newest(demo)).reactions).toMatchObject(expected);
+  expect(short((await detail(demo)).history)).toEqual([
+    ["add", "sync", "👍", "三浦 透"],
+    ["add", "sync", "👍", "佐々木 凛"],
+    ["add", "sync", "casru", "三浦 透"],
+  ]);
+  await expect.poll(async () => (await request(demo, "GET", "emojis/1900")).status).toBe(200);
+  const image = await request(demo, "GET", "emojis/1900");
+  expect(image.headers.get("content-type")).toBe("image/png");
+});
+When(
+  "保存済みの投稿に通知でリアクションを足してから、同じ範囲を手動取得し直す",
+  async ({ demo }) => {
+    run(demo, "add", minutes, demo.messageId ?? "");
+    await fetchHistory(demo, minutes, null);
+  },
+);
+Then(
+  "Discordにないリアクションだけが取り直しで外れたと記録され、残りは重複しない",
+  async ({ demo }) => {
+    const { reactions, history } = await detail(demo);
+    expect(reactions).toMatchObject(expected);
+    expect(reactions).toHaveLength(2);
+    expect(short(history).slice(3)).toEqual([
+      ["add", "live", "🎉", "葵"],
+      ["remove", "sync", "🎉", "葵"],
+    ]);
+  },
+);
+When("付けた人の取得が残ったまま中断した依頼を再開する", async ({ demo }) => {
+  const [jobId] = query(
+    demo,
+    "select id from backup_jobs order by requested_at desc limit 1",
+  ).split("\n");
+  // The state a stopped bot leaves behind: the pages are done, one user list is not.
+  query(
+    demo,
+    `delete from reaction_users where message_id='${demo.messageId}' and emoji_key='👍';
+     insert into reaction_sync (message_id, emoji_key) values ('${demo.messageId}','👍');
+     update backup_job_targets set state='interrupted', reason='interrupted', page_end='end' where job_id='${jobId}'`,
+  );
+  demo.jobId = jobId ?? "";
+  const scanned = (await readJob(demo, demo.jobId)).targets.map((t) => t.scanned);
+  expect((await request(demo, "POST", `backup-jobs/${jobId}/resume`)).status).toBe(202);
+  await expect.poll(async () => (await readJob(demo, demo.jobId ?? "")).state).toBe("completed");
+  expect((await readJob(demo, demo.jobId)).targets.map((t) => t.scanned)).toEqual(scanned);
+});
+Then("投稿を読み直さずに残りの付けた人を取って完了する", async ({ demo }) => {
+  expect((await detail(demo)).reactions).toMatchObject(expected);
+  expect(query(demo, "select count(*) from reaction_sync")).toBe("0");
+});
+
+When("本文の取得と付けた人の取得のそれぞれの最中にリアクションの通知が届く", ({ demo }) => {
+  demo.messageId = "9604";
+  run(demo, "race", chat, demo.messageId);
+});
+Then("途中で届いたリアクションが残る", async ({ demo }) => {
+  const { reactions } = await detail(demo, chat);
+  expect(reactions.map((r) => [r.emoji.name, r.count, r.users.map((u) => u.name)])).toEqual([
+    ["🎉", 1, ["透"]],
+    ["👍", 2, ["三浦 透", "葵"]],
+  ]);
+});
+
+When("「議事録」の投稿に付いたリアクションを投稿ごと消去する", async ({ demo }) => {
+  demo.messageId = "9605";
+  run(demo, "add", minutes, demo.messageId);
+  expect((await detail(demo)).reactions).toHaveLength(1);
+  expect((await request(demo, "DELETE", `${place(minutes)}/${demo.messageId}`)).status).toBe(200);
+});
+Then("リアクションの現状と履歴と付けた人の名前が保存先に残らない", ({ demo }) => {
+  expect(
+    query(
+      demo,
+      `select (select count(*) from message_reactions) + (select count(*) from reaction_users)
+         + (select count(*) from reaction_events) + (select count(*) from reaction_sync)
+         + (select count(*) from discord_users)`,
+    ),
+  ).toBe("0");
+});

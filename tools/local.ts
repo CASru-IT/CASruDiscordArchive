@@ -28,7 +28,7 @@ switch (action) {
     break;
   case "trial":
     // What can go wrong here is for the person typing to fix, so show the reason alone.
-    await trialUp(args[0]).catch((error: Error) => {
+    await trialUp().catch((error: Error) => {
       console.error(error.message);
       process.exitCode = 1;
     });

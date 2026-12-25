@@ -11,24 +11,6 @@ export class TokenRejected extends Error {
   }
 }
 
-export function chooseGuild(guilds: Guild[], wanted?: string, saved?: string): Guild {
-  const list = guilds.map((g) => `\n  ${g.id}  ${g.name}`).join("");
-  if (!guilds.length) throw Error("Botがどのサーバーにも参加していません");
-  if (wanted) {
-    const found = guilds.find((g) => g.id === wanted);
-    if (found) return found;
-    throw Error(`Botはサーバー ${wanted} に参加していません${list}`);
-  }
-  // Never move to another server on its own once one was chosen.
-  const found = saved
-    ? guilds.find((g) => g.id === saved)
-    : guilds.length === 1
-      ? guilds[0]
-      : undefined;
-  if (found) return found;
-  throw Error(`接続先のサーバーIDを指定してください: pnpm trial:up <ID>${list}`);
-}
-
 // Readable inside the containers, which run as other users. The directory keeps others out.
 function put(file: string, value: string, mode = 0o600) {
   rmSync(file, { force: true });
@@ -44,11 +26,10 @@ function closed(dir: string) {
 type Input = {
   store: string;
   runtime: string;
-  wanted?: string | undefined;
   ask: () => Promise<string>;
   guilds: (token: string) => Promise<Guild[]>;
 };
-export async function prepare({ store, runtime, wanted, ask, guilds }: Input) {
+export async function prepare({ store, runtime, ask, guilds }: Input) {
   closed(store);
   const tokenFile = resolve(store, "discord_token");
   const token = saved(tokenFile) ?? (await ask()).trim();
@@ -64,9 +45,7 @@ export async function prepare({ store, runtime, wanted, ask, guilds }: Input) {
     throw error;
   }
   put(tokenFile, token);
-  const guildFile = resolve(store, "guild");
-  const guild = chooseGuild(joined, wanted, saved(guildFile));
-  put(guildFile, guild.id);
+  if (!joined.length) throw Error("Botがどのサーバーにも参加していません");
   closed(runtime);
   put(resolve(runtime, "discord_token"), token, 0o444);
   // The database keeps its first password, so both passwords are stored and reused.
@@ -75,7 +54,7 @@ export async function prepare({ store, runtime, wanted, ask, guilds }: Input) {
     if (!existsSync(file)) put(file, randomBytes(32).toString("base64url"));
     put(resolve(runtime, name), readFileSync(file, "utf8"), 0o444);
   }
-  return { guild, others: joined.filter((g) => g.id !== guild.id) };
+  return { guilds: joined };
 }
 
 // The files go first, so that a failure to stop never leaves them behind.
@@ -136,7 +115,7 @@ export function composeCall(
   action: "build" | "up" | "down" | "address",
   name: string,
   secrets: string,
-  guild: string,
+  guilds: string,
 ) {
   const commands = {
     build: ["build", "search"],
@@ -162,7 +141,7 @@ export function composeCall(
     env: {
       LOCAL_IMAGE: `${name}:local`,
       SECRETS_DIR: secrets,
-      DISCORD_GUILDS: guild,
+      DISCORD_GUILDS: guilds,
       CAPACITY_LIMITS: process.env.CAPACITY_LIMITS || "80,90,95",
       OPENSEARCH_URL: "http://search:9200",
       BOT_NODE_OPTIONS: "",
@@ -170,8 +149,8 @@ export function composeCall(
     },
   };
 }
-function compose(action: Parameters<typeof composeCall>[0], guild = "0") {
-  const { args, env } = composeCall(action, project, runtime, guild);
+function compose(action: Parameters<typeof composeCall>[0], guilds = "0") {
+  const { args, env } = composeCall(action, project, runtime, guilds);
   return execFileSync("docker", args, {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "inherit"],
@@ -179,11 +158,10 @@ function compose(action: Parameters<typeof composeCall>[0], guild = "0") {
   }).trim();
 }
 
-export async function trialUp(wanted?: string) {
-  const { guild, others } = await prepare({
+export async function trialUp() {
+  const { guilds } = await prepare({
     store,
     runtime,
-    wanted,
     ask: askToken,
     guilds: (token) => joinedGuilds(token),
   }).catch((error) => {
@@ -191,11 +169,8 @@ export async function trialUp(wanted?: string) {
     if (error instanceof TokenRejected) trialDown();
     throw error;
   });
-  console.log(`接続先: ${guild.name} (${guild.id})`);
-  if (others.length)
-    console.warn(
-      `Botはほかに${others.length}件のサーバーに参加しています。保存はしませんが通知は届きます。試験専用のBotは試験サーバーだけに参加させてください`,
-    );
+  console.log(`接続先: ${guilds.map((g) => `${g.name} (${g.id})`).join("、")}`);
+  const ids = guilds.map((g) => g.id).join(",");
   for (const [target, tag] of [
     ["local", `${project}:local`],
     ["web", `${project}:local-web`],
@@ -203,9 +178,9 @@ export async function trialUp(wanted?: string) {
     execFileSync("docker", ["build", "--target", target, "--tag", tag, process.cwd()], {
       stdio: "inherit",
     });
-  compose("build", guild.id);
-  compose("up", guild.id);
-  console.log("Web", `http://${compose("address", guild.id)}`);
+  compose("build", ids);
+  compose("up", ids);
+  console.log("Web", `http://${compose("address", ids)}`);
   console.log("管理用パスワードのファイル", resolve(store, "admin_password"));
 }
 

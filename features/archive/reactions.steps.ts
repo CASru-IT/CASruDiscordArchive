@@ -7,6 +7,7 @@ const chat = "101";
 type Emoji = { id: string | null; name: string; animated: boolean; image: boolean };
 type Reaction = { emoji: Emoji; count: number; users: { id: string; name: string | null }[] };
 type Change = {
+  at: string;
   action: "add" | "remove";
   source: "live" | "sync";
   emoji: Emoji;
@@ -35,7 +36,7 @@ Then(
   async ({ demo }) => {
     const { reactions, history } = await detail(demo);
     expect(reactions).toMatchObject([
-      { emoji: { id: null, name: "👍" }, count: 1, users: [{ id: "501", name: "葵" }] },
+      { emoji: { id: null, name: "👍" }, count: 1, users: [{ id: "511", name: "葵" }] },
     ]);
     expect(short(history)).toEqual([
       ["add", "live", "🎉", "透"],

@@ -34,7 +34,8 @@ bindGateway(
   async () => {},
 );
 
-const people = { 葵: "501", 透: "502" } as const;
+// Apart from the synthetic history's people, whose names would otherwise replace these.
+const people = { 葵: "511", 透: "512" } as const;
 const party = { id: "1901", name: "party" };
 type Name = keyof typeof people;
 function react(
@@ -90,6 +91,9 @@ try {
     react("ADD", { who: "葵", emoji: "🎉" });
     await new Promise<void>((resolve) => setImmediate(resolve));
     while (pending.length) await pending.shift();
+  } else if (action === "thumbs") {
+    react("ADD", { who: "透", emoji: "👍" });
+    while (pending.length) await pending.shift();
   } else if (action === "race") {
     assert.equal((await save(post(at))).status, "new");
     const queue = (archive as Partial<typeof archive>).reactionQueue;
@@ -108,13 +112,19 @@ try {
     );
     const listed = (await queue?.mark(db)) ?? "0";
     await live("葵", "👍");
+    await live("透", "👍");
+    react("REMOVE", { who: "透", emoji: "👍" });
+    while (pending.length) await pending.shift();
     await queue?.apply(
       db,
       { messageId: id, emojiKey: "👍" },
-      [{ id: "601", name: "三浦 透", burst: false }],
+      [
+        { id: "601", name: "三浦 透", burst: false },
+        { id: people.透, name: "透", burst: false },
+      ],
       listed,
     );
-  } else throw Error("live / add / race");
+  } else throw Error("live / add / thumbs / race");
 } finally {
   await sql.end();
 }

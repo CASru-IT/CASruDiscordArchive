@@ -42,6 +42,7 @@ it("キャッシュ済みの本文を含む編集済み投稿も、通知が本�
     kind: "edit",
     content: "",
     editedAt: edited_timestamp,
+    extra: null,
   });
 });
 

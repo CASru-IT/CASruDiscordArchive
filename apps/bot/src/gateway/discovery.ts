@@ -32,9 +32,31 @@ export function permissions(item: GuildBasedChannel) {
     ? flags.ViewChannel | flags.ReadMessageHistory | flags.ManageThreads
     : grants.bitfield;
 }
+// Discord lists channels outside categories first, and voice channels below the text
+// channels of the same level. Positions are only comparable within those groups.
+export function displayOrder<T extends { id: string; type: ChannelType; rawPosition: number }>(
+  items: T[],
+) {
+  const group = (item: T) =>
+    item.type === ChannelType.GuildCategory
+      ? 2
+      : item.type === ChannelType.GuildVoice || item.type === ChannelType.GuildStageVoice
+        ? 1
+        : 0;
+  return [...items].sort(
+    (a, b) =>
+      group(a) - group(b) ||
+      a.rawPosition - b.rawPosition ||
+      (BigInt(a.id) < BigInt(b.id) ? -1 : 1),
+  );
+}
 function snapshot(guild: Guild): Snapshot {
   const nodes: Snapshot["nodes"] = [];
-  for (const item of guild.channels.cache.values()) {
+  const all = [...guild.channels.cache.values()];
+  const positions = new Map(
+    displayOrder(all.filter((item) => !item.isThread())).map((item, index) => [item.id, index]),
+  );
+  for (const item of all) {
     const category = item.type === ChannelType.GuildCategory;
     if (
       !category &&
@@ -49,6 +71,7 @@ function snapshot(guild: Guild): Snapshot {
       parentId: item.parentId,
       kind: category ? "category" : item.isThread() ? "thread" : "channel",
       accessible: category || !!(permissions(item) & flags.ViewChannel),
+      ...(positions.has(item.id) ? { position: positions.get(item.id) as number } : {}),
     });
   }
   return { id: guild.id, name: guild.name, icon: guild.icon, nodes };

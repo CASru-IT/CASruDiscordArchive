@@ -8,6 +8,8 @@ export type Node = {
   kind: "category" | "channel" | "thread";
   accessible: boolean;
   removed?: boolean;
+  // Order in the source listing. Only discovery supplies it.
+  position?: number;
   rule: Rule;
   since?: string | null;
 };

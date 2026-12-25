@@ -1,6 +1,7 @@
 import {
   boolean,
   foreignKey,
+  integer,
   jsonb,
   pgTable,
   primaryKey,
@@ -27,6 +28,7 @@ export const channels = pgTable(
     parentId: text("parent_id"),
     kind: text().$type<Node["kind"]>().notNull(),
     removed: boolean().notNull().default(false),
+    position: integer(),
     accessible: boolean().notNull(),
     since: timestamp("included_since", { withTimezone: true }),
   },

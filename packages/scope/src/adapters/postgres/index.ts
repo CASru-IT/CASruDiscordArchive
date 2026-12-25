@@ -22,7 +22,7 @@ export async function readGuild(
     .from(channels)
     .leftJoin(rules, and(eq(channels.guildId, rules.guildId), eq(channels.id, rules.id)))
     .where(eq(channels.guildId, id))
-    .orderBy(asc(channels.id));
+    .orderBy(asc(channels.position), asc(channels.id));
   return {
     id,
     name: row.name,
@@ -95,6 +95,7 @@ export function discover(
             kind: node.kind,
             parentId: node.parentId,
             accessible: node.accessible,
+            position: node.position ?? null,
             removed: false,
           },
         });

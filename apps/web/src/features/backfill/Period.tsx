@@ -1,4 +1,5 @@
 import type { Guild, Job } from "@casru/api-client";
+import { useLayoutEffect, useRef, useState } from "react";
 import { CrossfadeText } from "../../components/CrossfadeText";
 
 export type Target = Job["targets"][number];
@@ -20,10 +21,35 @@ export function activeTargets(jobs: Job[], guild: Guild) {
 }
 
 export function Period({ target }: { target: Target | undefined }) {
-  const percent = target?.periodPercent ?? 0;
+  const root = useRef<HTMLSpanElement>(null);
+  const [lastPercent, setLastPercent] = useState(target?.periodPercent);
+  const percent = target?.periodPercent ?? lastPercent;
+  useLayoutEffect(() => {
+    if (target) {
+      setLastPercent(target.periodPercent);
+      return;
+    }
+    if (lastPercent === undefined) return;
+    const fade = root.current
+      ?.getAnimations()
+      .find(
+        (animation) =>
+          animation instanceof CSSTransition && animation.transitionProperty === "opacity",
+      );
+    if (!fade) return setLastPercent(undefined);
+    let active = true;
+    const clear = () => {
+      if (active) setLastPercent(undefined);
+    };
+    void fade.finished.then(clear, clear);
+    return () => {
+      active = false;
+    };
+  }, [target, lastPercent]);
   return (
     <span
       className="period"
+      ref={root}
       data-state={target?.state}
       aria-hidden={!target}
       title={target ? "依頼時点からチャンネル作成日までに遡った期間の割合" : undefined}
@@ -44,11 +70,11 @@ export function Period({ target }: { target: Target | undefined }) {
           stroke="currentColor"
           pathLength="100"
           strokeDasharray="100"
-          strokeDashoffset={100 - percent}
+          strokeDashoffset={100 - (percent ?? 0)}
           transform="rotate(-90 10 10)"
         />
       </svg>
-      {target && <CrossfadeText>{`${percent}%`}</CrossfadeText>}
+      {percent !== undefined && <CrossfadeText>{`${percent}%`}</CrossfadeText>}
     </span>
   );
 }

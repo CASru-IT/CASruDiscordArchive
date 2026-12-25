@@ -319,7 +319,7 @@
 }
 .row-status > svg.lucide-pause {
   margin-right: 2.5px;
-  color: hsl(from #f2c454 h s 40%);
+  color: hsl(27 85.87% 36%);
 }
 .row-status .period {
   flex-direction: row-reverse;

@@ -260,3 +260,27 @@ img.emoji-mark {
   display: list-item;
   margin-left: 1.3em;
 }
+.spoiler-media {
+  position: relative;
+  overflow: hidden;
+  width: min(100%, 400px);
+  border-radius: 8px;
+}
+.spoiler-media img,
+.spoiler-media video,
+.spoiler-media audio {
+  transition: filter 160ms;
+}
+.spoiler-media[data-open="false"] img,
+.spoiler-media[data-open="false"] video,
+.spoiler-media[data-open="false"] audio {
+  filter: blur(40px);
+}
+.spoiler-media > button {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: #0006;
+  color: #fff;
+  font-weight: 700;
+}

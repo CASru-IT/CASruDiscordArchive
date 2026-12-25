@@ -12,6 +12,7 @@ export type ExportRecord = {
   createdAt: Date;
   deletedAt: Date | null;
   reference: Reference;
+  extra?: Record<string, unknown> | null;
   // Oldest first.
   versions: {
     revision: number;
@@ -118,6 +119,7 @@ function toJson({ reference, versions, reactions, reactionHistory, ...post }: Ex
     createdAt: post.createdAt,
     deletedAt: post.deletedAt,
     reference: reference && { kind: reference.kind, id: reference.id },
+    ...(post.extra ? { extra: post.extra } : {}),
     versions: versions.map(({ revision, at, current, content, attachments }) => ({
       revision,
       at,

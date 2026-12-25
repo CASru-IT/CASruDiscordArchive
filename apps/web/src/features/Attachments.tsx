@@ -1,5 +1,6 @@
 import type { Message } from "@casru/api-client";
 import { Paperclip } from "lucide-react";
+import { useState } from "react";
 import { api } from "../client";
 import { fileStates } from "./MessageHistory";
 
@@ -30,33 +31,19 @@ export function Attachments({ guild, channel, post, files }: Props) {
             </div>
           );
         const source = api.attachment(guild, channel, post, file.id);
-        // Marked as a spoiler by whoever posted it. Nothing is loaded until it is opened.
-        if (file.name.startsWith("SPOILER_"))
-          return (
-            <details key={file.id}>
-              <summary>ネタバレの添付</summary>
-              <a className="file-line" href={source} download={file.name} title={file.name}>
-                {info}
-              </a>
-            </details>
-          );
-        if (kinds.image.test(file.name))
-          return (
-            <a key={file.id} className="media" href={source} download={file.name}>
-              <img src={source} alt={file.name} loading="lazy" />
-            </a>
-          );
-        if (kinds.video.test(file.name))
-          return (
-            // biome-ignore lint/a11y/useMediaCaption: saved as posted, without captions
-            <video key={file.id} className="media" src={source} controls preload="metadata" />
-          );
-        if (kinds.audio.test(file.name))
-          return (
-            // biome-ignore lint/a11y/useMediaCaption: saved as posted, without captions
-            <audio key={file.id} src={source} controls preload="none" />
-          );
-        return (
+        // Marked as a spoiler by whoever posted it.
+        const spoiler = file.name.startsWith("SPOILER_");
+        const kind = kinds.image.test(file.name)
+          ? "image"
+          : kinds.video.test(file.name)
+            ? "video"
+            : kinds.audio.test(file.name)
+              ? "audio"
+              : undefined;
+        if (kind && spoiler)
+          return <Covered key={file.id} kind={kind} source={source} name={file.name} />;
+        if (kind) return <Media key={file.id} kind={kind} source={source} name={file.name} />;
+        const line = (
           <a
             className="file-line"
             key={file.id}
@@ -67,7 +54,57 @@ export function Attachments({ guild, channel, post, files }: Props) {
             {info}
           </a>
         );
+        return spoiler ? (
+          <details key={file.id}>
+            <summary>ネタバレの添付</summary>
+            {line}
+          </details>
+        ) : (
+          line
+        );
       })}
+    </div>
+  );
+}
+
+type MediaProps = {
+  kind: "image" | "video" | "audio";
+  source: string;
+  name: string;
+  covered?: boolean;
+};
+
+// Covered media shows nothing that can be followed or played.
+function Media({ kind, source, name, covered }: MediaProps) {
+  if (kind === "image") {
+    const image = <img src={source} alt={name} loading="lazy" />;
+    return covered ? (
+      <span className="media">{image}</span>
+    ) : (
+      <a className="media" href={source} download={name}>
+        {image}
+      </a>
+    );
+  }
+  if (kind === "video")
+    return (
+      // biome-ignore lint/a11y/useMediaCaption: saved as posted, without captions
+      <video className="media" src={source} controls={!covered} preload="metadata" />
+    );
+  // biome-ignore lint/a11y/useMediaCaption: saved as posted, without captions
+  return <audio src={source} controls preload="none" inert={covered} />;
+}
+
+function Covered(props: MediaProps) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="spoiler-media" data-open={open}>
+      <Media {...props} covered={!open} />
+      {!open && (
+        <button type="button" onClick={() => setOpen(true)}>
+          ネタバレを表示
+        </button>
+      )}
     </div>
   );
 }

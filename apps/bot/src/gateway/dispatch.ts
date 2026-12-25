@@ -91,6 +91,9 @@ export function bindGateway(
       editedTimestamp: message.editedTimestamp,
       reference: message.reference,
       attachments: message.attachments?.values() ?? [],
+      embeds: message.embeds,
+      components: message.components,
+      stickers: message.stickers?.values(),
     }),
   );
   // Raw events also cover posts that the cache no longer holds.
@@ -173,6 +176,9 @@ export function bindGateway(
         channelId: data.channel_id,
         id: data.id,
         ...(data.content === undefined ? {} : { content: data.content }),
+        ...(data.embeds ? { embeds: data.embeds } : {}),
+        ...(data.components ? { components: data.components } : {}),
+        ...(data.sticker_items ? { stickers: data.sticker_items } : {}),
         ...(data.attachments
           ? {
               attachments: data.attachments.map((f) => ({

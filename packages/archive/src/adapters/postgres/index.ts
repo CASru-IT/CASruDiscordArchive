@@ -60,6 +60,8 @@ async function append(tx: Transaction, event: Input, manual: boolean, transfers:
   }
   const result = await appendVersion(tx, event, !saved, manual, transfers);
   if (result === "new" || result === "revision") await tx.insert(outbox).values({ id });
+  if (result !== "skipped" && event.extra !== undefined)
+    await tx.update(messages).set({ extra: event.extra }).where(eq(messages.id, id));
   if (result !== "skipped" && event.kind === "create" && event.reactions)
     await applySummary(tx, id, event.reactions);
   return result;
@@ -103,6 +105,7 @@ type TimelineRow = {
   edited: boolean;
   reactions: ReactionView[];
   attachments: ArchivedFile[];
+  extra: Record<string, unknown> | null;
 };
 export function timeline(db: Database, guildId: string, channelId: string): Promise<TimelineRow[]>;
 export function timeline(
@@ -129,6 +132,7 @@ export async function timeline(db: Database, guildId: string, channelId: string,
         id: messages.id,
         author: messages.author,
         avatar: messages.avatar,
+        extra: messages.extra,
         referenceKind: sql<"reply" | "forward" | null>`${messages.reference}->>'kind'`,
         referenceTarget: { guildId: origin.guildId, channelId: origin.channelId, id: origin.id },
         createdAt: messages.createdAt,

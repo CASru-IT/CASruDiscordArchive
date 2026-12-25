@@ -130,6 +130,7 @@ type Runtime = {
         edited: boolean;
         reactions?: ReactionView[];
         attachments?: ArchivedFile[];
+        extra?: Record<string, unknown> | null;
       }[]
     | null
   >;
@@ -470,6 +471,7 @@ export async function buildApp(runtime?: Runtime) {
         ...row,
         reactions: (row.reactions ?? []).map(reactionView),
         attachments: row.attachments ?? [],
+        extra: row.extra ?? null,
         createdAt: row.createdAt.toISOString(),
         deletedAt: row.deletedAt?.toISOString() ?? null,
       }));

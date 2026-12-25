@@ -189,5 +189,6 @@ export const messages = t.Array(
     deletedAt: nullable,
     reactions: reactionList,
     attachments: t.Array(attachment),
+    extra: t.Union([t.Record(t.String(), t.Unknown()), t.Null()]),
   }),
 );

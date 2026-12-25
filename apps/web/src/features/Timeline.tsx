@@ -249,6 +249,7 @@ function MessageItem({
             </button>
           )}
           <p>{row.content}</p>
+          {row.extra && <pre className="extra enter">{JSON.stringify(row.extra, null, 2)}</pre>}
           {row.attachments.length > 0 && (
             <Attachments guild={guild} channel={channel} post={row.id} files={row.attachments} />
           )}

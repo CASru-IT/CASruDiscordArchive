@@ -12,6 +12,8 @@ export type Reaction =
   | { action: "add" | "remove"; emoji: Emoji; userId: string; userName?: string; burst: boolean }
   // Without an emoji every reaction of the post is gone.
   | { action: "clear"; emoji?: Emoji };
+// Embeds and the like, kept as Discord sends them.
+export type Extra = Record<string, unknown> | null;
 export type Reference = { kind: "reply" | "forward"; id: string | null } | null;
 export type Observation<File extends Attachment = Attachment> = Identity &
   (
@@ -25,8 +27,9 @@ export type Observation<File extends Attachment = Attachment> = Identity &
         editedAt?: string;
         reference: Reference;
         reactions?: ReactionSummary;
+        extra?: Extra;
       }
-    | { kind: "edit"; attachments?: File[]; content?: string; editedAt: string }
+    | { kind: "edit"; attachments?: File[]; content?: string; editedAt: string; extra?: Extra }
     | { kind: "delete" }
     | ({ kind: "react" } & Reaction)
   );

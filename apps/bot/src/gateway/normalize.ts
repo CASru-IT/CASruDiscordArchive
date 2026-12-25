@@ -8,6 +8,9 @@ type Input = {
   channelId: string;
   content?: string | null;
   attachments?: Iterable<DiscordFile>;
+  embeds?: readonly unknown[] | undefined;
+  components?: readonly unknown[] | undefined;
+  stickers?: Iterable<{ id: string; name: string }> | undefined;
   author?: { username: string; id?: string; avatar?: string | null; discriminator?: string } | null;
   createdTimestamp?: number;
   editedTimestamp?: number | null;
@@ -23,6 +26,20 @@ function portrait({ id, avatar, discriminator }: NonNullable<Input["author"]>) {
     return `embed/avatars/${index}`;
   }
   if (avatar && /^(a_)?[a-f0-9]{32}$/.test(avatar)) return `avatars/${id}/${avatar}`;
+}
+// Absent when the source says nothing about them, null when it says there are none.
+function extras({ embeds, components, stickers }: Input) {
+  if (!embeds && !components && !stickers) return {};
+  const found = Object.entries({
+    embeds,
+    components,
+    stickers: stickers && Array.from(stickers, ({ id, name }) => ({ id, name })),
+  }).filter(([, list]) => list?.length);
+  return {
+    extra: found.length
+      ? (JSON.parse(JSON.stringify(Object.fromEntries(found))) as Record<string, unknown>)
+      : null,
+  };
 }
 export function normalize(
   kind: Exclude<Observation["kind"], "react">,
@@ -41,6 +58,7 @@ export function normalize(
     return {
       ...key,
       ...files,
+      ...extras(input),
       kind,
       ...(content == null ? {} : { content }),
       editedAt: new Date(editedTimestamp).toISOString(),
@@ -51,6 +69,7 @@ export function normalize(
   return {
     ...key,
     ...files,
+    ...extras(input),
     kind,
     content,
     createdAt: new Date(createdTimestamp).toISOString(),

@@ -178,3 +178,14 @@ img.emoji-mark {
   object-fit: contain;
   object-position: left top;
 }
+.extra {
+  max-height: 240px;
+  overflow: auto;
+  margin: 5px 0 0;
+  padding: 8px 10px;
+  border: 1px solid #303033;
+  border-radius: 8px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -1150,6 +1150,9 @@ export interface paths {
                                 size: number;
                                 status: "saved" | "pending" | "oversize" | "excluded" | "failed" | "interrupted" | "full";
                             }[];
+                            extra: {
+                                [key: string]: unknown;
+                            } | null;
                         }[];
                     };
                 };

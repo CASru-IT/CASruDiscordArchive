@@ -134,6 +134,13 @@
       "when": 1798227634366,
       "tag": "0018_live_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798228530696,
+      "tag": "0019_live_changes_rules",
+      "breakpoints": true
     }
   ]
 }

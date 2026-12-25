@@ -14,7 +14,7 @@ import { Simulation } from "./Simulation";
 import { Search } from "./search/Search";
 import { useConversation } from "./useConversation";
 
-type ReadingPosition = { node: HTMLElement; offset: number; scrollTop?: number };
+type ReadingPosition = { node: HTMLElement; offset: number; scrollTop?: number; end?: boolean };
 
 type Props = {
   guilds: Guild[];
@@ -54,13 +54,8 @@ export function Timeline({
     const top = viewport.getBoundingClientRect().top;
     for (const node of viewport.querySelectorAll("article")) {
       if (node.getBoundingClientRect().bottom <= top) continue;
-      // A reader at the bottom follows new posts instead of holding the position.
-      const latest = viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 4;
-      reading.current = {
-        node,
-        offset: node.offsetTop,
-        ...(latest ? {} : { scrollTop: viewport.scrollTop }),
-      };
+      const end = viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 4;
+      reading.current = { node, offset: node.offsetTop, scrollTop: viewport.scrollTop, end };
       return node.dataset.messageId;
     }
   }, []);
@@ -341,7 +336,10 @@ function useMessageList(
     const anchor = first.current;
     const row = content.querySelector<HTMLElement>("article");
     first.current = row ? { node: row, offset: row.offsetTop } : null;
+    // A reader at the end of the latest page follows new posts instead of holding the position.
+    const follow = latest && !!anchor?.end;
     if (
+      !follow &&
       anchor &&
       content.contains(anchor.node) &&
       (anchor.scrollTop !== undefined ||
@@ -355,7 +353,8 @@ function useMessageList(
       latest &&
       count &&
       count >= previousCount.current &&
-      (!anchor ||
+      (follow ||
+        !anchor ||
         !content.contains(anchor.node) ||
         viewport.scrollTop + viewport.clientHeight >= before)
     )

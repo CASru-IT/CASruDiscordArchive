@@ -128,7 +128,9 @@ export function useConversation(
     const removed = omissions.current;
     try {
       const page = await api.messages(guildId, id, anchor);
-      if (!current() || removed.has(anchor)) return false;
+      // A read superseded by a reload is not a failure to show the reader.
+      if (!current()) return true;
+      if (removed.has(anchor)) return false;
       const older = side === "before";
       const batch = adjacent(page, anchor, older);
       setWindow((previous) => {
@@ -143,7 +145,8 @@ export function useConversation(
       });
       return true;
     } catch (error) {
-      if (current() && error instanceof ApiError) {
+      if (!current()) return true;
+      if (error instanceof ApiError) {
         if (error.status === 401 || error.status === 403) fail(error);
         if (error.status === 404) {
           missing?.(anchor);

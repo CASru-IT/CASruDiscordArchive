@@ -48,6 +48,8 @@ export async function prepare({ store, runtime, ask, guilds }: Input) {
   if (!joined.length) throw Error("Botがどのサーバーにも参加していません");
   closed(runtime);
   put(resolve(runtime, "discord_token"), token, 0o444);
+  // Typed by hand at every trial. The page only listens on this machine.
+  put(resolve(store, "admin_password"), "0000");
   // The database keeps its first password, so both passwords are stored and reused.
   for (const name of ["db_password", "admin_password"]) {
     const file = resolve(store, name);
@@ -142,6 +144,7 @@ export function composeCall(
       LOCAL_IMAGE: `${name}:local`,
       SECRETS_DIR: secrets,
       DISCORD_GUILDS: guilds,
+      TRIAL_PASSWORD: "1",
       CAPACITY_LIMITS: process.env.CAPACITY_LIMITS || "80,90,95",
       OPENSEARCH_URL: "http://search:9200",
       BOT_NODE_OPTIONS: "",
@@ -181,7 +184,7 @@ export async function trialUp() {
   compose("build", ids);
   compose("up", ids);
   console.log("Web", `http://${compose("address", ids)}`);
-  console.log("管理用パスワードのファイル", resolve(store, "admin_password"));
+  console.log("管理用パスワード 0000");
 }
 
 export function trialDown() {

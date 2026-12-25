@@ -32,13 +32,13 @@ try {
     await enable(db, guild, true);
     const createdAt = (await db.transaction((tx) => readGuild(tx, guild)))?.enabledSince;
     assert.ok(createdAt);
-    const receive = (source: "live" | "manual", image?: string) =>
+    const receive = (source: "live" | "manual", image?: string, id = post) =>
       db.transaction(async (tx) =>
         persist(
           tx,
           {
             kind: "create",
-            id: post,
+            id,
             channelId: channel,
             guildId: guild,
             author: "合成",
@@ -51,10 +51,10 @@ try {
           (id) => readGuild(tx, id),
         ),
       );
-    const stored = async () => {
+    const stored = async (id = post) => {
       const [row] = await sql`SELECT avatar,
-        (SELECT count(*)::int FROM message_revisions WHERE message_id = ${post}) AS versions
-        FROM messages WHERE id = ${post}`;
+        (SELECT count(*)::int FROM message_revisions WHERE message_id = ${id}) AS versions
+        FROM messages WHERE id = ${id}`;
       return { avatar: row?.avatar, versions: row?.versions };
     };
     await receive("live");
@@ -64,6 +64,9 @@ try {
     assert.deepEqual(await stored(), { avatar, versions: 1 });
     await receive("live");
     assert.deepEqual(await stored(), { avatar, versions: 1 });
+    // A post first received with an image keeps it.
+    await receive("live", avatar, "988006");
+    assert.deepEqual(await stored("988006"), { avatar, versions: 1 });
   }
   console.log("ok");
 } finally {

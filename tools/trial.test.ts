@@ -171,3 +171,14 @@ it("通常の開発環境と別のプロジェクトで、指定したサーバ�
   expect(up.args).toContain(project);
   expect(composeCall("down", project, "/runtime", "100").args).not.toContain("--volumes");
 });
+
+it("試験の管理用パスワードは0000で、データベースは推測できない値にする", async () => {
+  const input = { ...dirs(), ask: async () => "synthetic-token", guilds: async () => [trial] };
+  mkdirSync(input.store, { recursive: true });
+  writeFileSync(join(input.store, "admin_password"), "an-earlier-random-value");
+  await prepare(input);
+  expect(readFileSync(join(input.runtime, "admin_password"), "utf8")).toBe("0000");
+  expect(readFileSync(join(input.runtime, "db_password"), "utf8").length).toBeGreaterThan(20);
+  const up = composeCall("up", "casru-x-trial", "/runtime", "100");
+  expect(up.env).toMatchObject({ TRIAL_PASSWORD: "1" });
+});

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Database, Transaction } from "@casru/db";
-import { and, asc, eq, gt, inArray, isNull, notExists, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, notExists, type SQL, sql } from "drizzle-orm";
 import type { PendingReaction, ReactionChange, ReactionView } from "../../application/reactions.js";
 import type { Storage } from "../../application/transfer.js";
 import {
@@ -158,7 +158,12 @@ export async function recordReaction(tx: Transaction, messageId: string, event: 
     if (last?.action === "remove") return "existing";
   }
   await record(tx, row, { userId, burst, action: "remove", source: "live" });
-  await shift(tx, row, -1);
+  // The removed reaction may never have been counted here. Everyone still listed has one.
+  const stillListed = sql`(select count(*) from ${listed} where ${listedOf(messageId, row.emojiKey)})`;
+  await tx
+    .update(reactions)
+    .set({ count: sql`greatest(${reactions.count} - 1, ${stillListed})` })
+    .where(rowOf(messageId, row.emojiKey));
   return "revision";
 }
 
@@ -190,10 +195,17 @@ export async function applySummary(tx: Transaction, messageId: string, summary: 
     present.add(row.emojiKey);
     if (!(await newer(tx, messageId, row.emojiKey, summary.mark)).any)
       await tx.update(reactions).set({ count }).where(rowOf(messageId, row.emojiKey));
+    // Super reactions recorded earlier need their list too, to learn that they are gone.
+    const [stored] = await tx
+      .select({ userId: listed.userId })
+      .from(listed)
+      .where(and(listedOf(messageId, row.emojiKey), eq(listed.burst, true)))
+      .limit(1);
+    const wanted = burst > 0 || !!stored;
     await tx
       .insert(queue)
-      .values({ messageId, emojiKey: row.emojiKey, burst: burst > 0 })
-      .onConflictDoUpdate({ target: [queue.messageId, queue.emojiKey], set: { burst: burst > 0 } });
+      .values({ messageId, emojiKey: row.emojiKey, burst: wanted })
+      .onConflictDoUpdate({ target: [queue.messageId, queue.emojiKey], set: { burst: wanted } });
   }
   const gone = await tx
     .select()
@@ -281,7 +293,8 @@ export const reactionQueue = {
           if (!live.has(user.id, user.burst)) await add(tx, emoji, user.id, user.burst, "sync");
         }
         for (const { userId, burst } of before) {
-          if (live.has(userId, burst)) continue;
+          // A list that was not read says nothing about who is in it.
+          if (live.has(userId, burst) || (burst && !wanted.burst)) continue;
           if (found.some((u) => u.id === userId && u.burst === burst)) continue;
           await tx.delete(listed).where(userOf(messageId, key, userId, burst));
           await record(tx, emoji, { userId, burst, action: "remove", source: "sync" });
@@ -418,18 +431,18 @@ export async function completeEmojis(
   canTransfer: () => boolean = () => true,
 ) {
   if (!canTransfer()) return;
-  const waiting = await db.select().from(emojis).where(eq(emojis.status, "pending")).limit(20);
-  for (const { id, animated, key: previous } of waiting) {
-    const pending = and(eq(emojis.id, id), eq(emojis.status, "pending"));
-    // A stopped process may have left a partial file under the previous key.
-    if (previous) await storage.remove(previous);
+  // A key marks a download in progress. Those left by a stopped process are cleared at startup.
+  const unclaimed = and(eq(emojis.status, "pending"), isNull(emojis.key));
+  const waiting = await db.select().from(emojis).where(unclaimed).limit(20);
+  for (const { id, animated } of waiting) {
     const key = randomUUID();
     const claimed = await db
       .update(emojis)
       .set({ key })
-      .where(and(pending, previous ? eq(emojis.key, previous) : isNull(emojis.key)))
+      .where(and(eq(emojis.id, id), unclaimed))
       .returning({ id: emojis.id });
     if (!claimed.length) continue;
+    const own = and(eq(emojis.id, id), eq(emojis.status, "pending"), eq(emojis.key, key));
     try {
       const bytes = await fetchImage(id, animated);
       await storage.write(
@@ -439,13 +452,26 @@ export async function completeEmojis(
         })(),
         bytes.length,
       );
-      await db.update(emojis).set({ status: "saved" }).where(pending);
+      await db.update(emojis).set({ status: "saved" }).where(own);
     } catch {
       await storage.remove(key);
-      await db
-        .update(emojis)
-        .set({ status: "failed", key: null })
-        .where(and(pending, or(eq(emojis.key, key))));
+      await db.update(emojis).set({ status: "failed", key: null }).where(own);
     }
+  }
+}
+
+// Called before any download starts, so every remaining key belongs to a stopped process.
+export async function recoverEmojis(db: Database, storage: Pick<Storage, "remove">) {
+  const stale = await db
+    .select({ id: emojis.id, key: emojis.key })
+    .from(emojis)
+    .where(eq(emojis.status, "pending"));
+  for (const { id, key } of stale) {
+    if (!key) continue;
+    await storage.remove(key);
+    await db
+      .update(emojis)
+      .set({ key: null })
+      .where(and(eq(emojis.id, id), eq(emojis.key, key)));
   }
 }

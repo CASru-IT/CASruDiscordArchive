@@ -94,7 +94,9 @@ export function MessageHistory({ guild, channel, id, fail, dismiss, missing }: P
               ))}
             </ol>
           )}
-          {reactions && reactions.history.length > 0 && <ReactionRecord reactions={reactions} />}
+          {reactions && reactions.reactions.length + reactions.history.length > 0 && (
+            <ReactionRecord reactions={reactions} />
+          )}
         </div>
       </div>
     </Dialog>
@@ -122,6 +124,7 @@ function ReactionRecord({ reactions: { reactions, history } }: { reactions: Reac
         <p>ありません</p>
       )}
       <h3>付け外しの記録</h3>
+      {!history.length && <p>ありません</p>}
       <ol>
         {history.map((change, index) => (
           // The record is append only, so positions are stable.

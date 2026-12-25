@@ -15,6 +15,7 @@ import {
 } from "../../domain/attachments.js";
 import { allowed, lock, visible } from "./access.js";
 import { discardUnpublished, retryRemovals } from "./erase.js";
+import { recoverEmojis } from "./reactions.js";
 import { cleanup, files, links, messages, outbox, policy } from "./schema.js";
 
 export async function getPolicy(db: Database | Transaction): Promise<AttachmentPolicy> {
@@ -114,6 +115,7 @@ export async function recoverFiles(db: Database, storage: Storage) {
   // After process restart no previous transfer can create a file for these keys.
   await db.update(cleanup).set({ writing: false }).where(eq(cleanup.writing, true));
   await retryRemovals(db, storage);
+  await recoverEmojis(db, storage);
   const pending = await db
     .select({ key: files.key })
     .from(files)

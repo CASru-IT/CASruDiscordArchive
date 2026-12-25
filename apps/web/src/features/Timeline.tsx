@@ -252,6 +252,7 @@ function MessageItem({
               {row.reactions.map(({ emoji, count, users }) => (
                 <button
                   type="button"
+                  className="enter"
                   key={emoji.id ?? emoji.name}
                   title={users.map((u) => u.name ?? u.id).join("、")}
                   aria-label={`${emoji.name} ${count}件の詳細`}

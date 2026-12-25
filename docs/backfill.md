@@ -34,6 +34,10 @@
 
 [取得件数の例](../features/backfill/history.feature)は `pnpm test:bdd`、[スレッドとレート制限の合成応答](../apps/bot/src/history/discord.test.ts)は `pnpm --filter @casru/bot test` で確認する。Dockerを起動して `pnpm bdd:gen && pnpm exec playwright test --project=integration` を実行すると、[件数の追加・権限や接続の喪失・期限切れ応答・無効な選択と同時再開・添付の補完の結果](../features/backfill/capture.feature)を使い捨ての環境で確かめられる。`pnpm dev:verify` は隔離したDocker環境で[300件から2,300件までの追加](../tools/history.integration.ts)と[100 MBの添付の補完](../tools/files.integration.ts)を確認する。
 
+### リアクション
+
+履歴の応答にある絵文字と件数は、保存済みの投稿を含めて走査した投稿ごとに反映する。件数の指定で止まった位置より古い投稿は取り直さない。付けた人は対象の全ページを読んだ後に、絵文字ごとに100人ずつ、通常とスーパーを分けて取得する。一覧の要求は履歴と同じ直列のキューで1秒以上空ける。取り終えるまで対象は `running` のままで、進捗に残り件数を示す。中断した場合は通常の再開で、投稿を読み直さずに残りから続ける。投稿や絵文字がDiscordから消えた一覧は飛ばす。
+
 ## 停止と手動再開
 
 [容量制限](operations/capacity.md)で手動取得を停止している間は新規登録と再開に503を返す。受け付け済みの同じ依頼の再送では元の受付結果を返す。処理中はページの取得前と保存前に確認し、最後に確定した位置で中断する。制限が解除されても再開操作を待つ。

@@ -9,6 +9,10 @@ Then("投稿の下に絵文字と件数が出て、押すと付けた人と付�
   const record = dialog(page).getByRole("region", { name: "リアクション" });
   await expect(record).toContainText("小林 葵");
   await expect(record.getByRole("listitem").filter({ hasText: "三浦 透が外した" })).toHaveCount(1);
+  // The record follows the versions instead of covering them.
+  const versions = await dialog(page).getByRole("list").first().boundingBox();
+  const below = await record.boundingBox();
+  expect(below?.y).toBeGreaterThanOrEqual((versions?.y ?? 0) + (versions?.height ?? 0));
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
   await expect(chip).toBeFocused();

@@ -89,3 +89,12 @@ it("初めて取得した投稿でも編集済みなら版の日時を記録す�
     editedAt: new Date(2345).toISOString(),
   });
 });
+it("画像を設定していない投稿者はDiscordの既定の画像になる", () => {
+  const author = { username: "葵", id: message.id, avatar: null };
+  const image = (input: typeof author & { discriminator?: string }) =>
+    normalize("create", { ...message, author: input });
+  expect(image(author)).toMatchObject({
+    avatar: `embed/avatars/${Number((BigInt(message.id) >> 22n) % 6n)}`,
+  });
+  expect(image({ ...author, discriminator: "0007" })).toMatchObject({ avatar: "embed/avatars/2" });
+});

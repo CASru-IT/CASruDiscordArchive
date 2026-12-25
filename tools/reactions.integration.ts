@@ -40,9 +40,15 @@ const party = { id: "1901", name: "party" };
 type Name = keyof typeof people;
 function react(
   kind: "ADD" | "REMOVE" | "REMOVE_ALL" | "REMOVE_EMOJI",
-  options: { who?: Name; emoji?: string | typeof party; message?: string; channel?: string } = {},
+  options: {
+    who?: Name;
+    emoji?: string | typeof party;
+    message?: string;
+    channel?: string;
+    burst?: boolean;
+  } = {},
 ) {
-  const { who, emoji, message = id, channel: at = channelId } = options;
+  const { who, emoji, message = id, channel: at = channelId, burst = false } = options;
   client.ws.emit(`MESSAGE_REACTION_${kind}`, {
     guild_id: guildId,
     channel_id: at,
@@ -50,7 +56,7 @@ function react(
     ...(who ? { user_id: people[who] } : {}),
     ...(who && kind === "ADD" ? { member: { user: { id: people[who], username: who } } } : {}),
     ...(emoji ? { emoji: typeof emoji === "string" ? { id: null, name: emoji } : emoji } : {}),
-    burst: false,
+    burst,
   });
 }
 const post = (createdAt: string) => ({
@@ -94,6 +100,11 @@ try {
   } else if (action === "thumbs") {
     react("ADD", { who: "透", emoji: "👍" });
     while (pending.length) await pending.shift();
+  } else if (action === "super") {
+    react("ADD", { who: "葵", emoji: "✨" });
+    react("ADD", { who: "葵", emoji: "✨", burst: true });
+    react("REMOVE", { who: "葵", emoji: "✨", burst: true });
+    while (pending.length) await pending.shift();
   } else if (action === "race") {
     assert.equal((await save(post(at))).status, "new");
     const queue = (archive as Partial<typeof archive>).reactionQueue;
@@ -124,7 +135,7 @@ try {
       ],
       listed,
     );
-  } else throw Error("live / add / thumbs / race");
+  } else throw Error("live / add / thumbs / super / race");
 } finally {
   await sql.end();
 }

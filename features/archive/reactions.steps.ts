@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import { type Demo, fetchHistory, inBot, query, read, readJob, request } from "../deployment.ts";
 import { Then, When } from "../fixtures.ts";
@@ -166,7 +167,11 @@ When("「議事録」の投稿に付いたリアクションを投稿ごと消�
   expect((await detail(demo)).reactions).toHaveLength(1);
   expect((await request(demo, "DELETE", `${place(minutes)}/${demo.messageId}`)).status).toBe(200);
 });
-Then("リアクションの現状と履歴と付けた人の名前が保存先に残らない", ({ demo }) => {
+Then("リアクションの現状と履歴と付けた人の名前が保存先に残らない", async ({ demo }) => {
+  const gone = await request(demo, "GET", `${place(minutes)}/${demo.messageId}/reactions`);
+  expect(gone.status).toBe(404);
+  // A saved post is not readable through another place.
+  expect((await request(demo, "GET", `${place(chat)}/9606/reactions`)).status).toBe(404);
   const left = (id: string) =>
     query(
       demo,
@@ -179,4 +184,71 @@ Then("リアクションの現状と履歴と付けた人の名前が保存先�
   // The same person's reaction to another post, and so the name, stays.
   expect(left("9606")).not.toBe("0");
   expect(query(demo, "select count(*) from discord_users")).toBe("1");
+});
+
+const people = (demo: Demo, emoji: string) =>
+  query(
+    demo,
+    `select count(*) from reaction_users where message_id='${demo.messageId}' and emoji_key='${emoji}'`,
+  );
+const removals = (demo: Demo) =>
+  query(demo, "select count(*) from reaction_events where action='remove'");
+// The bot is stopped so that only this worker takes the job. Run it in the API container.
+const work = (demo: Demo, mode: string) =>
+  demo.env.compose(
+    "exec",
+    "-T",
+    "-e",
+    "APP_ENV=verify",
+    "api",
+    "node",
+    "tools/reactors.integration.ts",
+    mode,
+  );
+async function queueNewest(demo: Demo) {
+  const accepted = await request(demo, "POST", "backup-jobs", {
+    requestId: randomUUID(),
+    selection: [{ guildId: "1", nodeId: minutes }],
+    limit: 1,
+  });
+  expect(accepted.status).toBe(202);
+  return ((await accepted.json()) as { id: string }).id;
+}
+
+When("付けた人が100人を超える投稿の手動取得が、一覧の途中で中断する", async ({ demo }) => {
+  demo.env.compose("stop", "bot");
+  demo.jobId = await queueNewest(demo);
+  work(demo, "cut");
+});
+Then("途中までの一覧は記録されず、外した記録もない", async ({ demo }) => {
+  expect((await readJob(demo, demo.jobId ?? "")).state).toBe("interrupted");
+  demo.messageId = query(demo, "select distinct message_id from message_reactions");
+  expect(people(demo, "👍")).toBe("0");
+  expect(removals(demo)).toBe("0");
+});
+When("中断した依頼を再開し、独自の絵文字の一覧はDiscordから消えている", async ({ demo }) => {
+  expect((await request(demo, "POST", `backup-jobs/${demo.jobId}/resume`)).status).toBe(202);
+  work(demo, "finish");
+});
+Then("全員が記録され、依頼は完了する", async ({ demo }) => {
+  expect((await readJob(demo, demo.jobId ?? "")).state).toBe("completed");
+  expect(people(demo, "👍")).toBe("130");
+  expect(query(demo, "select count(*) from reaction_sync")).toBe("0");
+});
+When("同じ範囲を取り直すと、すべての一覧がDiscordから消えている", async ({ demo }) => {
+  demo.jobId = await queueNewest(demo);
+  work(demo, "gone");
+});
+Then("記録した人は残り、外した記録もない", async ({ demo }) => {
+  expect((await readJob(demo, demo.jobId ?? "")).state).toBe("completed");
+  expect(people(demo, "👍")).toBe("130");
+  expect(removals(demo)).toBe("0");
+});
+When("同じ人が通常とスーパーの両方を付けて、片方を外す", ({ demo }) => {
+  demo.env.compose("start", "bot");
+  run(demo, "super", minutes, demo.messageId ?? "");
+});
+Then("もう片方を付けたまま残る", async ({ demo }) => {
+  const { reactions } = await detail(demo);
+  expect(reactions.find((r) => r.emoji.name === "✨")?.users).toEqual([{ id: "511", name: "葵" }]);
 });

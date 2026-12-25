@@ -4,8 +4,10 @@ import { alias } from "drizzle-orm/pg-core";
 import type { ReactionView } from "../../application/reactions.js";
 import { type StorePort, store } from "../../application/store.js";
 import type { IncomingFile, Transfer } from "../../application/transfer.js";
+import type { ArchivedFile } from "../../domain/attachments.js";
 import type { Observation } from "../../domain/observation.js";
 import { allowed, lock, visible } from "./access.js";
+import { currentFiles } from "./files.js";
 import { readForIndex } from "./history.js";
 import { applySummary, currentReactions, recordReaction } from "./reactions.js";
 import { blocked, indexes, messages, outbox, revisions } from "./schema.js";
@@ -100,6 +102,7 @@ type TimelineRow = {
   content: string;
   edited: boolean;
   reactions: ReactionView[];
+  attachments: ArchivedFile[];
 };
 export function timeline(db: Database, guildId: string, channelId: string): Promise<TimelineRow[]>;
 export function timeline(
@@ -156,11 +159,16 @@ export async function timeline(db: Database, guildId: string, channelId: string,
       )
       .limit(side === "latest" ? 100 : 50);
   const withReactions = async (rows: Awaited<ReturnType<typeof read>>) => {
-    const found = await currentReactions(
-      db,
-      rows.map((row) => row.id),
-    );
-    return rows.map((row) => ({ ...row, reactions: found.get(row.id) ?? [] }));
+    const ids = rows.map((row) => row.id);
+    const [reacted, attached] = await Promise.all([
+      currentReactions(db, ids),
+      currentFiles(db, ids),
+    ]);
+    return rows.map((row) => ({
+      ...row,
+      reactions: reacted.get(row.id) ?? [],
+      attachments: attached.get(row.id) ?? [],
+    }));
   };
   if (!target) return withReactions(await read("latest"));
   const [before, after] = await Promise.all([read("before"), read("after")]);

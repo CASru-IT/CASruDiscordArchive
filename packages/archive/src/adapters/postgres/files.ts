@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { Database, Transaction } from "@casru/db";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import {
   copyFile,
   type IncomingFile,
   type Storage,
   type Transfer,
 } from "../../application/transfer.js";
+import type { ArchivedFile } from "../../domain/attachments.js";
 import {
   type AttachmentPolicy,
   disposition,
@@ -137,6 +138,20 @@ export const fileColumns = {
   status: files.status,
 };
 export const linkedFile = and(eq(links.messageId, files.messageId), eq(links.fileId, files.id));
+// Only the files of the version each post shows now.
+export async function currentFiles(db: Database, ids: string[]) {
+  const found = new Map<string, ArchivedFile[]>();
+  if (!ids.length) return found;
+  const rows = await db
+    .select({ post: messages.id, file: fileColumns })
+    .from(messages)
+    .innerJoin(links, and(eq(links.messageId, messages.id), eq(links.revision, messages.current)))
+    .innerJoin(files, linkedFile)
+    .where(inArray(messages.id, ids))
+    .orderBy(files.id);
+  for (const { post, file } of rows) found.set(post, [...(found.get(post) ?? []), file]);
+  return found;
+}
 export async function findFile(
   db: Database,
   guildId: string,

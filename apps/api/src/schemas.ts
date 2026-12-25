@@ -188,5 +188,6 @@ export const messages = t.Array(
     edited: t.Boolean(),
     deletedAt: nullable,
     reactions: reactionList,
+    attachments: t.Array(attachment),
   }),
 );

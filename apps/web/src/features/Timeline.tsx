@@ -5,6 +5,7 @@ import { CrossfadeText } from "../components/CrossfadeText";
 import { useDialog } from "../components/Dialog";
 import { LoadStatus } from "../components/LoadStatus";
 import { PageEdge, PageRetry } from "../components/PageEdge";
+import { Attachments } from "./Attachments";
 import { ChannelIcon } from "./ChannelIcon";
 import { EmojiMark } from "./EmojiMark";
 import { EraseMessage } from "./EraseMessage";
@@ -248,6 +249,9 @@ function MessageItem({
             </button>
           )}
           <p>{row.content}</p>
+          {row.attachments.length > 0 && (
+            <Attachments guild={guild} channel={channel} post={row.id} files={row.attachments} />
+          )}
           {row.reactions.length > 0 && (
             <div className="reactions enter">
               {row.reactions.map(({ emoji, count, users }) => (

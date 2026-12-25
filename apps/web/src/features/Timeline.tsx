@@ -54,7 +54,13 @@ export function Timeline({
     const top = viewport.getBoundingClientRect().top;
     for (const node of viewport.querySelectorAll("article")) {
       if (node.getBoundingClientRect().bottom <= top) continue;
-      reading.current = { node, offset: node.offsetTop, scrollTop: viewport.scrollTop };
+      // A reader at the bottom follows new posts instead of holding the position.
+      const latest = viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 4;
+      reading.current = {
+        node,
+        offset: node.offsetTop,
+        ...(latest ? {} : { scrollTop: viewport.scrollTop }),
+      };
       return node.dataset.messageId;
     }
   }, []);

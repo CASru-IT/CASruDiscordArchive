@@ -11,15 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import {
-  chooseGuild,
-  composeCall,
-  forget,
-  joinedGuilds,
-  prepare,
-  projectName,
-  TokenRejected,
-} from "./trial.ts";
+import { composeCall, forget, joinedGuilds, prepare, projectName, TokenRejected } from "./trial.ts";
 
 const trial = { id: "100", name: "合成の試験サーバー" };
 const other = { id: "200", name: "合成の別サーバー" };
@@ -33,13 +25,14 @@ const dirs = () => ({ store: join(root, "store"), runtime: join(root, "runtime")
 const read = (dir: "store" | "runtime", name: string) =>
   readFileSync(join(dirs()[dir], name), "utf8");
 
-it("接続先は指定、前回の選択、唯一の参加先の順に決め、決められなければ選ばせる", () => {
-  expect(chooseGuild([trial, other], "200", "100")).toEqual(other);
-  expect(chooseGuild([trial, other], undefined, "100")).toEqual(trial);
-  expect(chooseGuild([trial], undefined, undefined)).toEqual(trial);
-  expect(() => chooseGuild([trial, other], undefined, undefined)).toThrow("200");
-  expect(() => chooseGuild([trial], "999", undefined)).toThrow("999");
-  expect(() => chooseGuild([], undefined, undefined)).toThrow("参加");
+it("接続先を選ばせず、Botが参加している全サーバーにつなぐ", async () => {
+  const input = {
+    ...dirs(),
+    ask: async () => "synthetic-token",
+    guilds: async () => [trial, other],
+  };
+  expect((await prepare(input)).guilds).toEqual([trial, other]);
+  await expect(prepare({ ...input, guilds: async () => [] })).rejects.toThrow("参加");
 });
 
 it("トークンは一度だけ尋ね、再起動で写しが消えても同じ値とパスワードを渡し直す", async () => {
@@ -55,7 +48,7 @@ it("トークンは一度だけ尋ね、再起動で写しが消えても同じ�
   await prepare(input);
   const password = read("runtime", "db_password");
   rmSync(input.runtime, { recursive: true });
-  expect((await prepare(input)).guild).toEqual(trial);
+  expect((await prepare(input)).guilds).toEqual([trial]);
   expect(asked).toBe(1);
   expect(read("runtime", "discord_token")).toBe("synthetic-token");
   expect(read("runtime", "db_password")).toBe(password);
@@ -99,10 +92,6 @@ it("保存の取り消しではトークンと写しを消し、データベー�
   expect(existsSync(join(input.store, "discord_token"))).toBe(false);
   expect(existsSync(join(input.runtime, "discord_token"))).toBe(false);
   expect(existsSync(join(input.store, "db_password"))).toBe(true);
-});
-
-it("前回の接続先に参加していなければ、別のサーバーに切り替えず指定を求める", () => {
-  expect(() => chooseGuild([other], undefined, "100")).toThrow("200");
 });
 
 it("トークンとして使えない入力は保存も送信もせず、値を表示しない", async () => {
@@ -173,11 +162,11 @@ it("保存先は本人だけが読め、既にある写しの置き場所も閉�
   expect(mode(input.store, "discord_token")).toBe(0o600);
 });
 
-it("通常の開発環境と別のプロジェクトで、選んだサーバーだけを許可し、起動中なら作り直す", () => {
+it("通常の開発環境と別のプロジェクトで、指定したサーバーを許可し、起動中なら作り直す", () => {
   const project = projectName("/synthetic/workspace");
   expect(project).toMatch(/^casru-[a-f0-9]{10}-trial$/);
-  const up = composeCall("up", project, "/runtime", "100");
-  expect(up.env).toMatchObject({ DISCORD_GUILDS: "100", SECRETS_DIR: "/runtime" });
+  const up = composeCall("up", project, "/runtime", "100,200");
+  expect(up.env).toMatchObject({ DISCORD_GUILDS: "100,200", SECRETS_DIR: "/runtime" });
   expect(up.args).toContain("--force-recreate");
   expect(up.args).toContain(project);
   expect(composeCall("down", project, "/runtime", "100").args).not.toContain("--volumes");

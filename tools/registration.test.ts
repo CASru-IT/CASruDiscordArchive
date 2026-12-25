@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { eligible, type Gate, type Review, register } from "./registration.ts";
+import { eligible, type Gate, type Review, record, register } from "./registration.ts";
 
 const target = { pr: 20, sha: "a".repeat(40), branch: "ci/7-review-gates" };
 const review: Review = {
@@ -51,6 +51,44 @@ it("先行試験の省略は同じ版の全変更に具体的な根拠と成功�
   };
   const valid = { ...review, verification: [entry, other] };
   expect(eligible(valid, state)).toBe(true);
+  const mixed = { ...state, targets: [{ sha: target.sha, parent, files, mixed: true }] };
+  const evidence = {
+    sha: target.sha,
+    specification: "仕様から上限を算出",
+    expectations: "期待値の変更なし",
+    reproduction: "親で上限超過を再現",
+    boundaries: "境界と権限エラーを確認",
+    mutation: "条件を反転し失敗",
+    regression: "既存の拒否例も維持",
+  };
+  const extra = {
+    pr: target.pr,
+    sha: target.sha,
+    reviewer: "追加担当",
+    decision: "approve" as const,
+    unresolved: 0,
+    findings: [evidence],
+  };
+  const approved = { ...valid, implementer: "実装担当", additional: extra };
+  expect(eligible(valid, mixed)).toBe(false);
+  expect(eligible(approved, mixed)).toBe(true);
+  expect(record(approved)).toContain(evidence.mutation);
+  for (const change of [
+    { reviewer: review.reviewer },
+    { reviewer: " 実装担当 " },
+    { sha: parent },
+    { pr: 21 },
+    { unresolved: 1 },
+    { decision: "hold" as const },
+    { findings: [] },
+    { findings: [evidence, evidence] },
+    { findings: [{ ...evidence, sha: parent }] },
+    { findings: [{ ...evidence, reproduction: " " }] },
+  ]) {
+    expect(eligible({ ...approved, additional: { ...extra, ...change } }, mixed)).toBe(false);
+  }
+  expect(eligible({ ...approved, decision: "hold" }, mixed)).toBe(false);
+  expect(eligible(approved, { ...mixed, checked: false })).toBe(false);
   expect(eligible(review, state)).toBe(false);
   expect(eligible({ ...review, verification: [entry] }, state)).toBe(false);
   expect(eligible({ ...review, verification: [entry, entry] }, state)).toBe(false);

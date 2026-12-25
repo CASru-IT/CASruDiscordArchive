@@ -93,6 +93,11 @@ When("テストと実装が「{word}」のPRを検査する", async ({ policy },
 });
 Then("開発順序の検査を「{word}」", async ({ policy }, result: string) => {
   expect(policy.errors.length > 0).toEqual(result === "止める");
+  if (result === "追加レビューへ回す") {
+    expect(policy.warnings).toContain(
+      `${"b".repeat(40)} テストと実装が混在。追加の独立レビューが必要です`,
+    );
+  }
 });
 
 When("既存検証の登録で「{word}」を提出する", async ({ policy }, kind: string) => {

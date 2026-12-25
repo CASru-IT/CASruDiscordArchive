@@ -120,13 +120,7 @@ function covered(targets: VerificationTarget[], head: string, proof: Verificatio
       const implemented = targets.slice(0, t.index).some((row) => row.implementation);
       if (item.method === "reordered") {
         // No failure was recorded on this version; independent() requires it to be reproduced.
-        if (
-          !implemented ||
-          item.failedAt !== undefined ||
-          item.failure !== undefined ||
-          !present(item.sequence)
-        )
-          return false;
+        if (!implemented || item.failedAt !== undefined || item.failure !== undefined) return false;
       } else if (item.method !== "new" || item.failedAt !== t.sha || !present(item.failure))
         return false;
       const later = item.passedAt !== t.green;

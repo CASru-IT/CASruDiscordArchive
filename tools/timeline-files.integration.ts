@@ -47,6 +47,13 @@ try {
     attachments: [],
   });
   assert.deepEqual(await listed(), [[]]);
+  // A later reading of a saved post fills in what it carries besides the text.
+  const extra = { embeds: [{ title: "合成の通知" }] };
+  await receive({ ...event, extra });
+  assert.deepEqual(
+    (await timeline(db, guild, channel))?.map((row) => row.extra),
+    [extra],
+  );
   console.log("ok");
 } finally {
   await sql.end();

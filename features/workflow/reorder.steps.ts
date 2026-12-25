@@ -108,6 +108,15 @@ function build(name: string) {
     再現に使った版が先行する実装の前でない: () => {
       findings = [finding("d", { before: sha("4") })];
     },
+    再現に使った版が実装版の親でない: () => {
+      findings = [finding("d", { before: sha("1") })];
+    },
+    失敗した版だけを書いた: () => {
+      change({ failedAt: sha("d") });
+    },
+    失敗の内容だけを書いた: () => {
+      change({ failure: "拒否されなかった" });
+    },
     前に実装がない試験の版に指定した: () => reorder("b"),
     試験ではない版に指定した: () => reorder("e"),
     経緯の記載が空: () => {
@@ -161,7 +170,7 @@ Then("順番違いの登録内容が「{}」なら承認結果を登録できる
 });
 // biome-ignore lint/correctness/noEmptyPattern: Playwright requires a fixtures pattern first
 Then("「{}」の承認記録に再現に使った版が残る", async ({}, name: string) => {
-  expect(record(build(name).review)).toContain(sha("2"));
+  expect(record(build(name).review)).toContain(`再現に使った版　${sha("2")}`);
 });
 // biome-ignore lint/correctness/noEmptyPattern: Playwright requires a fixtures pattern first
 Then("順番違いの登録内容が「{}」なら承認結果を登録できない", async ({}, name: string) => {

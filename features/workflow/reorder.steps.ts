@@ -113,6 +113,9 @@ function build(name: string) {
     経緯の記載が空: () => {
       change({ sequence: " " });
     },
+    経緯の記載がない: () => {
+      delete rows.get("d")?.sequence;
+    },
     失敗の記録も書いた: () => {
       change({ failedAt: sha("d"), failure: "拒否されなかった" });
     },

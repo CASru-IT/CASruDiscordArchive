@@ -10,11 +10,12 @@ const files = [
   { id: "1", name: "photo.PNG", size: 70, status: "saved" },
   { id: "2", name: "notes.txt", size: 12, status: "saved" },
   { id: "3", name: "big.jpg", size: 9000, status: "oversize" },
+  { id: "4", name: "SPOILER_end.png", size: 70, status: "saved" },
 ];
 
 When("画像とほかのファイルと保存できなかった添付のある投稿を開く", async ({ page }) => {
   // Served as the API serves a download, under the page's own security policy.
-  await page.route("**/attachments/1", (route) =>
+  await page.route(/\/attachments\/[14]$/, (route) =>
     route.fulfill({
       body: png,
       headers: {
@@ -47,4 +48,11 @@ Then("画像が表示され、ほかのファイルは受け取れて、失敗�
   await expect(post).toContainText("big.jpg");
   await expect(post).toContainText("サイズ超過");
   await expect(post.getByRole("link", { name: /big\.jpg/ })).toHaveCount(0);
+  // A spoiler is covered until the reader asks for it.
+  const spoiler = post.getByRole("img", { name: "SPOILER_end.png" });
+  const cover = post.getByRole("button", { name: "ネタバレを表示" });
+  await expect(spoiler).toHaveCSS("filter", /blur/);
+  await cover.click();
+  await expect(spoiler).toHaveCSS("filter", "none");
+  await expect(cover).toHaveCount(0);
 });

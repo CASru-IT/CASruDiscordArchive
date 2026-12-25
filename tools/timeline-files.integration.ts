@@ -1,0 +1,53 @@
+import { strict as assert } from "node:assert";
+import { persist, timeline } from "@casru/archive/postgres";
+import { connect } from "@casru/db";
+import { discover, enable, readGuild } from "@casru/scope/postgres";
+
+// Writes synthetic records to a disposable database and reads the listing back.
+if (process.env.APP_ENV !== "verify") throw Error("検証環境専用です");
+const { db, sql } = connect();
+const guild = "9870",
+  channel = "9871",
+  post = "987005";
+try {
+  await discover(db, {
+    id: guild,
+    name: "合成",
+    nodes: [{ id: channel, name: "合成", kind: "channel", parentId: null, accessible: true }],
+  });
+  await enable(db, guild, true);
+  const createdAt = (await db.transaction((tx) => readGuild(tx, guild)))?.enabledSince;
+  assert.ok(createdAt);
+  const event = {
+    kind: "create" as const,
+    id: post,
+    channelId: channel,
+    guildId: guild,
+    author: "合成",
+    content: "本文",
+    createdAt,
+    reference: null,
+    attachments: [
+      { id: "1", name: "photo.png", size: 3, url: "https://example.invalid/photo.png" },
+    ],
+  };
+  const receive = (next: Parameters<typeof persist>[1]) =>
+    db.transaction((tx) => persist(tx, next, "live", (id) => readGuild(tx, id)));
+  const listed = async () =>
+    (await timeline(db, guild, channel))?.map((row) =>
+      row.attachments.map((file) => [file.name, file.size]),
+    );
+  await receive(event);
+  assert.deepEqual(await listed(), [[["photo.png", 3]]]);
+  await receive({
+    ...event,
+    kind: "edit",
+    content: "直した本文",
+    editedAt: new Date(Date.parse(createdAt) + 1).toISOString(),
+    attachments: [],
+  });
+  assert.deepEqual(await listed(), [[]]);
+  console.log("ok");
+} finally {
+  await sql.end();
+}

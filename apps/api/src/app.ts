@@ -1,5 +1,11 @@
 import { Readable } from "node:stream";
-import type { ArchivedFile, AttachmentPolicy, Bytes } from "@casru/archive";
+import type {
+  ArchivedFile,
+  AttachmentPolicy,
+  Bytes,
+  ReactionChange,
+  ReactionView,
+} from "@casru/archive";
 import type { JobProgress, JobRequest, Receipt, Resume } from "@casru/backfill";
 import type { Database } from "@casru/db";
 import {
@@ -32,6 +38,7 @@ import {
   attachmentPath,
   attachmentPolicy,
   cleanupStatus,
+  emojiPath,
   erased,
   exportRequest,
   gapList,
@@ -45,6 +52,7 @@ import {
   messages,
   nodePath,
   ok,
+  reactionDetail,
   rule,
 } from "./schemas.js";
 
@@ -118,10 +126,21 @@ type Runtime = {
         createdAt: Date;
         deletedAt: Date | null;
         edited: boolean;
+        reactions?: ReactionView[];
       }[]
     | null
   >;
+  reactions?: (
+    guildId: string,
+    channelId: string,
+    id: string,
+  ) => Promise<{ reactions: ReactionView[]; history: ReactionChange[] } | undefined>;
+  emoji?: (id: string) => Promise<{ animated: boolean; bytes: Bytes } | undefined>;
 };
+const reactionView = ({ emoji: { key: _key, ...emoji }, ...reaction }: ReactionView) => ({
+  ...reaction,
+  emoji,
+});
 const writeHeaders = t.Object({ "x-casru": t.Literal("1") });
 const authErrors = { 401: ok, 403: ok };
 const invalidCursor = t.Object({ ok: t.Literal(false), code: t.Literal("invalid_cursor") });
@@ -441,6 +460,7 @@ export async function buildApp(runtime?: Runtime) {
       if (!rows) return reply.code(404).send({ ok: false });
       return rows.reverse().map((row) => ({
         ...row,
+        reactions: (row.reactions ?? []).map(reactionView),
         createdAt: row.createdAt.toISOString(),
         deletedAt: row.deletedAt?.toISOString() ?? null,
       }));
@@ -454,6 +474,41 @@ export async function buildApp(runtime?: Runtime) {
       const versions = await getRuntime().history(guildId, channelId, messageId);
       if (!versions.length) return reply.code(404).send({ ok: false });
       return versions.map((version) => ({ ...version, at: version.at.toISOString() }));
+    },
+  );
+  app.get(
+    `${nodeRoute}/messages/:messageId/reactions`,
+    { schema: { params: messagePath, response: { 200: reactionDetail, 404: ok, ...authErrors } } },
+    async (req, reply) => {
+      const { guildId, channelId, messageId } = req.params;
+      const detail = await getRuntime().reactions?.(guildId, channelId, messageId);
+      if (!detail) return reply.code(404).send({ ok: false });
+      return {
+        reactions: detail.reactions.map(reactionView),
+        history: detail.history.map((change) => ({ ...change, at: change.at.toISOString() })),
+      };
+    },
+  );
+  app.get(
+    "/api/emojis/:emojiId",
+    {
+      schema: {
+        params: emojiPath,
+        response: {
+          200: t.Unsafe<Readable>({ type: "string", format: "binary" }),
+          404: ok,
+          ...authErrors,
+        },
+        produces: ["image/png", "image/gif"],
+      },
+    },
+    async (req, reply) => {
+      const emoji = await getRuntime().emoji?.(req.params.emojiId);
+      if (!emoji) return reply.code(404).send({ ok: false });
+      return reply
+        .type(emoji.animated ? "image/gif" : "image/png")
+        .header("x-content-type-options", "nosniff")
+        .send(Readable.from(emoji.bytes, { objectMode: false }));
     },
   );
   app.get(

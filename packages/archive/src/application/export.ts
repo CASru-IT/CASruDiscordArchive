@@ -1,6 +1,6 @@
 import { type CapturePlace, type Guild, type Selection, searchScope } from "@casru/scope";
 import type { ArchivedFile } from "../domain/attachments.js";
-import type { Reference } from "../domain/observation.js";
+import type { Emoji, Reference } from "../domain/observation.js";
 import type { Bytes } from "./transfer.js";
 
 export type ExportFile = ArchivedFile & { key: string | null };
@@ -19,6 +19,19 @@ export type ExportRecord = {
     current: boolean;
     content: string;
     attachments: ExportFile[];
+  }[];
+  reactions?: {
+    emoji: { id: string | null; name: string; animated: boolean; key: string | null };
+    count: number;
+    users: { id: string; name: string | null }[];
+  }[];
+  reactionHistory?: {
+    at: Date;
+    action: "add" | "remove";
+    source: "live" | "sync";
+    burst: boolean;
+    emoji: { id: string | null; name: string; animated: boolean };
+    user: { id: string; name: string | null } | null;
   }[];
 };
 export type ZipSession = {
@@ -91,9 +104,12 @@ type MissingFile = {
 type SavedFile = { messageId: string; id: string; name: string; key: string };
 
 const entryPath = (messageId: string, id: string) => `files/${messageId}/${id}`;
+const emojiPath = (id: string, animated: boolean) => `emojis/${id}.${animated ? "gif" : "png"}`;
 
 // Copy field by field. Storage keys must not reach the output.
-function toJson({ reference, versions, ...post }: ExportRecord) {
+function toJson({ reference, versions, reactions, reactionHistory, ...post }: ExportRecord) {
+  const emoji = ({ id, name, animated }: Emoji) => ({ id, name, animated });
+  const person = (user: { id: string; name: string | null }) => ({ id: user.id, name: user.name });
   return JSON.stringify({
     id: post.id,
     guildId: post.guildId,
@@ -114,6 +130,22 @@ function toJson({ reference, versions, ...post }: ExportRecord) {
         status,
         path: status === "saved" && key ? entryPath(post.id, id) : null,
       })),
+    })),
+    reactions: (reactions ?? []).map((r) => ({
+      emoji: {
+        ...emoji(r.emoji),
+        path: r.emoji.id && r.emoji.key ? emojiPath(r.emoji.id, r.emoji.animated) : null,
+      },
+      count: r.count,
+      users: r.users.map(person),
+    })),
+    reactionHistory: (reactionHistory ?? []).map((change) => ({
+      at: change.at,
+      action: change.action,
+      source: change.source,
+      burst: change.burst,
+      emoji: emoji(change.emoji),
+      user: change.user && person(change.user),
     })),
   });
 }
@@ -149,6 +181,7 @@ async function compose(
   // Retain only attachment metadata; the scoped snapshot itself stays in PostgreSQL.
   const files: SavedFile[] = [];
   const missing: MissingFile[] = [];
+  const images = new Map<string, string>();
   let fileCount = 0;
   let messageCount = 0;
 
@@ -171,6 +204,8 @@ async function compose(
         if (status === "saved" && key) files.push({ messageId: id, id: fileId, name, key });
         else missing.push({ messageId: id, attachmentId: fileId, name, status });
       }
+      for (const { emoji } of post.reactions ?? [])
+        if (emoji.id && emoji.key) images.set(emojiPath(emoji.id, emoji.animated), emoji.key);
       yield Buffer.from(separator + toJson(post));
       separator = ",\n";
     }
@@ -207,6 +242,16 @@ async function compose(
       await release(bytes);
     }
     fileCount++;
+  }
+  for (const [path, key] of images) {
+    await confirm();
+    const bytes = await open(key);
+    if (!bytes) continue;
+    try {
+      await zip.addEntry(path, confirmed(bytes));
+    } finally {
+      await release(bytes);
+    }
   }
   await confirm();
   const { selection, mode, includeThreads = true } = request;

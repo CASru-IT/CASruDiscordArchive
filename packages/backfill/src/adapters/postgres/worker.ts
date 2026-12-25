@@ -1,4 +1,4 @@
-import type { Transfer } from "@casru/archive";
+import type { PendingReaction, Transfer } from "@casru/archive";
 import type { Database, Transaction } from "@casru/db";
 import { decide, type Guild } from "@casru/scope";
 import { and, eq } from "drizzle-orm";
@@ -27,8 +27,25 @@ export type Services = {
     guild: Guild,
   ): Promise<{ status: string; transfers: Transfer[] }>;
   finish(transfers: Transfer[]): Promise<void>;
+  reactions?: ReactionStore;
 };
-type Work = Place & Lease & { limit: number | null; cursor: PageCursor };
+type ReactionStore = {
+  mark(db: Database | Transaction): Promise<string>;
+  next(
+    db: Database | Transaction,
+    guildId: string,
+    channelId: string,
+  ): Promise<PendingReaction | undefined>;
+  apply(
+    db: Database | Transaction,
+    item: PendingReaction,
+    users: Reactor[],
+    mark: string,
+  ): Promise<void>;
+  drop(db: Database | Transaction, item: PendingReaction): Promise<void>;
+};
+type PageEnd = "limit" | "end";
+type Work = Place & Lease & { limit: number | null; cursor: PageCursor; pageEnd: PageEnd | null };
 function key(work: Place & { jobId: string }) {
   return and(
     eq(targets.jobId, work.jobId),
@@ -51,7 +68,7 @@ async function takeTarget(
   if (!row) return;
   const before = row.before ?? firstBefore(job.requestedAt);
   await tx.update(targets).set({ state: "running", before }).where(key(row));
-  const { jobId, guildId, channelId, scanned, added } = row;
+  const { jobId, guildId, channelId, scanned, added, pageEnd } = row;
   return {
     jobId,
     guildId,
@@ -59,6 +76,7 @@ async function takeTarget(
     generation: job.generation,
     limit: job.limit,
     cursor: { before, scanned, added },
+    pageEnd,
   };
 }
 async function stop(db: Transaction, work: Work, reason: Reason) {
@@ -130,19 +148,77 @@ async function record(db: Database, services: Services, work: Work, posts: Post[
         return saved.status === "new";
       },
     );
-    const state =
-      next.reason === null ? "running" : next.reason === "denied" ? "skipped" : "completed";
+    // The target stays running until the people behind its reactions are listed.
+    const { reason, ...cursor } = next;
     await tx
       .update(targets)
-      .set({ ...next, state })
+      .set(
+        reason === "denied"
+          ? { ...cursor, reason, state: "skipped" }
+          : { ...cursor, pageEnd: reason },
+      )
       .where(key(work));
     return { next, transfers };
   });
 }
 
+type Reactor = { id: string; name: string; burst: boolean };
+async function reactorsOf(services: Services, work: Work, item: PendingReaction) {
+  const found: Reactor[] = [];
+  for (const burst of item.burst ? [false, true] : [false]) {
+    let after: string | undefined;
+    for (;;) {
+      if (services.canFetch && !services.canFetch()) throw Error("手動取得を中断します");
+      const page =
+        (await services.source.reactors?.(work, item.messageId, item.emoji, burst, after)) ?? [];
+      found.push(...page.map((user) => ({ ...user, burst })));
+      const last = page.at(-1)?.id;
+      if (page.length < 100 || !last || last === after) break;
+      after = last;
+    }
+  }
+  return found;
+}
+
+async function listReactors(db: Database, services: Services, work: Work, reason: PageEnd) {
+  const store = services.reactions;
+  while (store && services.source.reactors) {
+    const item = await guarded(db, work, async (tx) =>
+      (await check(tx, work, services))
+        ? { next: await store.next(tx, work.guildId, work.channelId) }
+        : undefined,
+    );
+    if (!item) return;
+    const { next } = item;
+    if (!next) break;
+    const mark = await store.mark(db);
+    let found: Reactor[] | undefined;
+    try {
+      found = await reactorsOf(services, work, next);
+    } catch (error) {
+      // One post or emoji may be gone while the channel stays readable.
+      if (!(error instanceof HistoryDenied) || !services.source.readable(work)) throw error;
+    }
+    const saved = await guarded(db, work, async (tx) => {
+      if (!(await check(tx, work, services))) return false;
+      if (found) await store.apply(tx, next, found, mark);
+      else await store.drop(tx, next);
+      return true;
+    });
+    if (!saved) return;
+  }
+  await guarded(db, work, (tx) =>
+    tx
+      .update(targets)
+      .set({ state: "completed", reason })
+      .where(and(key(work), eq(targets.state, "running"))),
+  );
+}
+
 async function collect(db: Database, services: Services, work: Work) {
   let first = true;
   for (;;) {
+    if (work.pageEnd) return listReactors(db, services, work, work.pageEnd);
     const guild = await guarded(db, work, (tx) => check(tx, work, services));
     if (!guild) return;
     if (
@@ -153,11 +229,14 @@ async function collect(db: Database, services: Services, work: Work) {
       return;
     first = false;
     if (services.canFetch && !services.canFetch()) throw Error("手動取得を中断します");
+    const mark = (await services.reactions?.mark(db)) ?? "0";
     const page = await services.source.page(work, work.cursor.before);
+    for (const post of page) if (post.reactions) post.reactions.mark = mark;
     const result = await record(db, services, work, page);
     if (!result) return;
     await services.finish(result.transfers);
-    if (result.next.reason) return;
+    if (result.next.reason === "denied") return;
+    work.pageEnd = result.next.reason;
     work.cursor = result.next;
   }
 }

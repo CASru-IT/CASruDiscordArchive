@@ -111,7 +111,7 @@ export function JobReport({ job, first }: { job: Job; first: boolean }) {
               <Period target={t} />
             </span>
             <small>
-              <CrossfadeText>{`${t.scanned}件走査 · ${t.added}件追加 · ${t.reason ? reasons[t.reason] : status[t.state]}`}</CrossfadeText>
+              <CrossfadeText>{`${t.scanned}件走査 · ${t.added}件追加 · ${t.reactions ? `リアクションの人を取得中（残り${t.reactions}件） · ` : ""}${t.reason ? reasons[t.reason] : status[t.state]}`}</CrossfadeText>
             </small>
           </div>
         ))}

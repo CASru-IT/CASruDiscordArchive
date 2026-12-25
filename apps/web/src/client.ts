@@ -9,6 +9,7 @@ import type {
   JobRequest,
   Message,
   paths,
+  Reactions,
   Revision,
   Simulated,
 } from "@casru/api-client";
@@ -69,6 +70,9 @@ export const api = {
   resume: (id: string) => request<{ id: string }>(`backup-jobs/${id}/resume`, "POST"),
   history: (guild: string, channel: string, id: string) =>
     requestMessage<Revision[]>(messagePath(guild, channel, id)),
+  reactions: (guild: string, channel: string, id: string) =>
+    requestMessage<Reactions>(`${messagePath(guild, channel, id)}/reactions`),
+  emoji: (id: string) => `/api/emojis/${id}`,
   attachment: (guild: string, channel: string, id: string, file: string) =>
     `/api/${messagePath(guild, channel, id)}/attachments/${file}`,
   getPolicy: () => request<AttachmentPolicy>("attachment-policy"),

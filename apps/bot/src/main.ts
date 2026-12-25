@@ -1,10 +1,12 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import {
   claimIndex,
+  completeEmojis,
   completeFiles,
   completeIndex,
   indexCatalog,
   persist,
+  reactionQueue,
   readForIndex,
   recoverFiles,
   retryIndex,
@@ -58,8 +60,17 @@ const history: Services = {
   readGuild,
   addThreads,
   save: (tx, post, guild) => persist(tx, post, "manual", async () => guild),
-  finish: (transfers) => completeFiles(db, storage, transfers, canFetch),
+  finish: async (transfers) => {
+    await completeFiles(db, storage, transfers, canFetch);
+    await saveEmojis();
+  },
+  reactions: reactionQueue,
 };
+async function saveEmojis() {
+  const { source } = history;
+  const image = source.image?.bind(source);
+  if (image) await completeEmojis(db, storage, image, canFetch);
+}
 let stopping = false;
 const searchUrl = process.env.OPENSEARCH_URL;
 const catalog = indexCatalog(db);
@@ -111,6 +122,8 @@ async function poll() {
   let busy = false;
   try {
     busy = await runNext(db, history);
+    // Emojis first seen in live events.
+    await saveEmojis();
   } catch {
     console.error("手動取得のDB接続を再試行します");
   }

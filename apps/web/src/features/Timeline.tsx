@@ -6,6 +6,7 @@ import { useDialog } from "../components/Dialog";
 import { LoadStatus } from "../components/LoadStatus";
 import { PageEdge, PageRetry } from "../components/PageEdge";
 import { ChannelIcon } from "./ChannelIcon";
+import { EmojiMark } from "./EmojiMark";
 import { EraseMessage } from "./EraseMessage";
 import { MessageHistory } from "./MessageHistory";
 import { Avatar, PostIdentity } from "./PostIdentity";
@@ -246,6 +247,22 @@ function MessageItem({
             </button>
           )}
           <p>{row.content}</p>
+          {row.reactions.length > 0 && (
+            <div className="reactions enter">
+              {row.reactions.map(({ emoji, count, users }) => (
+                <button
+                  type="button"
+                  key={emoji.id ?? emoji.name}
+                  title={users.map((u) => u.name ?? u.id).join("、")}
+                  aria-label={`${emoji.name} ${count}件の詳細`}
+                  onClick={() => open("history")}
+                >
+                  <EmojiMark emoji={emoji} />
+                  <CrossfadeText>{String(count)}</CrossfadeText>
+                </button>
+              ))}
+            </div>
+          )}
           <div className="post-actions">
             <button
               type="button"

@@ -98,3 +98,63 @@ article[data-highlighted="true"] {
   color: var(--muted);
   font-size: var(--label-size);
 }
+.reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+.reactions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid #303033;
+  border-radius: 8px;
+  background: #141416;
+  font-size: var(--caption-size);
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color var(--motion),
+    border-color var(--motion);
+}
+.reactions button:hover {
+  background: #1e1e20;
+  border-color: #48484d;
+}
+.emoji-mark {
+  display: inline-block;
+  min-width: 18px;
+  line-height: 18px;
+  text-align: center;
+}
+img.emoji-mark {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+.reaction-record {
+  margin-top: 18px;
+  font-size: var(--label-size);
+}
+.reaction-record h3 {
+  margin: 12px 0 6px;
+  font-size: var(--label-size);
+  color: var(--muted);
+}
+.reaction-record :where(ul, ol) {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.reaction-record li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 9px;
+  padding: 3px 0;
+}
+.reaction-record small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}

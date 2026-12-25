@@ -1,6 +1,7 @@
 import type { Database, Transaction } from "@casru/db";
-import { eq, type SQL } from "drizzle-orm";
+import { and, eq, type SQL } from "drizzle-orm";
 import { visible } from "./access.js";
+import { currentReactions, reactionChanges } from "./reactions.js";
 import { messages } from "./schema.js";
 import { readVersions } from "./version-rows.js";
 
@@ -14,6 +15,23 @@ async function versionsOf(db: Database | Transaction, id: string, visibility?: S
 
 export function history(db: Database, guildId: string, channelId: string, id: string) {
   return versionsOf(db, id, visible(db, guildId, channelId));
+}
+
+export async function reactionDetail(db: Database, guildId: string, channelId: string, id: string) {
+  return db.transaction(
+    async (tx) => {
+      const [post] = await tx
+        .select({ id: messages.id })
+        .from(messages)
+        .where(and(visible(tx, guildId, channelId), eq(messages.id, id)));
+      if (!post) return;
+      return {
+        reactions: (await currentReactions(tx, [id])).get(id) ?? [],
+        history: await reactionChanges(tx, id),
+      };
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
 }
 
 export function readForIndex(db: Database, id: string) {

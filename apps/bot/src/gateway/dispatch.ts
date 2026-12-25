@@ -1,4 +1,4 @@
-import type { IncomingObservation as Observation } from "@casru/archive";
+import type { IncomingObservation as Observation, Reaction } from "@casru/archive";
 import type { SourceChange } from "@casru/scope";
 import {
   type Client,
@@ -11,9 +11,10 @@ import { type Discovery, permissions as granted, trackGuilds } from "./discovery
 import { access, normalize } from "./normalize.js";
 
 type Accept = (event: Observation) => Promise<boolean>;
+type PostKind = Exclude<Observation["kind"], "react">;
 export function receive(
   save: Accept,
-  kind: Observation["kind"],
+  kind: PostKind,
   message: Parameters<typeof normalize>[1],
   permissions: bigint,
   contentIntent: boolean,
@@ -59,7 +60,7 @@ export function bindGateway(
     pending.set(event.id, task);
     return task;
   }
-  function dispatch(kind: Observation["kind"], message: Parameters<typeof normalize>[1]) {
+  function dispatch(kind: PostKind, message: Parameters<typeof normalize>[1]) {
     const channel = client.channels.cache.get(message.channelId);
     if (
       !channel?.isTextBased() ||
@@ -91,6 +92,67 @@ export function bindGateway(
       reference: message.reference,
       attachments: message.attachments?.values() ?? [],
     }),
+  );
+  // Raw events also cover posts that the cache no longer holds.
+  type Reacted = {
+    guild_id?: string | undefined;
+    channel_id: string;
+    message_id: string;
+  };
+  type EmojiData = { id: string | null; name: string | null; animated?: boolean | undefined };
+  const emojiOf = ({ id, name, animated }: EmojiData) => ({
+    id,
+    // Discord omits the name of an emoji it has already deleted.
+    name: name ?? id ?? "",
+    animated: !!animated,
+  });
+  function react(data: Reacted, reaction: Reaction) {
+    const { guild_id: guildId, channel_id: channelId, message_id: id } = data;
+    const channel = client.channels.cache.get(channelId);
+    if (
+      !guildId ||
+      !channel?.isTextBased() ||
+      channel.isDMBased() ||
+      channel.guild.id !== guildId ||
+      !channel.guild.members.me
+    )
+      return;
+    const permissions = options
+      ? granted(channel)
+      : (channel.permissionsFor(channel.guild.members.me)?.bitfield ?? 0n);
+    if (!access(permissions, client.options.intents.has(GatewayIntentBits.MessageContent), "live"))
+      return;
+    void ordered({ kind: "react", guildId, channelId, id, ...reaction });
+  }
+  type One = Reacted & { user_id: string; emoji: EmojiData; burst?: boolean };
+  client.ws.on(
+    GatewayDispatchEvents.MessageReactionAdd,
+    (data: One & { member?: { user?: { username?: string } } | undefined }) => {
+      const userName = data.member?.user?.username;
+      react(data, {
+        action: "add",
+        emoji: emojiOf(data.emoji),
+        userId: data.user_id,
+        ...(userName ? { userName } : {}),
+        burst: !!data.burst,
+      });
+    },
+  );
+  client.ws.on(GatewayDispatchEvents.MessageReactionRemove, (data: One) =>
+    react(data, {
+      action: "remove",
+      emoji: emojiOf(data.emoji),
+      userId: data.user_id,
+      burst: !!data.burst,
+    }),
+  );
+  client.ws.on(GatewayDispatchEvents.MessageReactionRemoveAll, (data: Reacted) =>
+    react(data, { action: "clear" }),
+  );
+  client.ws.on(
+    GatewayDispatchEvents.MessageReactionRemoveEmoji,
+    (data: Reacted & { emoji: EmojiData }) =>
+      react(data, { action: "clear", emoji: emojiOf(data.emoji) }),
   );
   // The high-level MessageUpdate has already merged omitted fields from the cache.
   client.ws.on(

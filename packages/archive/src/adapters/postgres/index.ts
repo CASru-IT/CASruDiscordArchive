@@ -1,11 +1,13 @@
 import type { Database, Transaction } from "@casru/db";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import type { ReactionView } from "../../application/reactions.js";
 import { type StorePort, store } from "../../application/store.js";
 import type { IncomingFile, Transfer } from "../../application/transfer.js";
 import type { Observation } from "../../domain/observation.js";
 import { allowed, lock, visible } from "./access.js";
 import { readForIndex } from "./history.js";
+import { applySummary, currentReactions, recordReaction } from "./reactions.js";
 import { blocked, indexes, messages, outbox, revisions } from "./schema.js";
 import { appendVersion } from "./versions.js";
 
@@ -19,8 +21,13 @@ export {
   readForExport,
 } from "./export.js";
 export { completeFiles, findFile, getPolicy, recoverFiles, setPolicy } from "./files.js";
-export { history, readForIndex } from "./history.js";
+export { history, reactionDetail, readForIndex } from "./history.js";
 export { claimIndex, completeIndex, retryIndex } from "./outbox.js";
+export {
+  completeEmojis,
+  findEmoji,
+  reactionQueue,
+} from "./reactions.js";
 
 type Input = Observation<IncomingFile>;
 
@@ -28,6 +35,7 @@ async function append(tx: Transaction, event: Input, manual: boolean, transfers:
   const { id, channelId, guildId } = event;
   const [saved] = await tx.select().from(messages).where(eq(messages.id, id));
   if (saved && (saved.channelId !== channelId || saved.guildId !== guildId)) return "skipped";
+  if (event.kind === "react") return saved ? recordReaction(tx, id, event) : "skipped";
   if (!saved) {
     if (event.kind !== "create") return "skipped";
     await tx.insert(messages).values({
@@ -50,6 +58,8 @@ async function append(tx: Transaction, event: Input, manual: boolean, transfers:
   }
   const result = await appendVersion(tx, event, !saved, manual, transfers);
   if (result === "new" || result === "revision") await tx.insert(outbox).values({ id });
+  if (result !== "skipped" && event.kind === "create" && event.reactions)
+    await applySummary(tx, id, event.reactions);
   return result;
 }
 
@@ -89,6 +99,7 @@ type TimelineRow = {
   deletedAt: Date | null;
   content: string;
   edited: boolean;
+  reactions: ReactionView[];
 };
 export function timeline(db: Database, guildId: string, channelId: string): Promise<TimelineRow[]>;
 export function timeline(
@@ -144,9 +155,17 @@ export async function timeline(db: Database, guildId: string, channelId: string,
           : [desc(messages.createdAt), desc(messages.id)]),
       )
       .limit(side === "latest" ? 100 : 50);
-  if (!target) return read("latest");
+  const withReactions = async (rows: Awaited<ReturnType<typeof read>>) => {
+    const found = await currentReactions(
+      db,
+      rows.map((row) => row.id),
+    );
+    return rows.map((row) => ({ ...row, reactions: found.get(row.id) ?? [] }));
+  };
+  if (!target) return withReactions(await read("latest"));
   const [before, after] = await Promise.all([read("before"), read("after")]);
-  return before.some((row) => row.id === target.id) ? [...after.reverse(), ...before] : null;
+  if (!before.some((row) => row.id === target.id)) return null;
+  return withReactions([...after.reverse(), ...before]);
 }
 
 export async function findPosts(db: Database, ids: string[], includeVersions = false) {

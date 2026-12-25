@@ -47,11 +47,18 @@ Then(
       ["add", "live", "party", "葵"],
       ["remove", "live", "party", "葵"],
     ]);
+    for (const { at } of history) expect(Number.isNaN(Date.parse(at))).toBe(false);
     const posts = await read<Post[]>(demo, place(minutes));
     expect(posts.find((p) => p.id === demo.messageId)?.reactions).toEqual(reactions);
   },
 );
-Then("保存対象外と未保存の投稿のリアクションは記録されない", ({ demo }) => {
+Then("保存対象外と未保存の投稿のリアクションは記録されない", async ({ demo }) => {
+  // A saved post in a place excluded afterwards takes no further changes.
+  const before = (await detail(demo)).history.length;
+  const rule = await request(demo, "PUT", `guilds/1/channels/${minutes}/rule`, { rule: "exclude" });
+  expect(rule.status).toBe(200);
+  run(demo, "thumbs", minutes, demo.messageId ?? "");
+  expect((await detail(demo)).history).toHaveLength(before);
   expect(
     query(demo, "select count(*) from reaction_events where message_id in ('9602','9603')"),
   ).toBe("0");
@@ -94,7 +101,9 @@ When(
   "保存済みの投稿に通知でリアクションを足してから、同じ範囲を手動取得し直す",
   async ({ demo }) => {
     run(demo, "add", minutes, demo.messageId ?? "");
-    await fetchHistory(demo, minutes, null);
+    run(demo, "thumbs", minutes, demo.messageId ?? "");
+    const job = await fetchHistory(demo, minutes, null);
+    expect(job.targets.map((t) => t.added)).toEqual(job.targets.map(() => 0));
   },
 );
 Then(
@@ -104,8 +113,11 @@ Then(
     expect(reactions).toMatchObject(expected);
     expect(reactions).toHaveLength(2);
     expect(short(history).slice(3)).toEqual([
+      // 👍 stays while the one person Discord no longer lists goes.
       ["add", "live", "🎉", "葵"],
+      ["add", "live", "👍", "透"],
       ["remove", "sync", "🎉", "葵"],
+      ["remove", "sync", "👍", "透"],
     ]);
   },
 );
@@ -122,6 +134,9 @@ When("付けた人の取得が残ったまま中断した依頼を再開する",
      update backup_job_targets set state='interrupted', reason='interrupted', page_end='end' where job_id='${jobId}'`,
   );
   demo.jobId = jobId ?? "";
+  // Nothing reads the list until the administrator resumes.
+  expect((await readJob(demo, demo.jobId)).state).toBe("interrupted");
+  expect(query(demo, "select count(*) from reaction_sync")).toBe("1");
   const scanned = (await readJob(demo, demo.jobId)).targets.map((t) => t.scanned);
   expect((await request(demo, "POST", `backup-jobs/${jobId}/resume`)).status).toBe(202);
   await expect.poll(async () => (await readJob(demo, demo.jobId ?? "")).state).toBe("completed");
@@ -146,17 +161,22 @@ Then("途中で届いたリアクションが残る", async ({ demo }) => {
 
 When("「議事録」の投稿に付いたリアクションを投稿ごと消去する", async ({ demo }) => {
   demo.messageId = "9605";
+  run(demo, "add", minutes, "9606");
   run(demo, "add", minutes, demo.messageId);
   expect((await detail(demo)).reactions).toHaveLength(1);
   expect((await request(demo, "DELETE", `${place(minutes)}/${demo.messageId}`)).status).toBe(200);
 });
 Then("リアクションの現状と履歴と付けた人の名前が保存先に残らない", ({ demo }) => {
-  expect(
+  const left = (id: string) =>
     query(
       demo,
-      `select (select count(*) from message_reactions) + (select count(*) from reaction_users)
-         + (select count(*) from reaction_events) + (select count(*) from reaction_sync)
-         + (select count(*) from discord_users)`,
-    ),
-  ).toBe("0");
+      `select (select count(*) from message_reactions where message_id='${id}')
+         + (select count(*) from reaction_users where message_id='${id}')
+         + (select count(*) from reaction_events where message_id='${id}')
+         + (select count(*) from reaction_sync where message_id='${id}')`,
+    );
+  expect(left("9605")).toBe("0");
+  // The same person's reaction to another post, and so the name, stays.
+  expect(left("9606")).not.toBe("0");
+  expect(query(demo, "select count(*) from discord_users")).toBe("1");
 });

@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { completeEmojis, persist, reactionQueue } from "@casru/archive/postgres";
+import { completeEmojis, persist, reactionQueue, recoverFiles } from "@casru/archive/postgres";
 import { HistoryDenied } from "@casru/backfill";
 import { runNext, type Services } from "@casru/backfill/postgres";
 import { connect } from "@casru/db";
@@ -67,6 +67,15 @@ async function overlap() {
   const [row] = await sql`select status, storage_key from custom_emojis where id='2901'`;
   assert.equal(row?.status, "saved");
   assert.deepEqual([...files], [row?.storage_key]);
+  // A download cut off by a stopped process is started again after the restart.
+  const partial = "00000000-0000-4000-8000-000000000001";
+  files.add(partial);
+  await sql`insert into custom_emojis (id, animated, status, storage_key) values ('2902', false, 'pending', ${partial})`;
+  await recoverFiles(db, storage as unknown as Parameters<typeof recoverFiles>[1]);
+  assert.equal(files.has(partial), false);
+  await completeEmojis(db, storage, async () => new Uint8Array([2]));
+  const [again] = await sql`select status from custom_emojis where id='2902'`;
+  assert.equal(again?.status, "saved");
 }
 
 try {

@@ -96,7 +96,7 @@ function inline(text: string, channels: Channels): ReactNode[] {
       at += length;
     } else {
       // A whole word at once keeps underscores and addresses inside it intact.
-      const word = /^[\p{L}\p{N}]+(?=_)/u.exec(rest)?.[0] ?? rest[0] ?? "";
+      const word = /^(?:(?!https?:\/\/)[\p{L}\p{N}])+/u.exec(rest)?.[0] ?? rest[0] ?? "";
       plain += word;
       at += word.length;
     }

@@ -30,6 +30,16 @@ export function Attachments({ guild, channel, post, files }: Props) {
             </div>
           );
         const source = api.attachment(guild, channel, post, file.id);
+        // Marked as a spoiler by whoever posted it. Nothing is loaded until it is opened.
+        if (file.name.startsWith("SPOILER_"))
+          return (
+            <details key={file.id}>
+              <summary>ネタバレの添付</summary>
+              <a className="file-line" href={source} download={file.name} title={file.name}>
+                {info}
+              </a>
+            </details>
+          );
         if (kinds.image.test(file.name))
           return (
             <a key={file.id} className="media" href={source} download={file.name}>

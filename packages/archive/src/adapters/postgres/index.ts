@@ -1,5 +1,5 @@
 import type { Database, Transaction } from "@casru/db";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { ReactionView } from "../../application/reactions.js";
 import { type StorePort, store } from "../../application/store.js";
@@ -60,8 +60,18 @@ async function append(tx: Transaction, event: Input, manual: boolean, transfers:
   }
   const result = await appendVersion(tx, event, !saved, manual, transfers);
   if (result === "new" || result === "revision") await tx.insert(outbox).values({ id });
-  if (result !== "skipped" && event.extra !== undefined)
-    await tx.update(messages).set({ extra: event.extra }).where(eq(messages.id, id));
+  if (result !== "skipped" && event.extra !== undefined) {
+    // A reading from before a later edit must not bring back what that edit replaced.
+    const observed = event.editedAt ?? (event.kind === "create" ? event.createdAt : "");
+    const newer = tx
+      .select({ id: revisions.id })
+      .from(revisions)
+      .where(and(eq(revisions.id, id), gt(revisions.at, new Date(observed))));
+    await tx
+      .update(messages)
+      .set({ extra: event.extra })
+      .where(and(eq(messages.id, id), notExists(newer)));
+  }
   if (result !== "skipped" && event.kind === "create" && event.reactions)
     await applySummary(tx, id, event.reactions);
   return result;

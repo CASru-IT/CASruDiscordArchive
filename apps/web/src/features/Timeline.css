@@ -171,8 +171,7 @@ img.emoji-mark {
   width: min(100%, 400px);
   height: 250px;
 }
-.attachments .media img,
-.attachments video.media {
+.attachments .media img {
   width: 100%;
   height: 100%;
   object-fit: contain;

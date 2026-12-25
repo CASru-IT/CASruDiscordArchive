@@ -210,7 +210,7 @@ async function listReactors(db: Database, services: Services, work: Work, reason
   await guarded(db, work, (tx) =>
     tx
       .update(targets)
-      .set({ state: "completed", reason })
+      .set({ state: "completed", reason, pageEnd: null })
       .where(and(key(work), eq(targets.state, "running"))),
   );
 }

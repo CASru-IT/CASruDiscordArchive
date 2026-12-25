@@ -1,0 +1,18 @@
+import { expect } from "@playwright/test";
+import { Then } from "../fixtures.ts";
+import { button, modal as dialog } from "./interaction.ts";
+
+Then("投稿の下に絵文字と件数が出て、押すと付けた人と付け外しの記録を読める", async ({ page }) => {
+  const chip = page.getByRole("article").getByRole("button", { name: "👍 1件の詳細" });
+  await expect(chip).toContainText("1");
+  await chip.click();
+  const record = dialog(page).getByRole("region", { name: "リアクション" });
+  await expect(record).toContainText("小林 葵");
+  await expect(record.getByRole("listitem").filter({ hasText: "三浦 透が外した" })).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(chip).toBeFocused();
+  // The history button still opens the same record.
+  await button(page, "履歴と添付").click();
+  await expect(dialog(page).getByRole("region", { name: "リアクション" })).toBeVisible();
+});

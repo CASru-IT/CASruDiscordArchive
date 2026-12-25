@@ -32,6 +32,7 @@ import { receive } from "./gateway/dispatch.js";
 import { startInput } from "./gateway/input.js";
 import { sample, sampleFile } from "./gateway/sample.js";
 import { servers } from "./gateway/servers.js";
+import { emojiImage } from "./history/discord.js";
 import { archived, synthetic } from "./history/synthetic.js";
 
 const mode = process.env.APP_ENV;
@@ -66,10 +67,11 @@ const history: Services = {
   },
   reactions: reactionQueue,
 };
+// Chosen by the mode alone: live events arrive before the connection finishes, and a saved image
+// is never fetched again.
+const fetchEmoji = mode === "discord" ? emojiImage : synthetic.image?.bind(synthetic);
 async function saveEmojis() {
-  const { source } = history;
-  const image = source.image?.bind(source);
-  if (image) await completeEmojis(db, storage, image, canFetch);
+  if (fetchEmoji) await completeEmojis(db, storage, fetchEmoji, canFetch);
 }
 let stopping = false;
 const searchUrl = process.env.OPENSEARCH_URL;

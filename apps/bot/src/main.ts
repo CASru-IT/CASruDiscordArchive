@@ -170,6 +170,22 @@ await startInput(
         permissions,
         true,
       );
+      // Two people react and one takes it back, so there is a record to read.
+      const react = (action: "add" | "remove", userId: string, userName: string) =>
+        saveLive({
+          guildId,
+          channelId,
+          id: current.id,
+          kind: "react",
+          action,
+          emoji: { id: null, name: "👍", animated: false },
+          userId,
+          userName,
+          burst: false,
+        });
+      await react("add", "501", "小林 葵");
+      await react("add", "502", "三浦 透");
+      await react("remove", "502", "三浦 透");
       if (node.kind === "thread") await receive(save, "delete", current, permissions, true);
       return true;
     });

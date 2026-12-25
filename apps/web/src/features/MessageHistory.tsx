@@ -49,50 +49,53 @@ export function MessageHistory({ guild, channel, id, fail, dismiss, missing }: P
             result={error || (versions ? "" : undefined)}
           />
         </p>
-        {versions && (
-          <ol className="version-list enter">
-            {versions.map((version) => (
-              <li key={version.revision}>
-                <div className="version-title">
-                  <strong>{version.current ? "現在の版" : "以前の版"}</strong>
-                  <time dateTime={version.at}>{timestamp.format(new Date(version.at))}</time>
-                </div>
-                <p>{version.content || "（本文なし）"}</p>
-                {version.attachments.map((file) => {
-                  const saved = file.status === "saved";
-                  const info = (
-                    <>
-                      <Paperclip size={15} />
-                      <span className="truncate">{file.name}</span>
-                      <small>{file.size.toLocaleString("ja-JP")} B</small>
-                      {saved ? (
-                        <ArrowDownToLine size={15} />
-                      ) : (
-                        <small>{fileStates[file.status]}</small>
-                      )}
-                    </>
-                  );
-                  return saved ? (
-                    <a
-                      download={file.name}
-                      className="file-line"
-                      title={file.name}
-                      key={file.id}
-                      href={api.attachment(guild, channel, id, file.id)}
-                    >
-                      {info}
-                    </a>
-                  ) : (
-                    <div className="file-line" key={file.id} title={file.name}>
-                      {info}
-                    </div>
-                  );
-                })}
-              </li>
-            ))}
-          </ol>
-        )}
-        {reactions && reactions.history.length > 0 && <ReactionRecord reactions={reactions} />}
+        {/* The dialog body stacks its children, so the two lists share one. */}
+        <div>
+          {versions && (
+            <ol className="version-list enter">
+              {versions.map((version) => (
+                <li key={version.revision}>
+                  <div className="version-title">
+                    <strong>{version.current ? "現在の版" : "以前の版"}</strong>
+                    <time dateTime={version.at}>{timestamp.format(new Date(version.at))}</time>
+                  </div>
+                  <p>{version.content || "（本文なし）"}</p>
+                  {version.attachments.map((file) => {
+                    const saved = file.status === "saved";
+                    const info = (
+                      <>
+                        <Paperclip size={15} />
+                        <span className="truncate">{file.name}</span>
+                        <small>{file.size.toLocaleString("ja-JP")} B</small>
+                        {saved ? (
+                          <ArrowDownToLine size={15} />
+                        ) : (
+                          <small>{fileStates[file.status]}</small>
+                        )}
+                      </>
+                    );
+                    return saved ? (
+                      <a
+                        download={file.name}
+                        className="file-line"
+                        title={file.name}
+                        key={file.id}
+                        href={api.attachment(guild, channel, id, file.id)}
+                      >
+                        {info}
+                      </a>
+                    ) : (
+                      <div className="file-line" key={file.id} title={file.name}>
+                        {info}
+                      </div>
+                    );
+                  })}
+                </li>
+              ))}
+            </ol>
+          )}
+          {reactions && reactions.history.length > 0 && <ReactionRecord reactions={reactions} />}
+        </div>
       </div>
     </Dialog>
   );

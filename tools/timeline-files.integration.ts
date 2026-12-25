@@ -49,7 +49,10 @@ try {
   assert.deepEqual(await listed(), [[]]);
   // A later reading of a saved post fills in what it carries besides the text.
   const extra = { embeds: [{ title: "合成の通知" }] };
-  await receive({ ...event, extra });
+  const editedAt = new Date(Date.parse(createdAt) + 1).toISOString();
+  await receive({ ...event, content: "直した本文", editedAt, attachments: [], extra });
+  // A reading from before the edit arrives late.
+  await receive({ ...event, extra: { embeds: [{ title: "古い通知" }] } });
   assert.deepEqual(
     (await timeline(db, guild, channel))?.map((row) => row.extra),
     [extra],

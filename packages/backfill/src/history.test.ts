@@ -1,5 +1,20 @@
 import type { IncomingObservation } from "@casru/archive";
 import { expect, it } from "vitest";
+import { periodPercent } from "./application/progress.js";
+
+it("作成から依頼までの期間を遡り、上限や中断では終端扱いにしない", () => {
+  const start = Date.parse("2026-01-01T00:00:00Z");
+  const id = (days: number) => String(BigInt(firstBefore(new Date(start + days * 86400000))) - 1n);
+  const requested = new Date(start + 10 * 86400000);
+  expect(periodPercent(requested, id(0), null, null)).toBe(0);
+  expect(periodPercent(requested, id(0), firstBefore(requested), null)).toBe(0);
+  expect(periodPercent(requested, id(0), id(5), null)).toBe(50);
+  expect(periodPercent(requested, id(0), id(5), "interrupted")).toBe(50);
+  expect(periodPercent(requested, id(0), id(0), "limit")).toBe(99);
+  expect(periodPercent(requested, id(10), id(10), null)).toBe(0);
+  expect(periodPercent(requested, id(0), firstBefore(requested), "end")).toBe(100);
+});
+
 import { consume, firstBefore, type PageCursor } from "./index.js";
 
 const cursor: PageCursor = { before: "1001", scanned: 0, added: 0 };

@@ -1,4 +1,5 @@
 import type { Message } from "@casru/api-client";
+import { DiscordImage } from "./DiscordImage";
 
 const timestamp = new Intl.DateTimeFormat("ja-JP", {
   year: "numeric",
@@ -9,10 +10,11 @@ const timestamp = new Intl.DateTimeFormat("ja-JP", {
   hourCycle: "h23",
 });
 
-export function Avatar({ author }: { author: string }) {
+export function Avatar({ author, avatar }: Pick<Message, "author" | "avatar">) {
   return (
     <span className="avatar" aria-hidden="true">
-      {Array.from(author)[0]}
+      <span>{Array.from(author)[0]}</span>
+      <DiscordImage key={avatar} path={avatar} />
     </span>
   );
 }

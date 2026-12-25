@@ -39,13 +39,13 @@
 }
 .search-panel .field-surface {
   grid-area: 1 / 1 / 2 / -1;
-  padding: 0 36px 0 92px;
+  padding: 0 36px 0 calc(4.5rem + 32px);
   border-radius: 8px;
   background: #131315;
 }
 .search-panel .field-surface input {
   height: 34px;
-  font-size: 13px;
+  font-size: var(--control-size);
 }
 .search-panel form > button[type="submit"] {
   grid-area: 1 / 3;
@@ -100,7 +100,7 @@
   align-items: center;
 }
 .search-tools {
-  font-size: 12px;
+  font-size: var(--label-size);
 }
 .scope-menu {
   position: absolute;
@@ -115,7 +115,7 @@
   height: 28px;
   gap: 4px;
   padding: 0 7px;
-  font-size: 11px;
+  font-size: var(--caption-size);
   background: #202023;
   color: #e0e0e3;
   border-radius: 6px;
@@ -168,7 +168,7 @@
   width: 100%;
   text-align: left;
   padding: 10px;
-  font-size: 13px;
+  font-size: var(--control-size);
   line-height: 1.6;
   border-radius: 6px;
 }
@@ -273,7 +273,7 @@
   align-items: center;
   gap: 9px;
   text-align: left;
-  font-size: 13px;
+  font-size: var(--control-size);
   border-radius: 6px;
   overflow-wrap: anywhere;
 }
@@ -287,7 +287,7 @@
 .search-candidates small {
   color: #abaeb7;
   margin-left: auto;
-  font-size: 11px;
+  font-size: var(--caption-size);
   text-align: right;
 }
 .search-results {
@@ -316,13 +316,13 @@
 .results-title h3 {
   flex: 1;
   gap: 9px;
-  font-size: 14px;
+  font-size: var(--body-size);
   color: #eee;
   font-weight: 600;
 }
 .results-title .crossfade {
   color: #aaaab0;
-  font-size: 12px;
+  font-size: var(--label-size);
   font-weight: 400;
 }
 .results-title button {
@@ -358,7 +358,7 @@
   align-items: center;
   gap: 4px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--caption-size);
 }
 .hit-snippet {
   white-space: pre-wrap;
@@ -414,7 +414,7 @@
   position: sticky;
   top: 46px;
   z-index: 1;
-  font-size: 12px;
+  font-size: var(--label-size);
   color: #c4c4cc;
   background: #141416;
   text-align: center;
@@ -432,7 +432,7 @@
   color: #efa09c;
 }
 .results-title .export-results {
-  font-size: 12px;
+  font-size: var(--label-size);
   color: #e1e1e4;
   background: #1e1e21;
   padding: 6px 10px;

@@ -115,3 +115,28 @@ Then(
     await expect(check(page, "議事録")).toHaveCount(0);
   },
 );
+const row = (page: Page) => button(page, "議事録");
+When("「議事録」の取得がBotで実行中になっている", async ({ page, demo }) => {
+  demo.env.compose("stop", "bot");
+  await toggle(page).click();
+  await expect(toggle(page)).toBeChecked();
+  query(
+    demo.env,
+    "with j as (insert into backup_jobs (id,selection,requested_at,generation,lease_until) values (gen_random_uuid(),'[]',now(),1,now()+interval '1 hour') returning id) insert into backup_job_targets (job_id,guild_id,channel_id,state) select id,'1','111','running' from j",
+  );
+});
+When("管理画面を開き直す", async ({ page }) => {
+  await open(page, () => page.reload());
+});
+Then("手動取得を開かずに「議事録」の行で取得中と分かる", async ({ page }) => {
+  await expect(row(page)).toHaveAccessibleDescription(/手動取得中・期間の0%/);
+});
+When("「議事録」の取得が完了する", async ({ demo }) => {
+  query(
+    demo.env,
+    "update backup_job_targets set state='completed';update backup_jobs set lease_until=null",
+  );
+});
+Then("「議事録」の行の取得中の表示が消える", async ({ page }) => {
+  await expect(row(page)).not.toHaveAccessibleDescription(/手動取得中/);
+});

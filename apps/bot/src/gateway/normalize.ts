@@ -8,11 +8,22 @@ type Input = {
   channelId: string;
   content?: string | null;
   attachments?: Iterable<DiscordFile>;
-  author?: { username: string } | null;
+  author?: { username: string; id?: string; avatar?: string | null; discriminator?: string } | null;
   createdTimestamp?: number;
   editedTimestamp?: number | null;
   reference?: { type?: number; messageId?: string | null | undefined } | null;
 };
+function portrait({ id, avatar, discriminator }: NonNullable<Input["author"]>) {
+  if (!id || !/^[1-9]\d{0,19}$/.test(id)) return;
+  if (avatar === null) {
+    const index =
+      discriminator && /^\d{4}$/.test(discriminator)
+        ? Number(discriminator) % 5
+        : Number((BigInt(id) >> 22n) % 6n);
+    return `embed/avatars/${index}`;
+  }
+  if (avatar && /^(a_)?[a-f0-9]{32}$/.test(avatar)) return `avatars/${id}/${avatar}`;
+}
 export function normalize(kind: Observation["kind"], input: Input): Observation | null {
   const { id, channelId, guildId, content, author, createdTimestamp, editedTimestamp, reference } =
     input;
@@ -33,6 +44,7 @@ export function normalize(kind: Observation["kind"], input: Input): Observation 
     };
   }
   if (content == null || !author || createdTimestamp === undefined) return null;
+  const avatar = portrait(author);
   return {
     ...key,
     ...files,
@@ -41,6 +53,7 @@ export function normalize(kind: Observation["kind"], input: Input): Observation 
     createdAt: new Date(createdTimestamp).toISOString(),
     ...(editedTimestamp == null ? {} : { editedAt: new Date(editedTimestamp).toISOString() }),
     author: author.username,
+    ...(avatar ? { avatar } : {}),
     reference: reference
       ? { kind: reference.type === 1 ? "forward" : "reply", id: reference.messageId ?? null }
       : null,

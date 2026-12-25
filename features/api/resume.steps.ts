@@ -16,6 +16,7 @@ Given("2件指定の依頼が1件追加した後に中断している", async ({
         channelId: "111",
         state: "interrupted",
         scanned: 2,
+        periodPercent: 50,
         added: 1,
         reason: "interrupted",
       },

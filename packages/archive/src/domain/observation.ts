@@ -8,6 +8,7 @@ export type Observation<File extends Attachment = Attachment> = Identity &
         kind: "create";
         attachments?: File[];
         author: string;
+        avatar?: string;
         content: string;
         createdAt: string;
         editedAt?: string;

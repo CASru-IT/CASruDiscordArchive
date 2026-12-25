@@ -259,6 +259,7 @@ export interface paths {
                                 guildId: string;
                                 channelId: string;
                                 author: string;
+                                avatar?: string | null;
                                 content: string;
                                 /** Format: date-time */
                                 createdAt: string;
@@ -544,6 +545,7 @@ export interface paths {
                                 guildId: string;
                                 channelId: string;
                                 scanned: number;
+                                periodPercent: number;
                                 added: number;
                                 state: "queued" | "running" | "interrupted" | "completed" | "skipped";
                                 reason: null | "limit" | "end" | "denied" | "unknown" | "excluded" | "disabled" | "interrupted";
@@ -817,6 +819,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             discord?: boolean;
+                            icon?: string | null;
                             id: string;
                             name: string;
                             enabledSince: string | null;
@@ -1057,6 +1060,7 @@ export interface paths {
                         "application/json": {
                             id: string;
                             author: string;
+                            avatar?: string | null;
                             referenceKind: "reply" | "forward" | null;
                             referenceTarget: {
                                 guildId: string;

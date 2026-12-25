@@ -25,6 +25,7 @@ export const messages = pgTable(
     guildId: text("guild_id").notNull(),
     channelId: text("channel_id").notNull(),
     author: text().notNull(),
+    avatar: text(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     reference: jsonb().$type<Reference>(),

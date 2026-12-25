@@ -47,7 +47,10 @@ export type SearchDraft = {
   messageId?: string | undefined;
 };
 
-export type SearchHit = Pick<Message, "id" | "author" | "createdAt" | "edited" | "deletedAt"> &
+export type SearchHit = Pick<
+  Message,
+  "id" | "author" | "avatar" | "createdAt" | "edited" | "deletedAt"
+> &
   CapturePlace & {
     snippet: string;
   };

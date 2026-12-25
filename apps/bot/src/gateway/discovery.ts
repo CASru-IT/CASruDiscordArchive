@@ -8,7 +8,12 @@ import {
   type GuildBasedChannel,
 } from "discord.js";
 
-type Snapshot = { id: string; name: string; nodes: Omit<Node, "rule" | "since" | "removed">[] };
+type Snapshot = {
+  id: string;
+  name: string;
+  icon?: string | null;
+  nodes: Omit<Node, "rule" | "since" | "removed">[];
+};
 export type Discovery = {
   allowed: ReadonlySet<string>;
   discover: (snapshot: Snapshot) => Promise<void>;
@@ -46,7 +51,7 @@ function snapshot(guild: Guild): Snapshot {
       accessible: category || !!(permissions(item) & flags.ViewChannel),
     });
   }
-  return { id: guild.id, name: guild.name, nodes };
+  return { id: guild.id, name: guild.name, icon: guild.icon, nodes };
 }
 
 export function trackGuilds(

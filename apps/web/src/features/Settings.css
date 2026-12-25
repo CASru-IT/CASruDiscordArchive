@@ -13,7 +13,7 @@
 }
 .settings h3 {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--label-size);
   margin-bottom: 12px;
   font-weight: 500;
 }
@@ -21,7 +21,7 @@
   margin-bottom: 7px;
 }
 .settings p {
-  font-size: 12px;
+  font-size: var(--label-size);
 }
 .toggle {
   width: 34px;
@@ -67,13 +67,13 @@ fieldset {
   border-color: #58585e;
 }
 .choice b {
-  font-size: 13px;
+  font-size: var(--control-size);
   font-weight: 500;
 }
 .choice small {
   display: block;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--caption-size);
   margin-top: 3px;
 }
 .radio {
@@ -96,7 +96,7 @@ fieldset {
 }
 .effective {
   justify-content: space-between;
-  font-size: 12px;
+  font-size: var(--label-size);
   color: #aaa;
   margin-top: 16px;
 }

@@ -26,6 +26,7 @@ export async function readGuild(
   return {
     id,
     name: row.name,
+    icon: row.icon,
     source: row.source,
     enabledSince: row.enabledSince?.toISOString() ?? null,
     nodes: list.map(
@@ -69,16 +70,16 @@ async function markReopened(tx: Transaction, before: Guild) {
 }
 export function discover(
   db: Database,
-  guild: Pick<Guild, "name" | "id"> & {
+  guild: Pick<Guild, "name" | "id" | "icon"> & {
     nodes: Omit<Guild["nodes"][number], "rule" | "since" | "removed">[];
   },
 ) {
   return db.transaction(async (tx) => {
-    const { id, name } = guild;
+    const { id, name, icon = null } = guild;
     await tx
       .insert(guilds)
-      .values({ id, name })
-      .onConflictDoUpdate({ target: guilds.id, set: { name } });
+      .values({ id, name, icon })
+      .onConflictDoUpdate({ target: guilds.id, set: { name, icon } });
     const before = await readGuild(tx, id, "update");
     await tx.update(guilds).set({ source: "available" }).where(eq(guilds.id, id));
     // A discovery is a complete snapshot. Missing channels remain readable but cannot receive new events.

@@ -11,12 +11,16 @@ import {
   LogOut,
   MessagesSquare,
   Orbit,
+  Pause,
   ShieldCheck,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type Capacity } from "../client";
 import { CrossfadeText } from "../components/CrossfadeText";
 import { useBackfill } from "./backfill/Backfill";
+import { activeTargets, Period, type Target } from "./backfill/Period";
+import { captureNames } from "./CaptureStatus";
+import { DiscordImage } from "./DiscordImage";
 import { useExport } from "./export/ExportContext";
 import { TargetCheck as ControlledTargetCheck } from "./TargetCheck";
 
@@ -81,6 +85,9 @@ export function Servers({
             onClick={() => select(guild)}
           >
             <Icon size={22} />
+            {guild.icon && (
+              <DiscordImage key={guild.icon} path={`icons/${guild.id}/${guild.icon}`} />
+            )}
             <span>{guild.name}</span>
           </button>
         );
@@ -89,15 +96,29 @@ export function Servers({
   );
 }
 
-function RuleMark({ rule }: { rule: Channel["rule"] }) {
+function RowStatus({ node, target }: { node: Channel; target: Target | undefined }) {
+  const locked = !node.accessible || node.decision === "denied";
   return (
-    <i
-      className={rule}
-      role="img"
-      aria-hidden={rule === "inherit"}
-      aria-label={rule === "include" ? "例外" : "除外"}
-    />
+    <span
+      className="row-status"
+      aria-hidden="true"
+      title={target ? undefined : captureNames[locked ? "denied" : node.decision]}
+    >
+      <Period target={target} />
+      <LockKeyhole size={14} data-visible={!target && locked} />
+      <Pause
+        size={11}
+        fill="currentColor"
+        strokeWidth={1}
+        data-visible={!target && !locked && node.decision !== "included"}
+      />
+    </span>
   );
+}
+
+function description(node: Channel, target: Target | undefined) {
+  if (!target) return captureNames[node.accessible ? node.decision : "denied"];
+  return `${node.kind === "category" ? "配下の" : ""}手動取得中・期間の${target.periodPercent}%`;
 }
 
 function TargetCheck({
@@ -149,6 +170,7 @@ export function Channels({
   const [closed, setClosed] = useState<string[]>([]);
   const { exportMode, exporter } = useExport();
   const manual = useBackfill();
+  const targets = activeTargets(manual.progress.jobs, guild);
   const view = exporter.snapshot();
   const tree = exportMode
     ? coverage(
@@ -158,6 +180,7 @@ export function Channels({
     : manual.summary.tree.get(guild.id);
   const checkProps = { guild, open, exportMode, exporter, view, tree, manual };
   function row(node: Channel) {
+    const target = targets.get(node.id);
     const Icon = node.kind === "thread" ? MessagesSquare : Hash;
     return (
       <div className="target-row" key={node.id}>
@@ -167,14 +190,12 @@ export function Channels({
           onClick={() => select(node)}
           aria-current={node.id === selected.id}
           aria-label={node.name}
+          title={node.name}
+          aria-description={description(node, target)}
         >
           <Icon size={17} />
           <span className="truncate">{node.name}</span>
-          {!node.accessible ? (
-            <LockKeyhole size={13} aria-label="権限なし" />
-          ) : (
-            <RuleMark rule={node.rule} />
-          )}
+          <RowStatus node={node} target={target} />
         </button>
         <TargetCheck {...checkProps} node={node} />
       </div>
@@ -202,6 +223,7 @@ export function Channels({
         {children(null).map((node) => {
           if (node.kind !== "category") return branch(node);
           const open = !closed.includes(node.id);
+          const current = open ? undefined : targets.get(node.id);
           return (
             <section key={node.id} className="category-block">
               <div className="category">
@@ -219,10 +241,12 @@ export function Channels({
                   type="button"
                   aria-label={node.name}
                   aria-current={selected.id === node.id}
+                  aria-description={description(node, current)}
+                  title={node.name}
                   onClick={() => select(node)}
                 >
-                  {node.name}
-                  <RuleMark rule={node.rule} />
+                  <span className="truncate">{node.name}</span>
+                  <RowStatus node={node} target={current} />
                 </button>
                 <TargetCheck {...checkProps} node={node} />
               </div>

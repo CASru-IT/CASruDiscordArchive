@@ -10,6 +10,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type { CapturePlace, Guild, Node, Rule } from "../../domain/selection.js";
 export const guilds = pgTable("guilds", {
+  icon: text(),
   id: text().primaryKey(),
   name: text().notNull(),
   source: text().$type<NonNullable<Guild["source"]>>().notNull().default("available"),

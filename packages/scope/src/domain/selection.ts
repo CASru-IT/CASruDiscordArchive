@@ -16,6 +16,7 @@ export type SourceChange = { guildId: string } & (
   | { state: "removed"; channelId: string }
 );
 export type Guild = {
+  icon?: string | null;
   source?: "available" | "left" | "unavailable";
   id: string;
   name: string;

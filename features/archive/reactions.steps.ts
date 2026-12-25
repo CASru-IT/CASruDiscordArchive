@@ -164,7 +164,9 @@ When("「議事録」の投稿に付いたリアクションを投稿ごと消�
   demo.messageId = "9605";
   run(demo, "add", minutes, "9606");
   run(demo, "add", minutes, demo.messageId);
-  expect((await detail(demo)).reactions).toHaveLength(1);
+  // This person reacted to the erased post only.
+  run(demo, "thumbs", minutes, demo.messageId);
+  expect((await detail(demo)).reactions).toHaveLength(2);
   expect((await request(demo, "DELETE", `${place(minutes)}/${demo.messageId}`)).status).toBe(200);
 });
 Then("リアクションの現状と履歴と付けた人の名前が保存先に残らない", async ({ demo }) => {
@@ -251,4 +253,32 @@ When("同じ人が通常とスーパーの両方を付けて、片方を外す",
 Then("もう片方を付けたまま残る", async ({ demo }) => {
   const { reactions } = await detail(demo);
   expect(reactions.find((r) => r.emoji.name === "✨")?.users).toEqual([{ id: "511", name: "葵" }]);
+});
+
+When("追加を観測できなかった人の取り外しの通知だけが届く", ({ demo }) => {
+  demo.messageId = "9607";
+  run(demo, "unseen", minutes, demo.messageId);
+});
+Then("付けたままの人のリアクションは件数とともに残る", async ({ demo }) => {
+  const { reactions } = await detail(demo);
+  expect(reactions.map((r) => [r.emoji.name, r.count, r.users.map((u) => u.name)])).toEqual([
+    ["👍", 1, ["葵"]],
+  ]);
+});
+When("ページを読んだ後で付いたスーパーリアクションがある投稿の、付けた人を取得する", ({ demo }) => {
+  demo.messageId = "9608";
+  run(demo, "late-super", minutes, demo.messageId);
+});
+Then("スーパーリアクションは外したと記録されない", async ({ demo }) => {
+  const { reactions, history } = await detail(demo);
+  expect(history.filter((c) => c.action === "remove")).toEqual([]);
+  expect(reactions.map((r) => [r.emoji.name, r.count, r.users.map((u) => u.name)])).toEqual([
+    ["✨", 2, ["葵", "透"]],
+  ]);
+});
+When("同じ絵文字の画像の取得が重なり、後の取得が失敗する", ({ demo }) => {
+  demo.env.compose("stop", "bot");
+});
+Then("保存済みになった画像の実体が残る", ({ demo }) => {
+  work(demo, "emoji");
 });

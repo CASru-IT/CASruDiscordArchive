@@ -105,6 +105,33 @@ try {
     react("ADD", { who: "葵", emoji: "✨", burst: true });
     react("REMOVE", { who: "葵", emoji: "✨", burst: true });
     while (pending.length) await pending.shift();
+  } else if (action === "unseen") {
+    // 透 was added while nothing observed it; only the removal arrives.
+    assert.equal((await save(post(at))).status, "new");
+    react("ADD", { who: "葵", emoji: "👍" });
+    react("REMOVE", { who: "透", emoji: "👍" });
+    while (pending.length) await pending.shift();
+  } else if (action === "late-super") {
+    const queue = archive.reactionQueue;
+    const page = async (burst: number) => {
+      const emoji = { id: null, name: "✨", animated: false };
+      const mark = await queue.mark(db);
+      await save(
+        { ...post(at), reactions: { mark, items: [{ emoji, count: 1, burst }] } },
+        "manual",
+      );
+    };
+    await page(0);
+    // Arrives after the page said there is no super reaction and before the list is read.
+    react("ADD", { who: "透", emoji: "✨", burst: true });
+    while (pending.length) await pending.shift();
+    const listed = await queue.mark(db);
+    await queue.apply(
+      db,
+      { messageId: id, emojiKey: "✨" },
+      [{ id: people.葵, name: "葵", burst: false }],
+      listed,
+    );
   } else if (action === "race") {
     assert.equal((await save(post(at))).status, "new");
     const queue = (archive as Partial<typeof archive>).reactionQueue;
@@ -135,7 +162,7 @@ try {
       ],
       listed,
     );
-  } else throw Error("live / add / thumbs / super / race");
+  } else throw Error("live / add / thumbs / super / unseen / late-super / race");
 } finally {
   await sql.end();
 }

@@ -20,3 +20,14 @@ Then("投稿の下に絵文字と件数が出て、押すと付けた人と付�
   await button(page, "履歴と添付").click();
   await expect(dialog(page).getByRole("region", { name: "リアクション" })).toBeVisible();
 });
+
+Then("件数だけが分かるリアクションも、押すと欄が開き人は未取得と分かる", async ({ page }) => {
+  // What an interrupted capture leaves: a count, no people and no record.
+  const emoji = { id: null, name: "👍", animated: false, image: false };
+  await page.route("**/reactions", (route) =>
+    route.fulfill({ json: { reactions: [{ emoji, count: 3, users: [] }], history: [] } }),
+  );
+  await button(page, "履歴と添付").click();
+  const record = dialog(page).getByRole("region", { name: "リアクション" });
+  await expect(record).toContainText("付けた人は未取得");
+});

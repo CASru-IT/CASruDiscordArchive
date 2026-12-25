@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { persist, reactionQueue } from "@casru/archive/postgres";
+import { completeEmojis, persist, reactionQueue } from "@casru/archive/postgres";
 import { HistoryDenied } from "@casru/backfill";
 import { runNext, type Services } from "@casru/backfill/postgres";
 import { connect } from "@casru/db";
@@ -8,7 +8,7 @@ import { synthetic } from "../apps/bot/dist/history/synthetic.js";
 
 if (process.env.APP_ENV !== "verify") throw Error("隔離環境専用");
 // cut: the list stops after its first page. finish: a full list, and the custom emoji is gone.
-// gone: every list is gone.
+// gone: every list is gone. emoji: overlapping image downloads.
 const [mode = ""] = process.argv.slice(2);
 const { db, sql } = connect();
 const people = Array.from({ length: 130 }, (_, i) => ({
@@ -33,8 +33,45 @@ const services: Services = {
   save: (tx, event, guild) => persist(tx, event, "manual", async () => guild),
   finish: async () => {},
 };
+// Two runs overlap on one new emoji, and the later download would fail.
+async function overlap() {
+  const files = new Set<string>();
+  const storage = {
+    async write(key: string) {
+      files.add(key);
+    },
+    async remove(key: string) {
+      files.delete(key);
+    },
+  };
+  await sql`insert into custom_emojis (id, animated, status) values ('2901', false, 'pending')`;
+  let started!: () => void;
+  let release!: () => void;
+  const fetching = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const first = completeEmojis(db, storage, async () => {
+    started();
+    await gate;
+    return new Uint8Array([1]);
+  });
+  await fetching;
+  await completeEmojis(db, storage, async () => {
+    throw Error("合成の取得失敗");
+  });
+  release();
+  await first;
+  const [row] = await sql`select status, storage_key from custom_emojis where id='2901'`;
+  assert.equal(row?.status, "saved");
+  assert.deepEqual([...files], [row?.storage_key]);
+}
+
 try {
-  assert.equal(await runNext(db, services), true);
+  if (mode === "emoji") await overlap();
+  else assert.equal(await runNext(db, services), true);
   if (mode === "cut") assert.deepEqual(calls, [undefined, "7099"]);
 } finally {
   await sql.end();

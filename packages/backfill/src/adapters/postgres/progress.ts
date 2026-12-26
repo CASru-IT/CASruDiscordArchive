@@ -26,6 +26,9 @@ export async function listJobs(db: Database | Transaction, id?: string): Promise
       scanned: targets.scanned,
       before: targets.before,
       added: targets.added,
+      pageEnd: targets.pageEnd,
+      reactions: sql<number>`(select count(*)::int from reaction_sync s join messages m on m.id = s.message_id
+        where ${targets.state} <> 'completed' and m.guild_id = ${targets.guildId} and m.channel_id = ${targets.channelId})`,
     })
     .from(jobs)
     .innerJoin(targets, eq(jobs.id, targets.jobId))
@@ -41,7 +44,7 @@ export async function listJobs(db: Database | Transaction, id?: string): Promise
       targets: TargetProgress[];
     }
   >();
-  for (const { id, requestedAt, limit, lease, before, ...target } of rows) {
+  for (const { id, requestedAt, limit, lease, before, pageEnd, ...target } of rows) {
     let group = groups.get(id);
     if (!group) {
       group = { id, requestedAt: requestedAt.toISOString(), limit, lease, targets: [] };
@@ -49,7 +52,7 @@ export async function listJobs(db: Database | Transaction, id?: string): Promise
     }
     group.targets.push({
       ...target,
-      periodPercent: periodPercent(requestedAt, target.channelId, before, target.reason),
+      periodPercent: periodPercent(requestedAt, target.channelId, before, target.reason ?? pageEnd),
     });
   }
   return [...groups.values()].map(({ lease, targets, ...input }) => ({

@@ -1,10 +1,12 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import {
   claimIndex,
+  completeEmojis,
   completeFiles,
   completeIndex,
   indexCatalog,
   persist,
+  reactionQueue,
   readForIndex,
   recoverFiles,
   retryIndex,
@@ -30,6 +32,7 @@ import { receive } from "./gateway/dispatch.js";
 import { startInput } from "./gateway/input.js";
 import { sample, sampleFile } from "./gateway/sample.js";
 import { servers } from "./gateway/servers.js";
+import { emojiImage } from "./history/discord.js";
 import { archived, synthetic } from "./history/synthetic.js";
 
 const mode = process.env.APP_ENV;
@@ -58,8 +61,18 @@ const history: Services = {
   readGuild,
   addThreads,
   save: (tx, post, guild) => persist(tx, post, "manual", async () => guild),
-  finish: (transfers) => completeFiles(db, storage, transfers, canFetch),
+  finish: async (transfers) => {
+    await completeFiles(db, storage, transfers, canFetch);
+    await saveEmojis();
+  },
+  reactions: reactionQueue,
 };
+// Chosen by the mode alone: live events arrive before the connection finishes, and a saved image
+// is never fetched again.
+const fetchEmoji = mode === "discord" ? emojiImage : synthetic.image?.bind(synthetic);
+async function saveEmojis() {
+  if (fetchEmoji) await completeEmojis(db, storage, fetchEmoji, canFetch);
+}
 let stopping = false;
 const searchUrl = process.env.OPENSEARCH_URL;
 const catalog = indexCatalog(db);
@@ -111,6 +124,8 @@ async function poll() {
   let busy = false;
   try {
     busy = await runNext(db, history);
+    // Emojis first seen in live events.
+    await saveEmojis();
   } catch {
     console.error("手動取得のDB接続を再試行します");
   }
@@ -157,6 +172,22 @@ await startInput(
         permissions,
         true,
       );
+      // Two people react and one takes it back, so there is a record to read.
+      const react = (action: "add" | "remove", userId: string, userName: string) =>
+        saveLive({
+          guildId,
+          channelId,
+          id: current.id,
+          kind: "react",
+          action,
+          emoji: { id: null, name: "👍", animated: false },
+          userId,
+          userName,
+          burst: false,
+        });
+      await react("add", "501", "小林 葵");
+      await react("add", "502", "三浦 透");
+      await react("remove", "502", "三浦 透");
       if (node.kind === "thread") await receive(save, "delete", current, permissions, true);
       return true;
     });

@@ -2,6 +2,7 @@ import type { Database } from "@casru/db";
 import { and, count, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import type { Storage } from "../../application/transfer.js";
 import { lock } from "./access.js";
+import { forgetUsers, reactionUserIds } from "./reactions.js";
 import { blocked, cleanup, erasures, files, messages, outbox } from "./schema.js";
 
 type Remove = Pick<Storage, "remove">;
@@ -96,7 +97,9 @@ export async function erase(
     );
     if (tasks.length) await tx.insert(cleanup).values(tasks).onConflictDoNothing();
     const keys = tasks.map((task) => task.key);
+    const reacted = await reactionUserIds(tx, id);
     await tx.delete(messages).where(eq(messages.id, id));
+    await forgetUsers(tx, reacted);
     await tx.insert(outbox).values({ id });
     // Last, because concurrent erasures wait here for each other until the commit.
     await tx

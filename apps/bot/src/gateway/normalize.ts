@@ -24,7 +24,10 @@ function portrait({ id, avatar, discriminator }: NonNullable<Input["author"]>) {
   }
   if (avatar && /^(a_)?[a-f0-9]{32}$/.test(avatar)) return `avatars/${id}/${avatar}`;
 }
-export function normalize(kind: Observation["kind"], input: Input): Observation | null {
+export function normalize(
+  kind: Exclude<Observation["kind"], "react">,
+  input: Input,
+): Observation | null {
   const { id, channelId, guildId, content, author, createdTimestamp, editedTimestamp, reference } =
     input;
   if (!guildId) return null;

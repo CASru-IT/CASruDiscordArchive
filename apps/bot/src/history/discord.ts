@@ -64,7 +64,38 @@ function message(raw: APIMessage, place: Place) {
     })),
   });
   if (post?.kind !== "create") throw Error("履歴の応答が不正です");
-  return post;
+  // Discord omits the field when there are none. The worker sets the mark.
+  const items = (raw.reactions ?? []).map(({ emoji, count, count_details }) => ({
+    emoji: {
+      id: emoji.id,
+      name: emoji.name ?? emoji.id ?? "",
+      animated: !!emoji.animated,
+    },
+    count,
+    burst: count_details?.burst ?? 0,
+  }));
+  return { ...post, reactions: { mark: "0", items } };
+}
+
+const imageLimit = 1024 * 1024;
+export async function emojiImage(id: string, animated: boolean) {
+  if (!/^[1-9]\d{0,19}$/.test(id)) throw Error("絵文字の指定が不正です");
+  const response = await fetch(
+    `https://cdn.discordapp.com/emojis/${id}.${animated ? "gif" : "png"}`,
+    { redirect: "error", signal: AbortSignal.timeout(30000) },
+  );
+  if (!response.ok || !response.body) {
+    await response.body?.cancel();
+    throw Error("絵文字の画像を取得できません");
+  }
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of response.body) {
+    size += chunk.byteLength;
+    if (size > imageLimit) throw Error("絵文字の画像が大きすぎます");
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
 }
 
 function retryDelay(error: unknown) {
@@ -111,6 +142,26 @@ export function discordHistory(lookup: Lookup): HistorySource {
       if (!Array.isArray(rows)) throw Error("履歴の応答が不正です");
       return rows.map((row) => message(row, p));
     },
+    async reactors(p, messageId, { id, name }, burst, after) {
+      if (!readable(p)) throw new HistoryDenied();
+      const query = new URLSearchParams({ type: burst ? "1" : "0", limit: "100" });
+      if (after) query.set("after", after);
+      const emoji = encodeURIComponent(id ? `${name}:${id}` : name);
+      let rows: unknown;
+      try {
+        rows = await get(p, Routes.channelMessageReaction(p.channelId, messageId, emoji), query);
+      } catch (error) {
+        // Discord answers 400 for an emoji it no longer knows.
+        if ((error as { status?: number }).status === 400) throw new HistoryDenied();
+        throw error;
+      }
+      if (!Array.isArray(rows)) throw Error("リアクションの応答が不正です");
+      return (rows as { id: string; username: string }[]).map((u) => ({
+        id: u.id,
+        name: u.username,
+      }));
+    },
+    image: emojiImage,
     async threads(p) {
       const kind = lookup.kind?.(p);
       if (

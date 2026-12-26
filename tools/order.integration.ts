@@ -26,6 +26,14 @@ try {
   await discover(db, listing({ "9891": 0, "9892": 1, "9893": 2 }));
   assert.deepEqual(await order(), ["9891", "9892", "9893"]);
   console.log("ok");
+  // Ids grew from 18 to 19 digits; a plain text comparison would put the newer one first.
+  await discover(db, { ...listing({ "999999": 0, "1000000": 0 }), id: "9894" });
+  const tied = await db.transaction((tx) => readGuild(tx, "9894"));
+  assert.deepEqual(
+    tied?.nodes.map((n) => n.id),
+    ["999999", "1000000"],
+  );
+  console.log("created");
 } finally {
   await sql.end();
 }

@@ -133,6 +133,94 @@ function build(name: string) {
       delete rows.get("b")?.failedAt;
     },
   };
+  // The late test d cannot fail before the implementation; injected defects show what it detects.
+  const injected = (extra: object = {}) =>
+    finding("d", {
+      reproduction: "実装前の版でも成功し再現できない",
+      mutation: "絞り込みを外すと試験が失敗",
+      ...extra,
+    });
+  const detect = () => {
+    change({ method: "mutation" });
+    findings = [injected()];
+  };
+  const detected = (edit: () => void) => () => {
+    detect();
+    edit();
+  };
+  const addReordered = () => {
+    targets.push({
+      sha: sha("6"),
+      parent: sha("5"),
+      files: ["6.ts"],
+      green: sha("7"),
+    });
+    targets.push({ sha: sha("7"), parent: sha("8"), files: ["7.ts"], implementation: true });
+    const late = { passedAt: sha("7"), sequence: "eの実装の後に足した試験" };
+    rows.set("6", row("6", "reordered", { ...late, parent: sha("5") }));
+    rows.set("7", row("7", "direct", { parent: sha("8") }));
+    findings.push(finding("6", { before: sha("4") }));
+  };
+  const addSameVersion = (method: string, extra: object) => {
+    targets[2]?.files.push("d2.ts");
+    rows.set("d2", {
+      ...row("d", method, { passedAt: sha("e"), ...extra }),
+      parent: sha("3"),
+      files: ["d2.ts"],
+      sequence: "cの実装の後に足した試験",
+    });
+  };
+  Object.assign(cases, {
+    不具合を入れた確認あり: detect,
+    再現した版と検出で確かめた版がある: detected(addReordered),
+    同じ版に先行試験の記録も併存する検出確認: detected(() =>
+      addSameVersion("new", failed("d", "e")),
+    ),
+    検出確認に追加レビューがない: detected(() => {
+      withExtra = false;
+    }),
+    検出確認の版の確認がない: detected(() => {
+      findings = [];
+    }),
+    入れた不具合の記載が空: detected(() => {
+      findings = [injected({ mutation: " " })];
+    }),
+    再現できない理由の記載が空: detected(() => {
+      findings = [injected({ reproduction: " " })];
+    }),
+    検出確認に再現に使った版を書いた: detected(() => {
+      findings = [injected({ before: sha("2") })];
+    }),
+    検出確認に失敗の記録も書いた: detected(() => {
+      change({ failedAt: sha("d"), failure: "拒否されなかった" });
+    }),
+    検出確認の経緯の記載がない: detected(() => {
+      delete rows.get("d")?.sequence;
+    }),
+    検出確認の追加確認者が実装担当と同じ: detected(() => {
+      extraReviewer = "実装担当";
+    }),
+    前に実装がない試験の版を検出確認にした: () => {
+      reorder("b");
+      (rows.get("b") as Record<string, unknown>).method = "mutation";
+      findings = [...findings.filter((f) => f.sha !== sha("b")), { ...injected(), sha: sha("b") }];
+    },
+    試験ではない版を検出確認にした: () => {
+      reorder("e");
+      (rows.get("e") as Record<string, unknown>).method = "mutation";
+      findings = [...findings.filter((f) => f.sha !== sha("e")), { ...injected(), sha: sha("e") }];
+    },
+    同じ版に再現と検出確認を併記した: () => addSameVersion("mutation", {}),
+    検出確認の成功版が対応する実装より前: detected(() => {
+      change({ passedAt: sha("c") });
+    }),
+    検出確認に失敗した版だけを書いた: detected(() => {
+      change({ failedAt: sha("d") });
+    }),
+    検出確認に失敗の内容だけを書いた: detected(() => {
+      change({ failure: "拒否されなかった" });
+    }),
+  });
   const apply = cases[name];
   if (!apply) throw Error(`未定義の内容: ${name}`);
   apply();
@@ -171,6 +259,12 @@ Then("順番違いの登録内容が「{}」なら承認結果を登録できる
 // biome-ignore lint/correctness/noEmptyPattern: Playwright requires a fixtures pattern first
 Then("「{}」の承認記録に再現に使った版が残る", async ({}, name: string) => {
   expect(record(build(name).review)).toContain(`再現に使った版　${sha("2")}`);
+});
+// biome-ignore lint/correctness/noEmptyPattern: Playwright requires a fixtures pattern first
+Then("「{}」の承認記録に検出確認の版と入れた不具合が残る", async ({}, name: string) => {
+  const body = record(build(name).review);
+  expect(body).toContain(`検証 mutation · \`${sha("3")}\` → \`${sha("d")}\``);
+  expect(body).toContain("不具合を戻したときの検出　絞り込みを外すと試験が失敗");
 });
 // biome-ignore lint/correctness/noEmptyPattern: Playwright requires a fixtures pattern first
 Then("順番違いの登録内容が「{}」なら承認結果を登録できない", async ({}, name: string) => {

@@ -88,3 +88,10 @@ it("宛先の書き方と違うURLの埋め込みでも、ネタバレのリン�
   const shown = renderToStaticMarkup(<Extra text="||https://youtu.be/abc||" extra={extra} />);
   expect(shown).toMatch(/^<details/);
 });
+
+it("閉じない区切りのあとにコードが多くても、そのまま読める", () => {
+  const codes = " `x`".repeat(40);
+  const shown = html(`a || b${codes}`);
+  expect(shown).toContain("a || b");
+  expect(shown.match(/<code>x<\/code>/g)).toHaveLength(40);
+});

@@ -45,3 +45,18 @@ it("URLで始まる文章は、URLの部分だけから署名を外す", () => {
     },
   });
 });
+
+it("署名を外すときに、直後の記号は残す", () => {
+  const description =
+    "**https://cdn.discordapp.com/attachments/1/2/a.png?hm=2** と https://media.discordapp.net/a.png?ex=1.";
+  expect(normalize("create", { ...post, embeds: [{ description }] })).toMatchObject({
+    extra: {
+      embeds: [
+        {
+          description:
+            "**https://cdn.discordapp.com/attachments/1/2/a.png** と https://media.discordapp.net/a.png.",
+        },
+      ],
+    },
+  });
+});

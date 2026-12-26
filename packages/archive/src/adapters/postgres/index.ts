@@ -5,11 +5,11 @@ import type { ReactionView } from "../../application/reactions.js";
 import { type StorePort, store } from "../../application/store.js";
 import type { IncomingFile, Transfer } from "../../application/transfer.js";
 import type { ArchivedFile } from "../../domain/attachments.js";
-import type { Observation } from "../../domain/observation.js";
+import { contentEmojis, type Observation } from "../../domain/observation.js";
 import { allowed, lock, visible } from "./access.js";
 import { currentFiles } from "./files.js";
 import { readForIndex } from "./history.js";
-import { applySummary, currentReactions, recordReaction } from "./reactions.js";
+import { applySummary, currentReactions, recordReaction, want } from "./reactions.js";
 import { blocked, indexes, messages, outbox, revisions } from "./schema.js";
 import { appendVersion } from "./versions.js";
 
@@ -60,6 +60,8 @@ async function append(tx: Transaction, event: Input, manual: boolean, transfers:
   }
   const result = await appendVersion(tx, event, !saved, manual, transfers);
   if (result === "new" || result === "revision") await tx.insert(outbox).values({ id });
+  if (result !== "skipped")
+    for (const emoji of contentEmojis(event.content ?? "")) await want(tx, emoji);
   if (result !== "skipped" && event.extra !== undefined) {
     // A reading from before a later edit must not bring back what that edit replaced.
     const observed = event.editedAt ?? (event.kind === "create" ? event.createdAt : "");

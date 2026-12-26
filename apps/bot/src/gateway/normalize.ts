@@ -27,6 +27,18 @@ function portrait({ id, avatar, discriminator }: NonNullable<Input["author"]>) {
   }
   if (avatar && /^(a_)?[a-f0-9]{32}$/.test(avatar)) return `avatars/${id}/${avatar}`;
 }
+// Addresses that expire or are signed for this reading are not part of the post.
+function lasting(key: string, value: unknown) {
+  if (key === "proxy_url" || key === "proxy_icon_url") return;
+  if (
+    typeof value !== "string" ||
+    !/^https:\/\/(cdn\.discordapp\.com|media\.discordapp\.net)\//.test(value)
+  )
+    return value;
+  const url = new URL(value);
+  for (const name of ["ex", "is", "hm"]) url.searchParams.delete(name);
+  return url.href;
+}
 // Absent when the source says nothing about them, null when it says there are none.
 function extras({ embeds, components, stickers }: Input) {
   if (!embeds && !components && !stickers) return {};
@@ -37,7 +49,7 @@ function extras({ embeds, components, stickers }: Input) {
   }).filter(([, list]) => list?.length);
   return {
     extra: found.length
-      ? (JSON.parse(JSON.stringify(Object.fromEntries(found))) as Record<string, unknown>)
+      ? (JSON.parse(JSON.stringify(Object.fromEntries(found), lasting)) as Record<string, unknown>)
       : null,
   };
 }
@@ -54,7 +66,8 @@ export function normalize(
     ? { attachments: Array.from(input.attachments, incomingFile) }
     : {};
   if (kind === "edit") {
-    if (editedTimestamp == null || (content == null && !input.attachments)) return null;
+    const said = content != null || !!input.attachments || !!input.embeds?.length;
+    if (editedTimestamp == null || !said) return null;
     return {
       ...key,
       ...files,

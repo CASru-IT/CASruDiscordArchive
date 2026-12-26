@@ -13,6 +13,8 @@ export type ExportRecord = {
   deletedAt: Date | null;
   reference: Reference;
   extra?: Record<string, unknown> | null;
+  // Saved images of the custom emojis written in any version.
+  emojis?: { id: string; animated: boolean; key: string | null }[];
   // Oldest first.
   versions: {
     revision: number;
@@ -108,7 +110,14 @@ const entryPath = (messageId: string, id: string) => `files/${messageId}/${id}`;
 const emojiPath = (id: string, animated: boolean) => `emojis/${id}.${animated ? "gif" : "png"}`;
 
 // Copy field by field. Storage keys must not reach the output.
-function toJson({ reference, versions, reactions, reactionHistory, ...post }: ExportRecord) {
+function toJson({
+  reference,
+  versions,
+  reactions,
+  reactionHistory,
+  emojis,
+  ...post
+}: ExportRecord) {
   const emoji = ({ id, name, animated }: Emoji) => ({ id, name, animated });
   const person = (user: { id: string; name: string | null }) => ({ id: user.id, name: user.name });
   return JSON.stringify({
@@ -133,6 +142,9 @@ function toJson({ reference, versions, reactions, reactionHistory, ...post }: Ex
         path: status === "saved" && key ? entryPath(post.id, id) : null,
       })),
     })),
+    ...(emojis?.length
+      ? { emojis: emojis.map((e) => ({ id: e.id, path: emojiPath(e.id, e.animated) })) }
+      : {}),
     reactions: (reactions ?? []).map((r) => ({
       emoji: {
         ...emoji(r.emoji),
@@ -206,6 +218,8 @@ async function compose(
         if (status === "saved" && key) files.push({ messageId: id, id: fileId, name, key });
         else missing.push({ messageId: id, attachmentId: fileId, name, status });
       }
+      for (const { id, animated, key } of post.emojis ?? [])
+        if (key) images.set(emojiPath(id, animated), key);
       for (const { emoji } of post.reactions ?? [])
         if (emoji.id && emoji.key) images.set(emojiPath(emoji.id, emoji.animated), emoji.key);
       yield Buffer.from(separator + toJson(post));

@@ -161,14 +161,24 @@ export function bindGateway(
   client.ws.on(
     GatewayDispatchEvents.MessageUpdate,
     (data: Partial<GatewayMessageUpdateDispatchData>) => {
-      if (
-        !data.guild_id ||
-        !data.id ||
-        !data.channel_id ||
-        (typeof data.content !== "string" && !Array.isArray(data.attachments)) ||
-        !data.edited_timestamp
-      )
+      if (!data.guild_id || !data.id || !data.channel_id) return;
+      // A link preview arrives after the post without counting as an edit. Only what was added
+      // is taken then, dated as the post itself.
+      if (!data.edited_timestamp) {
+        const createdTimestamp = Date.parse(data.timestamp ?? "");
+        if (data.embeds?.length && Number.isFinite(createdTimestamp))
+          dispatch("edit", {
+            guildId: data.guild_id,
+            channelId: data.channel_id,
+            id: data.id,
+            embeds: data.embeds,
+            ...(data.components ? { components: data.components } : {}),
+            ...(data.sticker_items ? { stickers: data.sticker_items } : {}),
+            editedTimestamp: createdTimestamp,
+          });
         return;
+      }
+      if (typeof data.content !== "string" && !Array.isArray(data.attachments)) return;
       const editedTimestamp = Date.parse(data.edited_timestamp);
       if (!Number.isFinite(editedTimestamp)) return;
       dispatch("edit", {

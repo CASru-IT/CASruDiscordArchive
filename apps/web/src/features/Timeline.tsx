@@ -7,7 +7,7 @@ import { LoadStatus } from "../components/LoadStatus";
 import { PageEdge, PageRetry } from "../components/PageEdge";
 import { Attachments } from "./Attachments";
 import { ChannelIcon } from "./ChannelIcon";
-import { Content } from "./Content";
+import { Content, Extra } from "./Content";
 import { EmojiMark } from "./EmojiMark";
 import { EraseMessage } from "./EraseMessage";
 import { MessageHistory } from "./MessageHistory";
@@ -259,7 +259,7 @@ function MessageItem({
           <p>
             <Content text={row.content} channels={channels} />
           </p>
-          {row.extra && <pre className="extra enter">{JSON.stringify(row.extra, null, 2)}</pre>}
+          {row.extra && <Extra text={row.content} extra={row.extra} />}
           {row.attachments.length > 0 && (
             <Attachments guild={guild} channel={channel} post={row.id} files={row.attachments} />
           )}

@@ -59,6 +59,13 @@ function react(
     burst,
   });
 }
+// The dispatcher saves events of one post in turn, so a queued save starts only after the previous
+// one; wait for each event before sending the next.
+async function deliver(...event: Parameters<typeof react>) {
+  react(...event);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  while (pending.length) await pending.shift();
+}
 const post = (createdAt: string) => ({
   guildId,
   channelId,
@@ -94,23 +101,18 @@ try {
   } else if (action === "add") {
     // Saving a different body for an existing post would add a revision to it.
     if (!(await archive.findPosts(db, [id])).length) await save(post(at));
-    react("ADD", { who: "葵", emoji: "🎉" });
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    while (pending.length) await pending.shift();
+    await deliver("ADD", { who: "葵", emoji: "🎉" });
   } else if (action === "thumbs") {
-    react("ADD", { who: "透", emoji: "👍" });
-    while (pending.length) await pending.shift();
+    await deliver("ADD", { who: "透", emoji: "👍" });
   } else if (action === "super") {
-    react("ADD", { who: "葵", emoji: "✨" });
-    react("ADD", { who: "葵", emoji: "✨", burst: true });
-    react("REMOVE", { who: "葵", emoji: "✨", burst: true });
-    while (pending.length) await pending.shift();
+    await deliver("ADD", { who: "葵", emoji: "✨" });
+    await deliver("ADD", { who: "葵", emoji: "✨", burst: true });
+    await deliver("REMOVE", { who: "葵", emoji: "✨", burst: true });
   } else if (action === "unseen") {
     // 透 was added while nothing observed it; only the removal arrives.
     assert.equal((await save(post(at))).status, "new");
-    react("ADD", { who: "葵", emoji: "👍" });
-    react("REMOVE", { who: "透", emoji: "👍" });
-    while (pending.length) await pending.shift();
+    await deliver("ADD", { who: "葵", emoji: "👍" });
+    await deliver("REMOVE", { who: "透", emoji: "👍" });
   } else if (action === "late-super") {
     const queue = archive.reactionQueue;
     const page = async (burst: number) => {
@@ -123,8 +125,7 @@ try {
     };
     await page(0);
     // Arrives after the page said there is no super reaction and before the list is read.
-    react("ADD", { who: "透", emoji: "✨", burst: true });
-    while (pending.length) await pending.shift();
+    await deliver("ADD", { who: "透", emoji: "✨", burst: true });
     const listed = await queue.mark(db);
     await queue.apply(
       db,
@@ -135,11 +136,7 @@ try {
   } else if (action === "race") {
     assert.equal((await save(post(at))).status, "new");
     const queue = (archive as Partial<typeof archive>).reactionQueue;
-    const live = async (who: Name, emoji: string) => {
-      react("ADD", { who, emoji });
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      while (pending.length) await pending.shift();
-    };
+    const live = (who: Name, emoji: string) => deliver("ADD", { who, emoji });
     // The page was requested before these arrived, so it lists neither.
     const mark = (await queue?.mark(db)) ?? "0";
     await live("透", "🎉");
@@ -151,8 +148,7 @@ try {
     const listed = (await queue?.mark(db)) ?? "0";
     await live("葵", "👍");
     await live("透", "👍");
-    react("REMOVE", { who: "透", emoji: "👍" });
-    while (pending.length) await pending.shift();
+    await deliver("REMOVE", { who: "透", emoji: "👍" });
     await queue?.apply(
       db,
       { messageId: id, emojiKey: "👍" },

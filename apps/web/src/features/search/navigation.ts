@@ -114,6 +114,7 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
     exportScope: null,
   };
   let authors: { name: string; guildIds: string[] }[] = [];
+  let listed: string | undefined;
   const removedIds = new Set<string>();
   let sequence = 0;
   let request: SearchRequest | null = null;
@@ -218,6 +219,10 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
       );
     },
     openCandidates: (input) => {
+      // Rebuilding the list for the same input must not move the reader's choice.
+      const { open, items, activeIndex } = state.candidates;
+      const chosen = open && input === listed ? items[activeIndex]?.key : undefined;
+      listed = input;
       const fragment = lastFragment(input);
       const prefix = input.slice(0, input.length - fragment.length);
       const filterItems = filters
@@ -248,6 +253,8 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
         items: [...authorItems, ...places, ...filterItems],
         activeIndex: 0,
       };
+      const kept = state.candidates.items.findIndex((item) => item.key === chosen);
+      if (kept > 0) state.candidates.activeIndex = kept;
     },
     moveCandidate: (delta) => {
       const c = state.candidates;

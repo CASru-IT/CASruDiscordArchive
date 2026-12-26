@@ -1,5 +1,5 @@
 import type { Erasure, Message } from "@casru/api-client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, type EraseMode } from "../client";
 import { CrossfadeText } from "../components/CrossfadeText";
 import { Dialog } from "../components/Dialog";
@@ -13,11 +13,17 @@ type Props = {
   dismiss: () => void;
   removed: (result: Erasure | null) => void;
   fail: Fail;
+  erasing: (active: boolean) => void;
 };
-export function EraseMessage({ guild, channel, row, removed, fail, dismiss }: Props) {
+export function EraseMessage({ guild, channel, row, removed, fail, dismiss, erasing }: Props) {
   const [mode, setMode] = useState<EraseMode>("normal");
   const { run, busy, error } = useDialogTask(fail);
   const prevent = mode === "prevent";
+  useEffect(() => {
+    if (!busy) return;
+    erasing(true);
+    return () => erasing(false);
+  }, [busy, erasing]);
   return (
     <Dialog
       title="保存した投稿を削除"

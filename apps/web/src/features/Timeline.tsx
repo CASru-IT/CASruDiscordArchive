@@ -59,7 +59,7 @@ export function Timeline({
       return node.dataset.messageId;
     }
   }, []);
-  const { rows, edges, extend, pending, simulate, remove, retry } = useConversation(
+  const { rows, edges, extend, pending, simulate, remove, holdReads, retry } = useConversation(
     guild.id,
     node,
     fail,
@@ -189,6 +189,7 @@ export function Timeline({
               highlighted={row.id === highlight}
               fail={fail}
               removed={removed}
+              erasing={holdReads}
             />
           ))}
           {pageEdge("after")}
@@ -214,6 +215,7 @@ function MessageItem({
   highlighted,
   fail,
   removed,
+  erasing,
 }: {
   guild: string;
   channel: string;
@@ -221,6 +223,7 @@ function MessageItem({
   highlighted: boolean;
   fail: Props["fail"];
   removed: (id: string, result: Erasure | null) => void;
+  erasing: (active: boolean) => void;
 }) {
   const { action, open, key, dismiss } = useDialog<"history" | "erase" | "source">();
   const target =
@@ -293,6 +296,7 @@ function MessageItem({
           channel={channel}
           row={row}
           removed={(result) => removed(row.id, result)}
+          erasing={erasing}
           fail={fail}
           dismiss={dismiss}
         />

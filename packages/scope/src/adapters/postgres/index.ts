@@ -1,5 +1,5 @@
 import type { Database, Transaction } from "@casru/db";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { type Guild, type Rule, reopenedIds, type SourceChange } from "../../domain/selection.js";
 import { channels, guilds, rules } from "./schema.js";
 
@@ -22,7 +22,8 @@ export async function readGuild(
     .from(channels)
     .leftJoin(rules, and(eq(channels.guildId, rules.guildId), eq(channels.id, rules.id)))
     .where(eq(channels.guildId, id))
-    .orderBy(asc(channels.id));
+    // Ids are stored as text; shorter ones are older.
+    .orderBy(asc(channels.position), asc(sql`length(${channels.id})`), asc(channels.id));
   return {
     id,
     name: row.name,
@@ -95,6 +96,7 @@ export function discover(
             kind: node.kind,
             parentId: node.parentId,
             accessible: node.accessible,
+            position: node.position ?? null,
             removed: false,
           },
         });

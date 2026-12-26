@@ -79,8 +79,15 @@ it("許可した参加先だけの階層を検出し、ロール変更で閲覧�
     id: "1",
     name: "合成",
     nodes: expect.arrayContaining([
-      { id: "2", name: "広場", kind: "channel", parentId: "3", accessible: true },
-      { id: "3", name: "合成カテゴリ", kind: "category", parentId: null, accessible: true },
+      { id: "2", name: "広場", kind: "channel", position: 0, parentId: "3", accessible: true },
+      {
+        id: "3",
+        name: "合成カテゴリ",
+        kind: "category",
+        position: 1,
+        parentId: null,
+        accessible: true,
+      },
       { id: "4", name: "話題", kind: "thread", parentId: "2", accessible: true },
     ]),
   });

@@ -1,5 +1,11 @@
 import { strict as assert } from "node:assert";
-import { persist, timeline } from "@casru/archive/postgres";
+import {
+  completeEmojis,
+  findEmoji,
+  persist,
+  readForExport,
+  timeline,
+} from "@casru/archive/postgres";
 import { connect } from "@casru/db";
 import { discover, enable, readGuild } from "@casru/scope/postgres";
 
@@ -58,6 +64,16 @@ try {
   assert.deepEqual(
     (await timeline(db, guild, channel))?.map((row) => row.extra),
     [extra],
+  );
+  // A custom emoji written in the text is saved like one used as a reaction, and is exported.
+  await receive({ ...event, id: "987006", content: "<:ok:987007>", attachments: [] });
+  const storage = { write: async () => {}, remove: async () => {} };
+  await completeEmojis(db, storage, async () => new Uint8Array([1]));
+  assert.ok(await findEmoji(db, "987007"));
+  const exported = await readForExport(db, "987006");
+  assert.deepEqual(
+    exported?.emojis?.map((emoji) => [emoji.id, !!emoji.key]),
+    [["987007", true]],
   );
   console.log("ok");
 } finally {

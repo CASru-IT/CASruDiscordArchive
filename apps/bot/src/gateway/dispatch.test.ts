@@ -46,6 +46,42 @@ it("キャッシュ済みの本文を含む編集済み投稿も、通知が本�
   });
 });
 
+it("編集されていない投稿に後から付いた埋め込みは、本文を変えずに記録する", () => {
+  const guild = { id: "1", members: { me: {} } };
+  const channel = {
+    guild,
+    isTextBased: () => true,
+    isDMBased: () => false,
+    permissionsFor: () => ({ bitfield: PermissionFlagsBits.ViewChannel }),
+  };
+  const client = Object.assign(new EventEmitter(), {
+    ws: new EventEmitter(),
+    options: { intents: { has: () => true } },
+    channels: { cache: new Map([["2", channel]]) },
+  });
+  const save = vi.fn(async () => true);
+  bindGateway(client as unknown as Client, save, async () => {});
+  const timestamp = "2026-01-01T00:00:00.000Z";
+  const embeds = [{ title: "合成のプレビュー" }];
+  client.ws.emit(GatewayDispatchEvents.MessageUpdate, {
+    guild_id: "1",
+    channel_id: "2",
+    id: "3",
+    content: "https://example.com",
+    timestamp,
+    edited_timestamp: null,
+    embeds,
+  });
+  expect(save).toHaveBeenCalledExactlyOnceWith({
+    guildId: "1",
+    channelId: "2",
+    id: "3",
+    kind: "edit",
+    editedAt: timestamp,
+    extra: { embeds },
+  });
+});
+
 it("チャンネルとスレッドの消失・一時障害・離脱を投稿の削除と区別する", () => {
   const ws = new EventEmitter();
   const client = Object.assign(new EventEmitter(), { ws });

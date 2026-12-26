@@ -18,3 +18,17 @@ it("本文のない投稿でも埋め込みなどをそのままの形で残す"
   expect(normalize("create", { ...post, embeds: [] })).toMatchObject({ extra: null });
   expect(normalize("create", post)).not.toHaveProperty("extra");
 });
+
+it("期限付きの取得URLと中継用のURLは残さない", () => {
+  const image = {
+    url: "https://cdn.discordapp.com/attachments/1/2/a.png?ex=1&is=2&hm=3&width=4",
+    proxy_url: "https://images-ext-1.discordapp.net/external/sig/a.png",
+  };
+  const saved = normalize("create", { ...post, embeds: [{ image }] });
+  expect(saved).toMatchObject({
+    extra: {
+      embeds: [{ image: { url: "https://cdn.discordapp.com/attachments/1/2/a.png?width=4" } }],
+    },
+  });
+  expect(JSON.stringify(saved)).not.toMatch(/proxy_url|hm=/);
+});

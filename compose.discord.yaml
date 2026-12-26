@@ -13,7 +13,6 @@ services:
     environment:
       APP_ENV: discord
       NODE_OPTIONS: ""
-      TRIAL_PASSWORD: ${TRIAL_PASSWORD:-}
       CAPACITY_LIMITS: ${CAPACITY_LIMITS:?Specify storage thresholds}
 networks:
   discord: {}

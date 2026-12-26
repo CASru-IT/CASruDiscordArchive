@@ -56,3 +56,29 @@ Then("画像が表示され、ほかのファイルは受け取れて、失敗�
   await expect(spoiler).toHaveCSS("filter", "none");
   await expect(cover).toHaveCount(0);
 });
+
+Then("画像がまだない間は名前を表示し、次の反映で画像に変わる", async ({ page }) => {
+  let saved = false;
+  await page.route("**/api/emojis/5", (route) =>
+    saved
+      ? route.fulfill({ body: png, contentType: "image/png" })
+      : route.fulfill({ status: 404, body: "" }),
+  );
+  await page.route("**/messages", async (route) => {
+    const response = await route.fetch();
+    const rows = (await response.json()) as object[];
+    await route.fulfill({ response, json: rows.map((row) => ({ ...row, content: "<:ok:5>" })) });
+  });
+  await page
+    .getByRole("navigation", { name: "チャンネル" })
+    .getByRole("button", { name: "議事録", exact: true })
+    .click();
+  await page.getByRole("switch", { name: "新着を保存" }).click();
+  await button(page, "模擬投稿を送る").click();
+  const posts = page.getByRole("article");
+  await expect(posts).toContainText(":ok:");
+  saved = true;
+  await button(page, "模擬投稿を送る").click();
+  await expect(posts).toHaveCount(2);
+  await expect(posts.getByRole("img", { name: ":ok:" })).toHaveCount(2);
+});

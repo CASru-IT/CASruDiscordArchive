@@ -59,3 +59,32 @@ it("ネタバレにしたリンクの埋め込みは、開くまで隠す", () =
   expect(shown("||https://example.com/a||")).toMatch(/^<details/);
   expect(shown("https://example.com/a")).toMatch(/^<pre/);
 });
+
+it("書式の中のネタバレは、書式ごと隠れた状態で読む", () => {
+  const spoiler = '<button type="button" class="spoiler" data-open="false">秘密</button>';
+  expect(html("**||秘密||**")).toBe(`<strong>${spoiler}</strong>`);
+  expect(html("__||秘密||__")).toBe(`<u>${spoiler}</u>`);
+  expect(html("~~||秘密||~~")).toBe(`<s>${spoiler}</s>`);
+  expect(html("> ||秘密||")).toBe(`<span class="md-quote">${spoiler}</span>`);
+  expect(html("- ||秘密||")).toBe(`<span class="md-item">${spoiler}</span>`);
+  expect(html("# ||秘密||")).toBe(`<span class="md-heading" data-level="1">${spoiler}</span>`);
+});
+
+it("ネタバレの直後は行の途中として読み、コードの中の区切りでは閉じない", () => {
+  expect(html("||a|| - b")).not.toContain("md-item");
+  expect(html("||a||# b")).not.toContain("md-heading");
+  for (const text of [
+    "||```\nif (a || b) 犯人\n```||",
+    "||前 `a||b` 犯人||",
+    "``a || b`` ||犯人||",
+  ]) {
+    const outside = html(text).replace(/<button[\s\S]*<\/button>/, "");
+    expect(outside).not.toContain("犯人");
+  }
+});
+
+it("宛先の書き方と違うURLの埋め込みでも、ネタバレのリンクがあれば隠す", () => {
+  const extra = { embeds: [{ url: "https://www.youtube.com/watch?v=abc", title: "犯人" }] };
+  const shown = renderToStaticMarkup(<Extra text="||https://youtu.be/abc||" extra={extra} />);
+  expect(shown).toMatch(/^<details/);
+});

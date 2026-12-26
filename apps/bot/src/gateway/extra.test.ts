@@ -32,3 +32,16 @@ it("期限付きの取得URLと中継用のURLは残さない", () => {
   });
   expect(JSON.stringify(saved)).not.toMatch(/proxy_url|hm=/);
 });
+
+it("URLで始まる文章は、URLの部分だけから署名を外す", () => {
+  const description =
+    "https://cdn.discordapp.com/attachments/1/2/a.png?ex=1&hm=2 の画像です\n二行目";
+  const saved = normalize("create", { ...post, embeds: [{ description }] });
+  expect(saved).toMatchObject({
+    extra: {
+      embeds: [
+        { description: "https://cdn.discordapp.com/attachments/1/2/a.png の画像です\n二行目" },
+      ],
+    },
+  });
+});

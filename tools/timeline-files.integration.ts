@@ -65,6 +65,13 @@ try {
     (await timeline(db, guild, channel))?.map((row) => row.extra),
     [extra],
   );
+  // A link preview that arrives later fills in only a post that was never edited.
+  const preview = { embeds: [{ title: "合成のプレビュー" }] };
+  await receive({ ...event, id: "987008", content: "https://example.com", attachments: [] });
+  const linked = { id: "987008", channelId: channel, guildId: guild };
+  await receive({ ...linked, kind: "preview", extra: preview });
+  const row = (await timeline(db, guild, channel))?.find((r) => r.id === "987008");
+  assert.deepEqual([row?.extra, row?.edited], [preview, false]);
   // A custom emoji written in the text is saved like one used as a reaction, and is exported.
   await receive({ ...event, id: "987006", content: "<:ok:987007>", attachments: [] });
   const storage = { write: async () => {}, remove: async () => {} };

@@ -76,8 +76,7 @@ it("編集されていない投稿に後から付いた埋め込みは、本文�
     guildId: "1",
     channelId: "2",
     id: "3",
-    kind: "edit",
-    editedAt: timestamp,
+    kind: "preview",
     extra: { embeds },
   });
 });

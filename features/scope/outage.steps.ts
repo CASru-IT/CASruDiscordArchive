@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { expect } from "@playwright/test";
 import { type Demo, query, read, request } from "../deployment.ts";
 import { Given, Then, When } from "../fixtures.ts";
@@ -63,6 +64,15 @@ When("「雑談」に新着が届く", async ({ demo }) => {
   expect(await response.json()).toEqual({ saved: true });
 });
 Then("Botを再起動せずに、その新着だけが保存され、区間も残っている", async ({ demo }) => {
+  // An open screen learns of changes again: a change made now moves what the API answers.
+  await expect
+    .poll(async () => {
+      const before = await read<{ version: string }>(demo, "changes");
+      query(demo, "update guilds set name = name");
+      await delay(500);
+      return (await read<{ version: string }>(demo, "changes")).version !== before.version;
+    })
+    .toBe(true);
   expect(posts(demo)).toBe(chat);
   expect(requests(demo)).toBe("0");
   await expectGap(demo);

@@ -1,4 +1,5 @@
 import { type BrowserContext, expect, type Page } from "@playwright/test";
+import { query } from "../deployment.ts";
 import { Then, When } from "../fixtures.ts";
 import { button, expectNotice, holdResponse, recordNotices } from "./interaction.ts";
 
@@ -150,3 +151,63 @@ Then("保存設定の失敗の表示が別の画面の投稿の反映後も残�
   await page.waitForResponse("**/api/changes");
   await expect(alert).toBeVisible();
 });
+
+Then(
+  "開いたままの投稿が、後からの編集とDiscordでの削除と消去に追いつく",
+  async ({ page, context, demo }) => {
+    await (await writer(page, context))(1);
+    const shown = timeline(page);
+    await expect(shown).toHaveCount(1);
+    query(demo, "update message_revisions set content = '書き直した合成の本文'");
+    await expect(shown).toContainText("書き直した合成の本文");
+    query(demo, "update messages set deleted_at = now()");
+    await expect(shown).toContainText("Discordで削除済み");
+    const id = await shown.getAttribute("data-message-id");
+    const erased = await page.request.delete(
+      `${demo.url}/api/guilds/1/channels/111/messages/${id}`,
+      { headers: { "x-casru": "1" } },
+    );
+    expect(erased.status()).toBe(200);
+    await expect(shown).toHaveCount(0);
+  },
+);
+
+Then(
+  "開いたままの画面の一覧に追加と新しい名前が現れ、別の画面で変えたルールが選ばれる",
+  async ({ page, context, demo }) => {
+    await writer(page, context);
+    const nav = page.getByRole("navigation", { name: "チャンネル" });
+    query(
+      demo,
+      "insert into channels (guild_id, id, name, kind, accessible, position) values ('1', '199', '追加した合成の場所', 'channel', true, 99)",
+    );
+    await expect(nav.getByRole("button", { name: "追加した合成の場所" })).toBeVisible();
+    query(demo, "update channels set name = '改名した合成の場所' where id = '199'");
+    await expect(nav.getByRole("button", { name: "改名した合成の場所" })).toBeVisible();
+    const excluded = page.getByRole("radio", { name: /^除外する/ });
+    await expect(excluded).not.toBeChecked();
+    query(demo, "insert into scope_rules (guild_id, id, rule) values ('1', '111', 'exclude')");
+    await expect(excluded).toBeChecked();
+  },
+);
+
+Then(
+  "問い合わせが失敗した間の投稿は回復後に現れ、期限切れではログイン画面になる",
+  async ({ page, context }) => {
+    const send = await writer(page, context);
+    let status = 500;
+    let failed = 0;
+    await page.route("**/api/changes", (route) => {
+      if (!status) return route.continue();
+      failed++;
+      return route.fulfill({ status, contentType: "application/json", body: "{}" });
+    });
+    await expect.poll(() => failed).toBeGreaterThan(0);
+    await send(1);
+    await expect(timeline(page)).toHaveCount(0);
+    status = 0;
+    await expect(timeline(page)).toHaveCount(1);
+    status = 401;
+    await expect(page.getByLabel("パスワード")).toBeVisible();
+  },
+);

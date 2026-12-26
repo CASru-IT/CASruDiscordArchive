@@ -64,7 +64,15 @@ type Verification = {
   head: string;
   files: string[];
   sequence?: string;
-  method: "intermediate" | "new" | "reordered" | "existing" | "regression" | "measured" | "direct";
+  method:
+    | "intermediate"
+    | "new"
+    | "reordered"
+    | "mutation"
+    | "existing"
+    | "regression"
+    | "measured"
+    | "direct";
   risk: string;
   reason: string;
   procedure: string;
@@ -118,8 +126,8 @@ function covered(targets: VerificationTarget[], head: string, proof: Verificatio
       if (!first || !success || success.index < first.index || !successful(item.passedAt))
         return false;
       const implemented = targets.slice(0, t.index).some((row) => row.implementation);
-      if (item.method === "reordered") {
-        // No failure was recorded on this version; independent() requires it to be reproduced.
+      if (lateMethods.includes(item.method)) {
+        // No failure was recorded on this version; independent() requires the extra check.
         if (!implemented || item.failedAt !== undefined || item.failure !== undefined) return false;
       } else if (item.method !== "new" || item.failedAt !== t.sha || !present(item.failure))
         return false;
@@ -139,6 +147,8 @@ function covered(targets: VerificationTarget[], head: string, proof: Verificatio
   return [...remaining.values()].every((t) => !t.paths.size);
 }
 
+// Late tests with no failure recorded on their own version.
+const lateMethods: string[] = ["reordered", "mutation"];
 const checks = {
   specification: "仕様から導いた期待結果",
   expectations: "期待値の変更",
@@ -157,12 +167,17 @@ type Additional = Target & {
 };
 function independent(review: Review, gate: Gate) {
   const extra = review.additional;
-  const reordered = reorderedShas(review);
+  const reordered = shasBy(review, "reordered");
+  const mutated = shasBy(review, "mutation");
+  // One finding per version cannot both name the reproduced version and leave it out.
+  if ([...mutated].some((sha) => reordered.has(sha))) return false;
   const required = new Set([
     ...gate.targets.filter((t) => t.mixed).map((t) => t.sha),
     ...reordered,
+    ...mutated,
   ]);
   const reproducible = (f: Finding) => {
+    if (mutated.has(f.sha)) return f.before === undefined;
     if (!reordered.has(f.sha)) return true;
     const index = gate.targets.findIndex((t) => t.sha === f.sha);
     return gate.targets.slice(0, index).some((t) => t.implementation && t.parent === f.before);
@@ -195,10 +210,8 @@ function independent(review: Review, gate: Gate) {
     !required.size
   );
 }
-function reorderedShas(review: Review) {
-  return new Set(
-    (review.verification ?? []).filter((v) => v.method === "reordered").map((v) => v.sha),
-  );
+function shasBy(review: Review, method: Verification["method"]) {
+  return new Set((review.verification ?? []).filter((v) => v.method === method).map((v) => v.sha));
 }
 export type Review = Target & {
   implementer?: string;

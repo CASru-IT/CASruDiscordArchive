@@ -5,6 +5,7 @@ import {
   button,
   modal as dialog,
   expectNotice,
+  holdChanges,
   holdResponse,
   releaseBeforeDialogUpdate,
 } from "./interaction.ts";
@@ -139,6 +140,7 @@ Then(
   },
 );
 When("動きを減らす設定で「削除して再取得禁止」を選ぶ", async ({ page }) => {
+  await holdChanges(page);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await selectMode(page, "削除して再取得禁止");
 });
@@ -170,6 +172,7 @@ Then("その後の新着で一覧が更新されても移動先のフォーカ�
 When("その投稿への返信も表示してから別の管理者が元の投稿を削除する", async ({ page, demo }) => {
   const id = demo.messageId;
   if (!id || !/^\d+$/.test(id)) throw Error("検証用の投稿IDが必要です");
+  await holdChanges(page);
   await button(page, "模擬投稿を送る").click();
   await expect(article(page)).toHaveCount(2);
   demo.env.compose(

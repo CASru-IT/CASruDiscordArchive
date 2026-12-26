@@ -25,9 +25,10 @@ export async function verifyGaps(
   // The bot reports a failed record, and the listeners show up in the database once they are back.
   const failures = () =>
     env.compose("logs", "--no-color", "bot").split("新着の記録先への接続を再確認します").length - 1;
+  // The bot and the API each listen on one connection; its last channel varies after reconnects.
   const listeners = () =>
     query(
-      "select count(distinct query) from pg_stat_activity where query ~ '^listen \"mock_(gateway|result)\"'",
+      "select count(*) from pg_stat_activity where query ~ '^listen \"(mock_gateway|mock_result|archive_changes)\"'",
     );
   assert.equal(listeners(), "2");
   const failed = failures();

@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { expect } from "@playwright/test";
 import { type Demo, query, read, request } from "../deployment.ts";
 import { Given, Then, When } from "../fixtures.ts";
@@ -54,14 +55,24 @@ Then("過去の投稿の取得は始まらず、投稿は1件も保存されて�
 });
 When("「雑談」に新着が届く", async ({ demo }) => {
   // The simulated Gateway listens through PostgreSQL, so it must be back before it can deliver.
+  // The bot and the API each listen on one connection; its last channel varies after reconnects.
   const listening =
-    "select count(distinct query) from pg_stat_activity where query ~ '^listen \"mock_(gateway|result)\"'";
+    "select count(*) from pg_stat_activity where query ~ '^listen \"(mock_gateway|mock_result|archive_changes)\"'";
   await expect.poll(() => query(demo, listening)).toBe("2");
   const response = await request(demo, "POST", `guilds/1/channels/${chat}/simulate`);
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ saved: true });
 });
 Then("Botを再起動せずに、その新着だけが保存され、区間も残っている", async ({ demo }) => {
+  // An open screen learns of changes again: a change made now moves what the API answers.
+  await expect
+    .poll(async () => {
+      const before = await read<{ version: string }>(demo, "changes");
+      query(demo, "update guilds set name = name");
+      await delay(500);
+      return (await read<{ version: string }>(demo, "changes")).version !== before.version;
+    })
+    .toBe(true);
   expect(posts(demo)).toBe(chat);
   expect(requests(demo)).toBe("0");
   await expectGap(demo);

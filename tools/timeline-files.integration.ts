@@ -18,6 +18,8 @@ try {
   await enable(db, guild, true);
   const createdAt = (await db.transaction((tx) => readGuild(tx, guild)))?.enabledSince;
   assert.ok(createdAt);
+  // Nothing here downloads the file, so opening it yields no bytes.
+  const open = async () => (async function* () {})();
   const event = {
     kind: "create" as const,
     id: post,
@@ -28,7 +30,7 @@ try {
     createdAt,
     reference: null,
     attachments: [
-      { id: "1", name: "photo.png", size: 3, url: "https://example.invalid/photo.png" },
+      { id: "1", name: "photo.png", size: 3, url: "https://example.invalid/photo.png", open },
     ],
   };
   const receive = (next: Parameters<typeof persist>[1]) =>

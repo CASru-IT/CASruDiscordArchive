@@ -195,6 +195,81 @@ it("列挙ポートの順序を全件バッファせず順次送出し、19桁�
   expect(messages.map((m) => m.id)).toEqual(["9", "10", "1000000000000000001"]);
 });
 
+it("画面に表示する埋め込みなどの追加の内容も出力する", async () => {
+  const entries = new Map<string, Buffer>();
+  const flags = { aborted: false, finished: false, emitted: new Map<string, Buffer[]>() };
+  const at = new Date("2026-03-01T00:00:00Z");
+  const extra = { embeds: [{ title: "合成の通知" }] };
+  const record = {
+    id: "9",
+    guildId: "1",
+    channelId: "11",
+    author: "葵",
+    createdAt: at,
+    deletedAt: null,
+    reference: null,
+    extra,
+    versions: [{ revision: 1, at, current: true, content: "", attachments: [] }],
+  };
+  const { output } = await exportArchive()(
+    {
+      listGuilds: async () => [sampleGuild],
+      async *listPlaceMessageIds() {
+        yield "9";
+      },
+      readMessage: async () => record,
+      exists: async () => true,
+      openFile: async () => undefined,
+      zipper: memoryZipper(entries, flags),
+    },
+    { mode: "hierarchy", selection: [{ guildId: "1", nodeId: "11" }] },
+  );
+  for await (const _ of output) {
+    // drain
+  }
+  const messages = JSON.parse(entries.get("messages.json")?.toString("utf8") ?? "[]");
+  expect(messages[0].extra).toEqual(extra);
+});
+
+it("本文の独自絵文字の画像も出力する", async () => {
+  const entries = new Map<string, Buffer>();
+  const flags = { aborted: false, finished: false, emitted: new Map<string, Buffer[]>() };
+  const at = new Date("2026-03-01T00:00:00Z");
+  const record = {
+    id: "9",
+    guildId: "1",
+    channelId: "11",
+    author: "葵",
+    createdAt: at,
+    deletedAt: null,
+    reference: null,
+    emojis: [{ id: "5", animated: false, key: "emoji-key" }],
+    versions: [{ revision: 1, at, current: true, content: "<:ok:5>", attachments: [] }],
+  };
+  const { output } = await exportArchive()(
+    {
+      listGuilds: async () => [sampleGuild],
+      async *listPlaceMessageIds() {
+        yield "9";
+      },
+      readMessage: async () => record,
+      exists: async () => true,
+      openFile: async () =>
+        (async function* () {
+          yield Buffer.from("画像");
+        })(),
+      zipper: memoryZipper(entries, flags),
+    },
+    { mode: "hierarchy", selection: [{ guildId: "1", nodeId: "11" }] },
+  );
+  for await (const _ of output) {
+    // drain
+  }
+  expect(entries.get("emojis/5.png")?.toString()).toBe("画像");
+  const [message] = JSON.parse(entries.get("messages.json")?.toString("utf8") ?? "[]");
+  expect(message.emojis).toEqual([{ id: "5", path: "emojis/5.png" }]);
+});
+
 it("配下にチャンネルのないカテゴリ単体選択は全体へ広げず0件のZIPを返す", async () => {
   const entries = new Map<string, Buffer>();
   const flags = { aborted: false, finished: false, emitted: new Map<string, Buffer[]>() };

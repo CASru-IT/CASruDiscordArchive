@@ -91,6 +91,9 @@ export function bindGateway(
       editedTimestamp: message.editedTimestamp,
       reference: message.reference,
       attachments: message.attachments?.values() ?? [],
+      embeds: message.embeds,
+      components: message.components,
+      stickers: message.stickers?.values(),
     }),
   );
   // Raw events also cover posts that the cache no longer holds.
@@ -158,14 +161,22 @@ export function bindGateway(
   client.ws.on(
     GatewayDispatchEvents.MessageUpdate,
     (data: Partial<GatewayMessageUpdateDispatchData>) => {
-      if (
-        !data.guild_id ||
-        !data.id ||
-        !data.channel_id ||
-        (typeof data.content !== "string" && !Array.isArray(data.attachments)) ||
-        !data.edited_timestamp
-      )
+      if (!data.guild_id || !data.id || !data.channel_id) return;
+      // A link preview arrives after the post without counting as an edit. Only what it carries
+      // besides the text is taken then.
+      if (!data.edited_timestamp) {
+        if (data.embeds?.length)
+          dispatch("preview", {
+            guildId: data.guild_id,
+            channelId: data.channel_id,
+            id: data.id,
+            embeds: data.embeds,
+            ...(data.components ? { components: data.components } : {}),
+            ...(data.sticker_items ? { stickers: data.sticker_items } : {}),
+          });
         return;
+      }
+      if (typeof data.content !== "string" && !Array.isArray(data.attachments)) return;
       const editedTimestamp = Date.parse(data.edited_timestamp);
       if (!Number.isFinite(editedTimestamp)) return;
       dispatch("edit", {
@@ -173,6 +184,9 @@ export function bindGateway(
         channelId: data.channel_id,
         id: data.id,
         ...(data.content === undefined ? {} : { content: data.content }),
+        ...(data.embeds ? { embeds: data.embeds } : {}),
+        ...(data.components ? { components: data.components } : {}),
+        ...(data.sticker_items ? { stickers: data.sticker_items } : {}),
         ...(data.attachments
           ? {
               attachments: data.attachments.map((f) => ({

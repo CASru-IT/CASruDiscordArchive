@@ -5,7 +5,9 @@ import { CrossfadeText } from "../components/CrossfadeText";
 import { useDialog } from "../components/Dialog";
 import { LoadStatus } from "../components/LoadStatus";
 import { PageEdge, PageRetry } from "../components/PageEdge";
+import { Attachments } from "./Attachments";
 import { ChannelIcon } from "./ChannelIcon";
+import { Content, Extra } from "./Content";
 import { EmojiMark } from "./EmojiMark";
 import { EraseMessage } from "./EraseMessage";
 import { MessageHistory } from "./MessageHistory";
@@ -79,6 +81,7 @@ export function Timeline({
       />
     ) : null;
   };
+  const channelNames = new Map(guild.nodes.map((item) => [item.id, item.name]));
   const restoreFocus = useRef(false);
   useLayoutEffect(() => {
     if (target && (target.guildId !== guild.id || target.channelId !== node.id)) {
@@ -183,6 +186,7 @@ export function Timeline({
           {rows?.map((row) => (
             <MessageItem
               key={row.id}
+              channels={channelNames}
               guild={guild.id}
               channel={node.id}
               row={row}
@@ -209,6 +213,7 @@ export function Timeline({
 }
 
 function MessageItem({
+  channels,
   guild,
   channel,
   row,
@@ -217,6 +222,7 @@ function MessageItem({
   removed,
   erasing,
 }: {
+  channels: ReadonlyMap<string, string>;
   guild: string;
   channel: string;
   row: Message;
@@ -250,7 +256,13 @@ function MessageItem({
               {row.referenceTarget ? "を表示" : "は参照できません"}
             </button>
           )}
-          <p>{row.content}</p>
+          <p>
+            <Content text={row.content} channels={channels} stamp={row} />
+          </p>
+          {row.extra && <Extra text={row.content} extra={row.extra} />}
+          {row.attachments.length > 0 && (
+            <Attachments guild={guild} channel={channel} post={row.id} files={row.attachments} />
+          )}
           {row.reactions.length > 0 && (
             <div className="reactions enter">
               {row.reactions.map(({ emoji, count, users }) => (

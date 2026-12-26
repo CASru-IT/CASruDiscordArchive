@@ -7,7 +7,7 @@ import { LoadStatus } from "../components/LoadStatus";
 import { EmojiMark } from "./EmojiMark";
 import { type Fail, useDialogTask } from "./useDialogTask";
 
-const fileStates = {
+export const fileStates = {
   saved: "保存済み",
   pending: "転送中",
   oversize: "サイズ超過",

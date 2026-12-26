@@ -141,6 +141,13 @@
       "when": 1798228530696,
       "tag": "0019_live_changes_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798229305758,
+      "tag": "0020_true_selene",
+      "breakpoints": true
     }
   ]
 }

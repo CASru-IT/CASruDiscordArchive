@@ -47,7 +47,7 @@ async function remember(tx: Transaction, id: string, name?: string) {
 }
 
 // A failed download is tried again when the emoji is seen again.
-async function want(tx: Transaction, { id, animated }: Emoji) {
+export async function want(tx: Transaction, { id, animated }: Emoji) {
   if (!id) return;
   await tx
     .insert(emojis)
@@ -413,6 +413,14 @@ export async function forgetUsers(tx: Transaction, ids: string[]) {
         notExists(tx.select().from(events).where(eq(events.userId, users.id))),
       ),
     );
+}
+
+export function savedImages(db: Database | Transaction, ids: string[]) {
+  if (!ids.length) return Promise.resolve([]);
+  return db
+    .select({ id: emojis.id, animated: emojis.animated, key: emojis.key })
+    .from(emojis)
+    .where(and(inArray(emojis.id, ids), eq(emojis.status, "saved")));
 }
 
 export async function findEmoji(db: Database, id: string) {

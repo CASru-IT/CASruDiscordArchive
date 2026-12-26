@@ -129,6 +129,8 @@ type Runtime = {
         deletedAt: Date | null;
         edited: boolean;
         reactions?: ReactionView[];
+        attachments?: ArchivedFile[];
+        extra?: Record<string, unknown> | null;
       }[]
     | null
   >;
@@ -468,6 +470,8 @@ export async function buildApp(runtime?: Runtime) {
       return rows.reverse().map((row) => ({
         ...row,
         reactions: (row.reactions ?? []).map(reactionView),
+        attachments: row.attachments ?? [],
+        extra: row.extra ?? null,
         createdAt: row.createdAt.toISOString(),
         deletedAt: row.deletedAt?.toISOString() ?? null,
       }));

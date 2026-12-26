@@ -190,20 +190,41 @@ function blocks(text: string, context: Context): ReactNode[] {
   return out;
 }
 
-// Code is passed over whole, so a separator written in it neither opens nor closes a spoiler.
-const hidden =
-  /(`+)[\s\S]*?\1(?!`)|\\[\s\S]|\|\|((?:(`+)[\s\S]*?\3(?!`)|\\[\s\S]|(?!\|\|)[\s\S])+?)\|\|/g;
+// The end of the code that opens at "from", or "from" itself when nothing closes it.
+function codeEnd(text: string, from: number, ticks: number) {
+  for (const run of text.slice(from + ticks).matchAll(/`+/g))
+    if (run[0].length === ticks) return from + ticks + run.index + ticks;
+  return from;
+}
 
 // A spoiler may run over lines and sit inside any format, so it is set aside before the body is
-// read and drawn where its mark ends up.
+// read and drawn where its mark ends up. The body is read once from the front: code is passed over
+// whole, so a separator written in it neither opens nor closes a spoiler.
 function setAside(text: string) {
+  const source = text.replace(/[\uE000\uE001]/g, "");
   const spoilers: string[] = [];
-  const body = text
-    .replace(/[\uE000\uE001]/g, "")
-    .replace(hidden, (whole: string, _tick, inner: string | undefined) =>
-      inner === undefined ? whole : `\uE000${spoilers.push(inner) - 1}\uE001`,
-    );
-  return { body, spoilers };
+  let body = "";
+  let copied = 0;
+  let open = -1;
+  let at = 0;
+  while (at < source.length) {
+    const ticks = /^`+/.exec(source.slice(at))?.[0].length;
+    if (ticks) {
+      const end = codeEnd(source, at, ticks);
+      at = end === at ? at + ticks : end;
+    } else if (source[at] === "\\") at += 2;
+    else if (!source.startsWith("||", at)) at++;
+    else if (open < 0 || at === open + 2) {
+      open = at;
+      at += 2;
+    } else {
+      body += `${source.slice(copied, open)}\uE000${spoilers.push(source.slice(open + 2, at)) - 1}\uE001`;
+      at += 2;
+      copied = at;
+      open = -1;
+    }
+  }
+  return { body: body + source.slice(copied), spoilers };
 }
 
 export function Content({

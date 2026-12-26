@@ -34,10 +34,12 @@ function lasting(key: string, value: unknown) {
   // Only the addresses are rewritten; the words around them stay as they are.
   return value.replace(
     /https:\/\/(?:cdn\.discordapp\.com|media\.discordapp\.net)\/[\w\-.~%/?&=+:,@!*'$;#]*/g,
-    (address) => {
+    (found) => {
+      // Marks that end the sentence or close a format are not part of the address.
+      const address = found.replace(/[.,:;!?*'~]+$/, "");
       const url = new URL(address);
       for (const name of ["ex", "is", "hm"]) url.searchParams.delete(name);
-      return url.href;
+      return url.href + found.slice(address.length);
     },
   );
 }

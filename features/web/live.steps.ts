@@ -162,6 +162,8 @@ Then(
     await expect(shown).toContainText("書き直した合成の本文");
     query(demo, "update messages set deleted_at = now()");
     await expect(shown).toContainText("Discordで削除済み");
+    query(demo, "update message_reactions set count = 2");
+    await expect(shown.getByRole("button", { name: "👍 2件の詳細" })).toBeVisible();
     const id = await shown.getAttribute("data-message-id");
     const erased = await page.request.delete(
       `${demo.url}/api/guilds/1/channels/111/messages/${id}`,

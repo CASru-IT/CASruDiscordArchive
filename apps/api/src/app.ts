@@ -71,6 +71,8 @@ type Runtime = {
     query: string,
   ) => Promise<{ name: string; guildIds: string[] }[]>;
   listGaps: () => Promise<CaptureGap[]>;
+  // Differs whenever saved data has changed since it was last read.
+  changes?: () => string;
   listJobs: () => Promise<JobProgress[]>;
   resumeJob: (id: string) => Promise<Resume | "limited">;
   requestJob: (input: JobRequest) => Promise<Receipt | "limited">;
@@ -348,6 +350,11 @@ export async function buildApp(runtime?: Runtime) {
     "/api/capacity",
     { schema: { response: { 200: capacityStatus, ...authErrors } } },
     async () => getRuntime().capacity(),
+  );
+  app.get(
+    "/api/changes",
+    { schema: { response: { 200: t.Object({ version: t.String() }), ...authErrors } } },
+    async () => ({ version: getRuntime().changes?.() ?? "" }),
   );
   app.get("/api/capture-gaps", { schema: { response: { 200: gapList, ...authErrors } } }, () =>
     getRuntime().listGaps(),

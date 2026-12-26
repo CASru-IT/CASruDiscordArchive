@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { ExportPort } from "@casru/archive";
 import {
@@ -90,8 +91,16 @@ const exportPort: ExportPort = {
   zipper,
 };
 const capacity = capacityReader(process.env.CAPACITY_LIMITS);
+// A restart or a reconnect may have missed changes, so both count as one.
+const boot = randomUUID();
+let changed = 0;
+const count = () => {
+  changed++;
+};
+await sql.listen("archive_changes", count, count);
 const app = await buildApp({
   capacity,
+  changes: () => `${boot}:${changed}`,
   searchPosts: search.page,
   exportArchive: createExportService({ port: exportPort, search }),
   searchAuthors: (places, query) => searchAuthors(db, places, query),

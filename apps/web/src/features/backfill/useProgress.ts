@@ -8,7 +8,7 @@ function active(job: Job) {
 }
 export function useProgress(
   visible: boolean,
-  refresh: () => Promise<void>,
+  refresh: (keepError?: boolean) => Promise<void>,
   fail: (error: unknown) => void,
 ) {
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -18,6 +18,36 @@ export function useProgress(
   const [version, setVersion] = useState(0);
   const pending = useRef(new Set<string>());
   const [scope, setScope] = useState(createRequestScope);
+  // Saved changes reach the open screen without the reader moving away and back.
+  useEffect(() => {
+    let closed = false;
+    let timer: number;
+    let seen: string | undefined;
+    async function watch() {
+      try {
+        const { version: next } = await api.changes();
+        if (closed) return;
+        if (seen !== undefined && next !== seen) {
+          await refresh(true);
+          if (closed) return;
+          setVersion((v) => v + 1);
+        }
+        seen = next;
+      } catch (e) {
+        if (closed) return;
+        if (e instanceof ApiError && e.status === 401) {
+          fail(e);
+          return;
+        }
+      }
+      timer = window.setTimeout(watch, 2000);
+    }
+    void watch();
+    return () => {
+      closed = true;
+      window.clearTimeout(timer);
+    };
+  }, [refresh, fail]);
   function reload(id?: string) {
     scope.invalidate();
     if (id) {

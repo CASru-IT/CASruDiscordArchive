@@ -45,9 +45,16 @@ export function useConversation(
   const omissions = useRef(new Set<string>());
   const notify = useToast();
   const { id, kind } = node;
+  const erasing = useRef(false);
+  const stale = useRef(false);
+  const [erased, setErased] = useState(0);
   const [reads] = useState(createRequestScope);
   const load = useCallback(
     async (previousRows?: Message[]) => {
+      if (erasing.current) {
+        stale.current = true;
+        return true;
+      }
       setReadFailed(false);
       reads.invalidate();
       const current = reads.track();
@@ -56,7 +63,7 @@ export function useConversation(
       let requested = around;
       try {
         const data = await api.messages(guildId, id, around);
-        if (!current()) return false;
+        if (!current()) return true;
         const refilled = previousRows
           ? await reloadBackfill(
               previousRows,
@@ -70,7 +77,12 @@ export function useConversation(
               reading,
             )
           : undefined;
-        if (!current()) return false;
+        if (!current()) return true;
+        // Keep the row of a deletion still waiting for its answer; read again once it arrives.
+        if (erasing.current) {
+          stale.current = true;
+          return true;
+        }
         reads.invalidate();
         setWindow((previous) => {
           const range = refilled ?? refreshRange(previous.rows ?? [], data, around);
@@ -96,7 +108,7 @@ export function useConversation(
             }
           } else setReadFailed(true);
         }
-        return false;
+        return !current();
       }
     },
     [guildId, id, fail, reads, around, missing, reading],
@@ -113,22 +125,31 @@ export function useConversation(
     };
   }, [kind, load, selection, reads]);
   // Re-read the current location without removing the conversation while the request is in flight.
-  const lastVersion = useRef({ version, load });
+  const lastVersion = useRef({ version, erased, load });
   useLayoutEffect(() => {
+    const last = lastVersion.current;
     if (
-      lastVersion.current.load === load &&
-      lastVersion.current.version !== version &&
+      last.load === load &&
+      (last.version !== version || last.erased !== erased) &&
       kind !== "category"
     )
       void load(window.rows);
-    lastVersion.current = { version, load };
-  }, [version, kind, load, window.rows]);
+    lastVersion.current = { version, erased, load };
+  }, [version, erased, kind, load, window.rows]);
+  const holdReads = useCallback((active: boolean) => {
+    erasing.current = active;
+    if (active || !stale.current) return;
+    stale.current = false;
+    setErased((count) => count + 1);
+  }, []);
   async function extend(side: "before" | "after", anchor: string) {
     const current = reads.track();
     const removed = omissions.current;
     try {
       const page = await api.messages(guildId, id, anchor);
-      if (!current() || removed.has(anchor)) return false;
+      // A read superseded by a reload is not a failure to show the reader.
+      if (!current()) return true;
+      if (removed.has(anchor)) return false;
       const older = side === "before";
       const batch = adjacent(page, anchor, older);
       setWindow((previous) => {
@@ -143,7 +164,8 @@ export function useConversation(
       });
       return true;
     } catch (error) {
-      if (current() && error instanceof ApiError) {
+      if (!current()) return true;
+      if (error instanceof ApiError) {
         if (error.status === 401 || error.status === 403) fail(error);
         if (error.status === 404) {
           missing?.(anchor);
@@ -182,6 +204,7 @@ export function useConversation(
     pending,
     simulate,
     remove,
+    holdReads,
     retry: readFailed ? () => void load(window.rows) : undefined,
   };
 }

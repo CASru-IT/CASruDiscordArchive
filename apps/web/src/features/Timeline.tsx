@@ -14,7 +14,7 @@ import { Simulation } from "./Simulation";
 import { Search } from "./search/Search";
 import { useConversation } from "./useConversation";
 
-type ReadingPosition = { node: HTMLElement; offset: number; scrollTop?: number };
+type ReadingPosition = { node: HTMLElement; offset: number; scrollTop?: number; end?: boolean };
 
 type Props = {
   guilds: Guild[];
@@ -54,11 +54,12 @@ export function Timeline({
     const top = viewport.getBoundingClientRect().top;
     for (const node of viewport.querySelectorAll("article")) {
       if (node.getBoundingClientRect().bottom <= top) continue;
-      reading.current = { node, offset: node.offsetTop, scrollTop: viewport.scrollTop };
+      const end = viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 4;
+      reading.current = { node, offset: node.offsetTop, scrollTop: viewport.scrollTop, end };
       return node.dataset.messageId;
     }
   }, []);
-  const { rows, edges, extend, pending, simulate, remove, retry } = useConversation(
+  const { rows, edges, extend, pending, simulate, remove, holdReads, retry } = useConversation(
     guild.id,
     node,
     fail,
@@ -188,6 +189,7 @@ export function Timeline({
               highlighted={row.id === highlight}
               fail={fail}
               removed={removed}
+              erasing={holdReads}
             />
           ))}
           {pageEdge("after")}
@@ -213,6 +215,7 @@ function MessageItem({
   highlighted,
   fail,
   removed,
+  erasing,
 }: {
   guild: string;
   channel: string;
@@ -220,6 +223,7 @@ function MessageItem({
   highlighted: boolean;
   fail: Props["fail"];
   removed: (id: string, result: Erasure | null) => void;
+  erasing: (active: boolean) => void;
 }) {
   const { action, open, key, dismiss } = useDialog<"history" | "erase" | "source">();
   const target =
@@ -292,6 +296,7 @@ function MessageItem({
           channel={channel}
           row={row}
           removed={(result) => removed(row.id, result)}
+          erasing={erasing}
           fail={fail}
           dismiss={dismiss}
         />
@@ -335,7 +340,10 @@ function useMessageList(
     const anchor = first.current;
     const row = content.querySelector<HTMLElement>("article");
     first.current = row ? { node: row, offset: row.offsetTop } : null;
+    // A reader at the end of the latest page follows new posts instead of holding the position.
+    const follow = latest && !!anchor?.end;
     if (
+      !follow &&
       anchor &&
       content.contains(anchor.node) &&
       (anchor.scrollTop !== undefined ||
@@ -349,7 +357,8 @@ function useMessageList(
       latest &&
       count &&
       count >= previousCount.current &&
-      (!anchor ||
+      (follow ||
+        !anchor ||
         !content.contains(anchor.node) ||
         viewport.scrollTop + viewport.clientHeight >= before)
     )

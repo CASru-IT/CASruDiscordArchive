@@ -10,7 +10,7 @@ import { useProgress } from "./useProgress";
 type Props = {
   guilds: Guild[];
   open: boolean;
-  refresh: () => Promise<void>;
+  refresh: (keepError?: boolean) => Promise<void>;
   fail: (e: unknown) => void;
 };
 type Selection = JobRequest["selection"];

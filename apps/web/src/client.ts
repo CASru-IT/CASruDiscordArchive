@@ -66,6 +66,7 @@ export const api = {
   capacity: () => request<Capacity>("capacity"),
   jobs: () => request<Job[]>("backup-jobs"),
   gaps: () => request<CaptureGap[]>("capture-gaps"),
+  changes: () => request<{ version: string }>("changes"),
   requestJob: (body: JobRequest) => request<{ id: string }>("backup-jobs", "POST", body),
   resume: (id: string) => request<{ id: string }>(`backup-jobs/${id}/resume`, "POST"),
   history: (guild: string, channel: string, id: string) =>

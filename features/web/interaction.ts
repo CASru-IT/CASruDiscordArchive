@@ -74,6 +74,10 @@ export async function expectNotice(page: Page, text: string, act?: () => Promise
     .toBe(true);
 }
 
+// The open screen follows saved changes by itself. A scenario about a screen that is still behind
+// leaves the question about changes unanswered from here on.
+export const holdChanges = (page: Page) => page.route("**/api/changes", () => {});
+
 export async function holdResponse(page: Page, url: string) {
   let resume!: () => void;
   let captured!: () => void;

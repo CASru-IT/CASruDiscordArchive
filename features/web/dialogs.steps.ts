@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { expect, type Page } from "@playwright/test";
 import { Given, Then, When } from "../fixtures.ts";
-import { aim, button, expectNotice, holdResponse, modal } from "./interaction.ts";
+import { aim, button, expectNotice, holdChanges, holdResponse, modal } from "./interaction.ts";
 
 const outside = (page: Page) => page.mouse.click(20, 100);
 const history = (page: Page) => button(page, "履歴と添付");
@@ -105,6 +105,7 @@ Then("Discordで削除済みと分かり、投稿の操作は使える", async (
   await expect(modal(page).getByRole("link")).toBeVisible();
 });
 Then("一覧の応答待ちに消えた投稿の履歴を開くと、新着だけが残る", async ({ page, demo }) => {
+  await holdChanges(page);
   const held = await holdResponse(page, "**/channels/111/messages");
   await button(page, "模擬投稿を送る").click();
   await held.ready;

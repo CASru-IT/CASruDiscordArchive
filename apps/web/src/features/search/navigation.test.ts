@@ -540,6 +540,27 @@ it("更新された階層を候補と範囲の解決に使う", async () => {
   await nav.submit();
   expect(search.mock.calls[0]?.[0].places).toContainEqual({ guildId: "1", channelId: "13" });
 });
+it("同じ入力の候補を作り直しても、選んでいた候補を選んだままにする", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: { search: vi.fn() },
+  });
+  nav.openCandidates("");
+  nav.moveCandidate(1);
+  nav.moveCandidate(1);
+  const chosen = () => {
+    const { items, activeIndex } = nav.snapshot().candidates;
+    return items[activeIndex]?.key;
+  };
+  const before = chosen();
+  nav.setGuilds(guilds);
+  nav.openCandidates("");
+  expect(chosen()).toBe(before);
+  nav.openCandidates("s");
+  expect(nav.snapshot().candidates.activeIndex).toBe(0);
+});
 it("次ページ待ちの間に消した投稿が遅れた応答で復活しない", async () => {
   const { createSearchNavigation } = await loadNavigation();
   const gate = deferred<SearchOutcome>();

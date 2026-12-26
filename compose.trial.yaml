@@ -1,0 +1,5 @@
+# Layered on compose.discord.yaml by `pnpm trial:up` only. Never use it for a deployment.
+services:
+  api:
+    environment:
+      TRIAL_PASSWORD: "1"

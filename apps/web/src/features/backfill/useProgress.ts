@@ -8,7 +8,7 @@ function active(job: Job) {
 }
 export function useProgress(
   visible: boolean,
-  refresh: () => Promise<void>,
+  refresh: (keepError?: boolean) => Promise<void>,
   fail: (error: unknown) => void,
 ) {
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -28,7 +28,7 @@ export function useProgress(
         const { version: next } = await api.changes();
         if (closed) return;
         if (seen !== undefined && next !== seen) {
-          await refresh();
+          await refresh(true);
           if (closed) return;
           setVersion((v) => v + 1);
         }

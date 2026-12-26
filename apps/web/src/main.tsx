@@ -44,21 +44,25 @@ function App() {
     },
     [endSession],
   );
-  const refresh = useCallback(async () => {
-    guildRequests.invalidate();
-    const active = session.track();
-    const latest = guildRequests.track();
-    setError("");
-    try {
-      const data = await api.guilds();
-      if (active() && latest()) {
-        setGuilds(data);
-        setLogoutError("");
+  // "keepError" is for reads the reader did not ask for, which must not hide why an action failed.
+  const refresh = useCallback(
+    async (keepError?: boolean) => {
+      guildRequests.invalidate();
+      const active = session.track();
+      const latest = guildRequests.track();
+      if (keepError !== true) setError("");
+      try {
+        const data = await api.guilds();
+        if (active() && latest()) {
+          setGuilds(data);
+          setLogoutError("");
+        }
+      } catch (error) {
+        if (active() && latest()) throw error;
       }
-    } catch (error) {
-      if (active() && latest()) throw error;
-    }
-  }, [session, guildRequests]);
+    },
+    [session, guildRequests],
+  );
   useEffect(() => {
     void refresh().catch(fail);
   }, [refresh, fail]);

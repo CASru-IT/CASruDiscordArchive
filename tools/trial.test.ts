@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { composeCall, forget, joinedGuilds, prepare, projectName, TokenRejected } from "./trial.ts";
 
@@ -179,6 +179,18 @@ it("試験の管理用パスワードは0000で、データベースは推測で
   await prepare(input);
   expect(readFileSync(join(input.runtime, "admin_password"), "utf8")).toBe("0000");
   expect(readFileSync(join(input.runtime, "db_password"), "utf8").length).toBeGreaterThan(20);
-  const up = composeCall("up", "casru-x-trial", "/runtime", "100");
-  expect(up.env).toMatchObject({ TRIAL_PASSWORD: "1" });
+});
+
+// The Discord override is also the production one, so only the trial may accept a short password.
+it("短い管理用パスワードを受け付ける指定は、試験の起動だけが重ねる定義に置く", () => {
+  const { args } = composeCall("up", "casru-x-trial", "/runtime", "100");
+  expect(args.filter((arg) => arg.endsWith(".yaml")).map((arg) => basename(arg))).toEqual([
+    "compose.yaml",
+    "compose.discord.yaml",
+    "compose.trial.yaml",
+  ]);
+  const definition = (name: string) => (existsSync(name) ? readFileSync(name, "utf8") : "");
+  expect(definition("compose.trial.yaml")).toContain('TRIAL_PASSWORD: "1"');
+  for (const name of ["compose.yaml", "compose.discord.yaml"])
+    expect(definition(name)).not.toContain("TRIAL_PASSWORD");
 });

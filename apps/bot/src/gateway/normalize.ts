@@ -30,14 +30,16 @@ function portrait({ id, avatar, discriminator }: NonNullable<Input["author"]>) {
 // Addresses that expire or are signed for this reading are not part of the post.
 function lasting(key: string, value: unknown) {
   if (key === "proxy_url" || key === "proxy_icon_url") return;
-  if (
-    typeof value !== "string" ||
-    !/^https:\/\/(cdn\.discordapp\.com|media\.discordapp\.net)\//.test(value)
-  )
-    return value;
-  const url = new URL(value);
-  for (const name of ["ex", "is", "hm"]) url.searchParams.delete(name);
-  return url.href;
+  if (typeof value !== "string") return value;
+  // Only the addresses are rewritten; the words around them stay as they are.
+  return value.replace(
+    /https:\/\/(?:cdn\.discordapp\.com|media\.discordapp\.net)\/[\w\-.~%/?&=+:,@!*'$;#]*/g,
+    (address) => {
+      const url = new URL(address);
+      for (const name of ["ex", "is", "hm"]) url.searchParams.delete(name);
+      return url.href;
+    },
+  );
 }
 // Absent when the source says nothing about them, null when it says there are none.
 function extras({ embeds, components, stickers }: Input) {
@@ -62,12 +64,15 @@ export function normalize(
   if (!guildId) return null;
   const key = { id, channelId, guildId };
   if (kind === "delete") return { ...key, kind };
+  if (kind === "preview") {
+    const { extra } = extras(input);
+    return extra ? { ...key, kind, extra } : null;
+  }
   const files = input.attachments
     ? { attachments: Array.from(input.attachments, incomingFile) }
     : {};
   if (kind === "edit") {
-    const said = content != null || !!input.attachments || !!input.embeds?.length;
-    if (editedTimestamp == null || !said) return null;
+    if (editedTimestamp == null || (content == null && !input.attachments)) return null;
     return {
       ...key,
       ...files,

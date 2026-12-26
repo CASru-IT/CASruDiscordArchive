@@ -257,7 +257,7 @@ function MessageItem({
             </button>
           )}
           <p>
-            <Content text={row.content} channels={channels} />
+            <Content text={row.content} channels={channels} stamp={row} />
           </p>
           {row.extra && <Extra text={row.content} extra={row.extra} />}
           {row.attachments.length > 0 && (

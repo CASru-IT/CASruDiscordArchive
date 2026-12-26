@@ -162,19 +162,17 @@ export function bindGateway(
     GatewayDispatchEvents.MessageUpdate,
     (data: Partial<GatewayMessageUpdateDispatchData>) => {
       if (!data.guild_id || !data.id || !data.channel_id) return;
-      // A link preview arrives after the post without counting as an edit. Only what was added
-      // is taken then, dated as the post itself.
+      // A link preview arrives after the post without counting as an edit. Only what it carries
+      // besides the text is taken then.
       if (!data.edited_timestamp) {
-        const createdTimestamp = Date.parse(data.timestamp ?? "");
-        if (data.embeds?.length && Number.isFinite(createdTimestamp))
-          dispatch("edit", {
+        if (data.embeds?.length)
+          dispatch("preview", {
             guildId: data.guild_id,
             channelId: data.channel_id,
             id: data.id,
             embeds: data.embeds,
             ...(data.components ? { components: data.components } : {}),
             ...(data.sticker_items ? { stickers: data.sticker_items } : {}),
-            editedTimestamp: createdTimestamp,
           });
         return;
       }

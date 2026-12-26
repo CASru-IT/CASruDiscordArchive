@@ -38,6 +38,8 @@ export type Observation<File extends Attachment = Attachment> = Identity &
         extra?: Extra;
       }
     | { kind: "edit"; attachments?: File[]; content?: string; editedAt: string; extra?: Extra }
+    // What a post that was never edited carries besides its text, learnt after it arrived.
+    | { kind: "preview"; extra: Extra }
     | { kind: "delete" }
     | ({ kind: "react" } & Reaction)
   );

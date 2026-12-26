@@ -58,6 +58,13 @@ async function append(tx: Transaction, event: Input, manual: boolean, transfers:
     await tx.insert(outbox).values({ id });
     return "deleted";
   }
+  if (event.kind === "preview") {
+    await tx
+      .update(messages)
+      .set({ extra: event.extra })
+      .where(and(eq(messages.id, id), eq(messages.current, 1)));
+    return "existing";
+  }
   const result = await appendVersion(tx, event, !saved, manual, transfers);
   if (result === "new" || result === "revision") await tx.insert(outbox).values({ id });
   if (result !== "skipped")

@@ -134,3 +134,68 @@ export const erasures = pgTable("message_erasures", {
   id: integer().primaryKey(),
   count: bigint({ mode: "bigint" }).notNull(),
 });
+
+const owner = () =>
+  text("message_id")
+    .notNull()
+    .references(() => messages.id, { onDelete: "cascade" });
+const emojiColumns = {
+  emojiKey: text("emoji_key").notNull(),
+  emojiId: text("emoji_id"),
+  name: text().notNull(),
+  animated: boolean().notNull().default(false),
+};
+export const reactions = pgTable(
+  "message_reactions",
+  {
+    messageId: owner(),
+    ...emojiColumns,
+    count: integer().notNull().default(0),
+    sequence: bigserial({ mode: "bigint" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.messageId, t.emojiKey] })],
+);
+export const reactionUsers = pgTable(
+  "reaction_users",
+  {
+    messageId: owner(),
+    emojiKey: text("emoji_key").notNull(),
+    userId: text("user_id").notNull(),
+    burst: boolean().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.messageId, t.emojiKey, t.userId, t.burst] })],
+);
+// Append only. A null user means reactions whose owners were never listed.
+export const reactionEvents = pgTable(
+  "reaction_events",
+  {
+    id: bigserial({ mode: "bigint" }).primaryKey(),
+    messageId: owner(),
+    ...emojiColumns,
+    userId: text("user_id"),
+    burst: boolean().notNull(),
+    action: text().$type<"add" | "remove">().notNull(),
+    source: text().$type<"live" | "sync">().notNull(),
+    at: timestamp("observed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("reaction_history").on(t.messageId, t.id),
+    index("reaction_history_user").on(t.userId),
+  ],
+);
+export const reactionSync = pgTable(
+  "reaction_sync",
+  {
+    messageId: owner(),
+    emojiKey: text("emoji_key").notNull(),
+    burst: boolean().notNull().default(false),
+  },
+  (t) => [primaryKey({ columns: [t.messageId, t.emojiKey] })],
+);
+export const users = pgTable("discord_users", { id: text().primaryKey(), name: text() });
+export const emojis = pgTable("custom_emojis", {
+  id: text().primaryKey(),
+  animated: boolean().notNull(),
+  status: text().$type<"pending" | "saved" | "failed">().notNull(),
+  key: uuid("storage_key"),
+});

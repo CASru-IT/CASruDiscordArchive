@@ -1,7 +1,7 @@
 ---
 
 name: casru-preview
-description: CASruDiscordArchive で機能の節目や指定されたPRをローカルで確認し、改善依頼と明示的な了承を区別して再確認する場合に使う。
+description: CASruDiscordArchive で機能の節目、指定されたPR、画面の見た目やUXを変えたPRをローカルで確認し、改善依頼と明示的な了承を区別して再確認する場合に使う。
 ---
 
 # 確認と反復改善

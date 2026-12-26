@@ -547,6 +547,7 @@ export interface paths {
                                 scanned: number;
                                 periodPercent: number;
                                 added: number;
+                                reactions?: number;
                                 state: "queued" | "running" | "interrupted" | "completed" | "skipped";
                                 reason: null | "limit" | "end" | "denied" | "unknown" | "excluded" | "disabled" | "interrupted";
                             }[];
@@ -1071,6 +1072,19 @@ export interface paths {
                             createdAt: string;
                             edited: boolean;
                             deletedAt: string | null;
+                            reactions: {
+                                emoji: {
+                                    id: string | null;
+                                    name: string;
+                                    animated: boolean;
+                                    image: boolean;
+                                };
+                                count: number;
+                                users: {
+                                    id: string;
+                                    name: string | null;
+                                }[];
+                            }[];
                         }[];
                     };
                 };
@@ -1256,6 +1270,188 @@ export interface paths {
                 };
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/guilds/{guildId}/channels/{channelId}/messages/{messageId}/reactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    guildId: string;
+                    channelId: string;
+                    messageId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            reactions: {
+                                emoji: {
+                                    id: string | null;
+                                    name: string;
+                                    animated: boolean;
+                                    image: boolean;
+                                };
+                                count: number;
+                                users: {
+                                    id: string;
+                                    name: string | null;
+                                }[];
+                            }[];
+                            history: {
+                                at: string;
+                                action: "add" | "remove";
+                                source: "live" | "sync";
+                                burst: boolean;
+                                emoji: {
+                                    id: string | null;
+                                    name: string;
+                                    animated: boolean;
+                                    image: boolean;
+                                };
+                                user: {
+                                    id: string;
+                                    name: string | null;
+                                } | null;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            ok: boolean;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            ok: boolean;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            ok: boolean;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/emojis/{emojiId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    emojiId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/png": string;
+                        "image/gif": string;
+                    };
+                };
+                /** @description Default Response */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/png": {
+                            ok: boolean;
+                        };
+                        "image/gif": {
+                            ok: boolean;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/png": {
+                            ok: boolean;
+                        };
+                        "image/gif": {
+                            ok: boolean;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/png": {
+                            ok: boolean;
+                        };
+                        "image/gif": {
+                            ok: boolean;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;

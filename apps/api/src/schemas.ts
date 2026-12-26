@@ -51,6 +51,7 @@ export const jobProgress = t.Array(
         scanned: count,
         periodPercent: t.Integer({ minimum: 0, maximum: 100 }),
         added: count,
+        reactions: t.Optional(count),
         state: t.Union([
           t.Literal("queued"),
           t.Literal("running"),
@@ -151,6 +152,30 @@ export const guilds = t.Array(
 );
 export const cleanupStatus = t.Object({ pending: t.Integer({ minimum: 0 }) });
 export const erased = t.Object({ blocked: t.Boolean(), pending: t.Integer({ minimum: 0 }) });
+const emoji = t.Object({
+  id: nullable,
+  name: t.String(),
+  animated: t.Boolean(),
+  image: t.Boolean(),
+});
+const person = t.Object({ id, name: nullable });
+const reactionList = t.Array(
+  t.Object({ emoji, count: t.Integer({ minimum: 0 }), users: t.Array(person) }),
+);
+export const reactionDetail = t.Object({
+  reactions: reactionList,
+  history: t.Array(
+    t.Object({
+      at: t.String(),
+      action: t.Union([t.Literal("add"), t.Literal("remove")]),
+      source: t.Union([t.Literal("live"), t.Literal("sync")]),
+      burst: t.Boolean(),
+      emoji,
+      user: t.Union([person, t.Null()]),
+    }),
+  ),
+});
+export const emojiPath = t.Object({ emojiId: id });
 export const messages = t.Array(
   t.Object({
     id,
@@ -162,5 +187,6 @@ export const messages = t.Array(
     createdAt: t.String(),
     edited: t.Boolean(),
     deletedAt: nullable,
+    reactions: reactionList,
   }),
 );

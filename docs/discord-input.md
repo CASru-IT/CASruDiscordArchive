@@ -25,13 +25,17 @@
 
 チャンネル・スレッドの削除通知では取得元に `removed` を設定する。スレッドのアーカイブ、閲覧権限の不足、一覧に見当たらないことだけでは削除と断定しない。サーバーの `source` は一時障害なら `unavailable`、Botが離脱した場合は `left` とする。どの場合も記録済みの階層と[投稿の履歴](storage.md#版の読み出し)は読める。完全な階層を再検出したらアクセス可否と対象復帰時刻を再評価する。
 
+## リアクションの通知
+
+`MESSAGE_REACTION_ADD`・`REMOVE`・`REMOVE_ALL`・`REMOVE_EMOJI` はキャッシュに依存せず受け取り、同じ投稿の保存と順に処理する。`REMOVE` はユーザーIDだけを含み、後の2つは人を含まない。
+
 ## 許可先への接続
 
 通常のComposeとCIは模擬入力専用。接続先と認証を明示しない限り実際のBotにログインしない。事前に[運営の確認](operations/release.md#実データを使う前に)を終え、運営の許可済み試験サーバーだけに参加した専用のBotを用意する。サーバー全体の投稿がGatewayから届き得るため、除外設定だけを根拠に参加させない。
 
 - 開発・本番の双方と別のComposeプロジェクト、ボリュームと秘密ファイルを使う。検証したイメージ名を `LOCAL_IMAGE`、秘密のディレクトリを `SECRETS_DIR` に指定する。通常のDB用・管理用に加えて `discord_token` ファイルを用意する。Botだけに読み取りを許可し、値を環境変数、ログ、リポジトリに入れない。
 - `DISCORD_GUILDS` に許可したサーバーIDだけをカンマ区切りで、`CAPACITY_LIMITS` に検討済みの[容量制限](operations/capacity.md)を指定する。[接続用の上書き](../compose.discord.yaml)は `docker compose -p archive-trial -f compose.yaml -f compose.discord.yaml` の順で重ねる。BotとAPIは `APP_ENV=discord`、Discordへの接続はBotが担当する。Webはループバック、管理画面の表示はDISCORD、模擬投稿の操作とAPIは無効。秘密ファイルや許可先の指定が不正な場合は起動に失敗する。
-- [Gateway Intents](https://docs.discord.com/developers/events/gateway#gateway-intents) はGuilds、GuildMessages、MessageContent。Message Content Intentを有効にする。DMは購読しない。参加先を初めて検出したときは無効。保存対象を確認してから管理者が有効にする。
+- [Gateway Intents](https://docs.discord.com/developers/events/gateway#gateway-intents) はGuilds、GuildMessages、GuildMessageReactions、MessageContent。Message Content Intentを有効にする。DMは購読しない。参加先を初めて検出したときは無効。保存対象を確認してから管理者が有効にする。
 - 階層とBotの権限を再検出し、失敗中は古い階層で新たな本文を取り込まない。接続中の未検出先は約1分ごとに再確認する。一時切断時は欠損の可能性を記録し、再識別またはセッション再開で全シャードが復帰したら再検出する。切断検知中は新着の稼働時刻を進めない。検知の遅れを補うため、DBの監視時刻とは別に全シャードで応答を確認したハートビートのうち最も古い送信時刻（初回応答前は接続開始時刻）を保存する。復帰・再起動時は前回の両時刻の早い方から確認する。通常の応答間隔だけでは欠損扱いにしない。再開の通知に先行して再送された投稿は、再検出後に現在の権限を確認して投稿ごとの受信順で処理する。自動復帰できない切断では原因を確認してBotを再起動する。履歴の確認中に再検出や切断と重なったら権限拒否と区別して手動取得を中断する。復帰後に進捗を確認して再開する。キャッシュから消えた既知のスレッドは再検出時に確認し直す。非公開スレッドには参加か管理権限が必要。[アーカイブ済みの一覧](https://docs.discord.com/developers/resources/channel#list-joined-private-archived-threads)は管理権限に応じて取得範囲を切り替える。
 
 手元の試験では[`pnpm trial:up`](operations/local.md#試験サーバーに接続する)が、上の秘密ファイルとComposeの指定をまとめて行う。

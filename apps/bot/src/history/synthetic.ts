@@ -10,6 +10,25 @@ export function archived({ guildId, channelId }: Place): Thread[] {
     : [];
 }
 
+const reactors = {
+  "👍": [
+    { id: "501", name: "三浦 透" },
+    { id: "502", name: "佐々木 凛" },
+  ],
+  casru: [{ id: "501", name: "三浦 透" }],
+} as const;
+// Only the newest post of 「議事録」 carries reactions.
+const reacted = (guildId: string) => ({
+  mark: "0",
+  items: [
+    { emoji: { id: null, name: "👍", animated: false }, count: 2, burst: 0 },
+    { emoji: { id: guildId + "900", name: "casru", animated: false }, count: 1, burst: 0 },
+  ],
+});
+// A 1x1 PNG standing in for a custom emoji.
+const pixel =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkWP2/HgAFCgJ/lV8xWwAAAABJRU5ErkJggg==";
+
 // Keep the same synthetic IDs across requests and restarts. Generate only one page.
 export const synthetic: HistorySource = {
   readable(place) {
@@ -47,8 +66,17 @@ export const synthetic: HistorySource = {
         author: "小林 葵",
         content: `展示会の準備メモ（${size - n}）`,
         reference: null,
+        reactions:
+          channelId.endsWith("11") && n === 0 ? reacted(guildId) : { mark: "0", items: [] },
       });
     }
     return page;
+  },
+  async reactors(_place, _messageId, { name }, burst, after) {
+    if (burst || after) return [];
+    return [...(reactors[name as keyof typeof reactors] ?? [])];
+  },
+  async image() {
+    return Buffer.from(pixel, "base64");
   },
 };

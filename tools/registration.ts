@@ -64,7 +64,15 @@ type Verification = {
   head: string;
   files: string[];
   sequence?: string;
-  method: "intermediate" | "new" | "existing" | "regression" | "measured" | "direct";
+  method:
+    | "intermediate"
+    | "new"
+    | "reordered"
+    | "mutation"
+    | "existing"
+    | "regression"
+    | "measured"
+    | "direct";
   risk: string;
   reason: string;
   procedure: string;
@@ -115,23 +123,17 @@ function covered(targets: VerificationTarget[], head: string, proof: Verificatio
     if (item.candidatePassed !== true) return false;
     if (t.green) {
       const first = remaining.get(t.green);
-      if (
-        !first ||
-        !success ||
-        success.index < first.index ||
-        !successful(item.passedAt) ||
-        item.method !== "new" ||
-        item.failedAt !== t.sha ||
-        !present(item.failure)
-      )
+      if (!first || !success || success.index < first.index || !successful(item.passedAt))
+        return false;
+      const implemented = targets.slice(0, t.index).some((row) => row.implementation);
+      if (lateMethods.includes(item.method)) {
+        // No failure was recorded on this version; independent() requires the extra check.
+        if (!implemented || item.failedAt !== undefined || item.failure !== undefined) return false;
+      } else if (item.method !== "new" || item.failedAt !== t.sha || !present(item.failure))
         return false;
       const later = item.passedAt !== t.green;
       if (later && !success.implementation) return false;
-      if (
-        (later || targets.slice(0, t.index).some((row) => row.implementation)) &&
-        !present(item.sequence)
-      )
-        return false;
+      if ((later || implemented) && !present(item.sequence)) return false;
     } else if (item.passedAt !== t.sha) return false;
     else if (item.method === "regression") {
       if (item.failedAt !== t.parent || !present(item.failure)) return false;
@@ -145,6 +147,8 @@ function covered(targets: VerificationTarget[], head: string, proof: Verificatio
   return [...remaining.values()].every((t) => !t.paths.size);
 }
 
+// Late tests with no failure recorded on their own version.
+const lateMethods: string[] = ["reordered", "mutation"];
 const checks = {
   specification: "仕様から導いた期待結果",
   expectations: "期待値の変更",
@@ -153,7 +157,8 @@ const checks = {
   mutation: "不具合を戻したときの検出",
   regression: "既存試験の検証力",
 };
-type Finding = { sha: string } & Record<keyof typeof checks, string>;
+// before: the implementation-less version used to reproduce a reordered test's failure.
+type Finding = { sha: string; before?: string } & Record<keyof typeof checks, string>;
 type Additional = Target & {
   reviewer: string;
   decision: "approve" | "hold";
@@ -162,7 +167,21 @@ type Additional = Target & {
 };
 function independent(review: Review, gate: Gate) {
   const extra = review.additional;
-  const required = new Set(gate.targets.filter((t) => t.mixed).map((t) => t.sha));
+  const reordered = shasBy(review, "reordered");
+  const mutated = shasBy(review, "mutation");
+  // One finding per version cannot both name the reproduced version and leave it out.
+  if ([...mutated].some((sha) => reordered.has(sha))) return false;
+  const required = new Set([
+    ...gate.targets.filter((t) => t.mixed).map((t) => t.sha),
+    ...reordered,
+    ...mutated,
+  ]);
+  const reproducible = (f: Finding) => {
+    if (mutated.has(f.sha)) return f.before === undefined;
+    if (!reordered.has(f.sha)) return true;
+    const index = gate.targets.findIndex((t) => t.sha === f.sha);
+    return gate.targets.slice(0, index).some((t) => t.implementation && t.parent === f.before);
+  };
   if (!required.size) return extra === undefined;
   if (
     !extra ||
@@ -185,10 +204,14 @@ function independent(review: Review, gate: Gate) {
       (f: Finding) =>
         f &&
         required.delete(f.sha) &&
+        reproducible(f) &&
         (Object.keys(checks) as (keyof typeof checks)[]).every((key) => present(f[key])),
     ) &&
     !required.size
   );
+}
+function shasBy(review: Review, method: Verification["method"]) {
+  return new Set((review.verification ?? []).filter((v) => v.method === method).map((v) => v.sha));
 }
 export type Review = Target & {
   implementer?: string;
@@ -257,11 +280,12 @@ export function record(review: Review) {
     `承認理由　${review.reason}`,
     ...(review.additional
       ? [
-          "## テストと実装の混在に対する追加独立レビュー",
+          "## 混在と順番違いに対する追加独立レビュー",
           `実装担当　${review.implementer}　追加確認者　${review.additional.reviewer}　承認・未解決なし`,
           ...review.additional.findings.map((f) =>
             [
-              `混在コミット　${f.sha}`,
+              `対象コミット　${f.sha}`,
+              ...(f.before ? [`再現に使った版　${f.before}`] : []),
               ...Object.entries(checks).map(
                 ([key, label]) => `${label}　${f[key as keyof typeof checks]}`,
               ),

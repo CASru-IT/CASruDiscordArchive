@@ -920,3 +920,71 @@ it("検索結果を返した直後の切断では候補とDBを一度だけ閉�
   expect(closePit).toHaveBeenCalledOnce();
   expect(closeDb).toHaveBeenCalledOnce();
 });
+
+it("投稿のリアクションと付け外しの履歴を書き出し、独自の絵文字の画像を一度だけ含める", async () => {
+  const entries = new Map<string, Buffer>();
+  const emoji = { id: "7", name: "party", animated: false };
+  const reaction = {
+    emoji: { ...emoji, key: "stored" },
+    count: 1,
+    users: [{ id: "501", name: "葵" }],
+  };
+  const record = (id: string) => ({
+    id,
+    guildId: "1",
+    channelId: "11",
+    author: "合成",
+    createdAt: new Date(0),
+    deletedAt: null,
+    reference: null,
+    versions: [{ revision: 1, at: new Date(0), current: true, content: "本文", attachments: [] }],
+    reactions: [reaction],
+    reactionHistory: [
+      {
+        at: new Date(0),
+        action: "add",
+        source: "live",
+        burst: false,
+        emoji,
+        user: reaction.users[0],
+      },
+    ],
+  });
+  const { output } = await exportArchive()(
+    {
+      listGuilds: async () => [sampleGuild],
+      listPlaceMessageIds: async function* () {
+        yield "1001";
+        yield "1002";
+      },
+      readMessage: async (id) => record(id),
+      exists: async () => true,
+      openFile: async (key) =>
+        (async function* () {
+          yield Buffer.from(key === "stored" ? "PNG" : "");
+        })(),
+      zipper: memoryZipper(entries, { aborted: false, finished: false, emitted: new Map() }),
+    },
+    { mode: "hierarchy", selection: [{ guildId: "1", nodeId: "11" }] },
+  );
+  for await (const _ of output);
+  const posts = JSON.parse(String(entries.get("messages.json")));
+  expect(posts[0].reactions).toEqual([
+    { emoji: { ...emoji, path: "emojis/7.png" }, count: 1, users: [{ id: "501", name: "葵" }] },
+  ]);
+  expect(posts[0].reactionHistory).toEqual([
+    {
+      at: new Date(0).toISOString(),
+      action: "add",
+      source: "live",
+      burst: false,
+      emoji,
+      user: { id: "501", name: "葵" },
+    },
+  ]);
+  expect([...entries.keys()].filter((name) => name.startsWith("emojis/"))).toEqual([
+    "emojis/7.png",
+  ]);
+  expect(String(entries.get("emojis/7.png"))).toBe("PNG");
+  expect(String(entries.get("messages.json"))).not.toContain("stored");
+});

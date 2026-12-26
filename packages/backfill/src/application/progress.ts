@@ -24,6 +24,8 @@ export type TargetProgress = Place & {
   scanned: number;
   periodPercent: number;
   added: number;
+  // Lists of reacting people still to be read.
+  reactions?: number;
 };
 export type JobProgress = {
   id: string;

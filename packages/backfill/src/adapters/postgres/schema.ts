@@ -42,6 +42,8 @@ export const targets = pgTable(
     before: text("before_id"),
     state: text().$type<TargetState>().notNull(),
     reason: text().$type<Reason>(),
+    // Set once the pages are read, while the lists of reacting users are still being read.
+    pageEnd: text("page_end").$type<"limit" | "end">(),
     scanned: bigint({ mode: "number" }).notNull().default(0),
     added: bigint({ mode: "number" }).notNull().default(0),
   },

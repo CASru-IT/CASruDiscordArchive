@@ -10,6 +10,8 @@ export type Message =
   paths["/api/guilds/{guildId}/channels/{channelId}/messages"]["get"]["responses"][200]["content"]["application/json"][number];
 type MessageRoute = paths["/api/guilds/{guildId}/channels/{channelId}/messages/{messageId}"];
 export type Revision = MessageRoute["get"]["responses"][200]["content"]["application/json"][number];
+export type Reactions =
+  paths["/api/guilds/{guildId}/channels/{channelId}/messages/{messageId}/reactions"]["get"]["responses"][200]["content"]["application/json"];
 export type Erasure = MessageRoute["delete"]["responses"][200]["content"]["application/json"];
 export type AttachmentPolicy =
   paths["/api/attachment-policy"]["get"]["responses"][200]["content"]["application/json"];

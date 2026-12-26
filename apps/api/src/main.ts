@@ -4,6 +4,7 @@ import {
   erase,
   erasureGuard,
   exportMessageExists,
+  findEmoji,
   findFile,
   findPosts,
   getPolicy,
@@ -13,6 +14,7 @@ import {
   listExportMessageIds,
   pendingRemovals,
   prepareExportGuard,
+  reactionDetail,
   readForExport,
   retryRemovals,
   searchAuthors,
@@ -116,6 +118,12 @@ const app = await buildApp({
   enable: (guild, enabled) => enable(db, guild, enabled),
   setRule: (guild, node, rule) => setRule(db, guild, node, rule),
   history: (guild, channel, message) => history(db, guild, channel, message),
+  reactions: (guild, channel, message) => reactionDetail(db, guild, channel, message),
+  emoji: async (id) => {
+    const found = await findEmoji(db, id);
+    if (!found) return;
+    return { animated: found.animated, bytes: await storage.read(found.key) };
+  },
   timeline: (guild, channel, around) => timeline(db, guild, channel, around),
 });
 let cleanup: Promise<void> | undefined;

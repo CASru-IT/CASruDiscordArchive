@@ -8,6 +8,15 @@ export type HistorySource = {
   readable(place: Place): boolean;
   threads(place: Place): Promise<Thread[]>;
   page(place: Place, before: string): Promise<Post[]>;
+  // Up to 100 people, in ID order after `after`.
+  reactors?(
+    place: Place,
+    messageId: string,
+    emoji: { id: string | null; name: string },
+    burst: boolean,
+    after?: string,
+  ): Promise<{ id: string; name: string }[]>;
+  image?(emojiId: string, animated: boolean): Promise<Uint8Array>;
 };
 export class HistoryDenied extends Error {
   constructor() {

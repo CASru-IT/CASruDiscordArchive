@@ -3,6 +3,7 @@ import type { CapturePlace } from "@casru/scope";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { allowed, visible } from "./access.js";
+import { currentReactions, reactionChanges } from "./reactions.js";
 import { messages } from "./schema.js";
 import { readVersions } from "./version-rows.js";
 
@@ -33,8 +34,15 @@ export async function* listExportMessageIds(db: Database, places: CapturePlace[]
   }
 }
 
-export function readForExport(db: Database, id: string) {
-  return readVersions(db, id, allowed(db));
+// Under the search snapshot, `db` is that transaction, so reactions match the versions.
+export async function readForExport(db: Database, id: string) {
+  const record = await readVersions(db, id, allowed(db));
+  if (!record) return;
+  return {
+    ...record,
+    reactions: (await currentReactions(db, [id])).get(id) ?? [],
+    reactionHistory: await reactionChanges(db, id),
+  };
 }
 
 export async function exportMessageExists(db: Database, id: string) {

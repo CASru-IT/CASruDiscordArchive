@@ -70,7 +70,7 @@ async function carryForward(tx: Transaction, id: string, at: Date, content: stri
 
 export async function appendVersion(
   tx: Transaction,
-  event: Exclude<Observation<IncomingFile>, { kind: "delete" | "react" }>,
+  event: Exclude<Observation<IncomingFile>, { kind: "delete" | "react" | "preview" }>,
   initial: boolean,
   manual: boolean,
   transfers: Transfer[],

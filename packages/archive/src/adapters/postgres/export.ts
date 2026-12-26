@@ -2,8 +2,9 @@ import type { Database, SqlClient } from "@casru/db";
 import type { CapturePlace } from "@casru/scope";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
+import { contentEmojis } from "../../domain/observation.js";
 import { allowed, visible } from "./access.js";
-import { currentReactions, reactionChanges } from "./reactions.js";
+import { currentReactions, reactionChanges, savedImages } from "./reactions.js";
 import { messages } from "./schema.js";
 import { readVersions } from "./version-rows.js";
 
@@ -38,8 +39,10 @@ export async function* listExportMessageIds(db: Database, places: CapturePlace[]
 export async function readForExport(db: Database, id: string) {
   const record = await readVersions(db, id, allowed(db));
   if (!record) return;
+  const written = record.versions.flatMap((version) => contentEmojis(version.content));
   return {
     ...record,
+    emojis: await savedImages(db, [...new Set(written.map((emoji) => emoji.id as string))]),
     reactions: (await currentReactions(db, [id])).get(id) ?? [],
     reactionHistory: await reactionChanges(db, id),
   };

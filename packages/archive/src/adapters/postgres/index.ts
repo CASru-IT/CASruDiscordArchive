@@ -1,13 +1,15 @@
 import type { Database, Transaction } from "@casru/db";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { ReactionView } from "../../application/reactions.js";
 import { type StorePort, store } from "../../application/store.js";
 import type { IncomingFile, Transfer } from "../../application/transfer.js";
-import type { Observation } from "../../domain/observation.js";
+import type { ArchivedFile } from "../../domain/attachments.js";
+import { contentEmojis, type Observation } from "../../domain/observation.js";
 import { allowed, lock, visible } from "./access.js";
+import { currentFiles } from "./files.js";
 import { readForIndex } from "./history.js";
-import { applySummary, currentReactions, recordReaction } from "./reactions.js";
+import { applySummary, currentReactions, recordReaction, want } from "./reactions.js";
 import { blocked, indexes, messages, outbox, revisions } from "./schema.js";
 import { appendVersion } from "./versions.js";
 
@@ -56,8 +58,29 @@ async function append(tx: Transaction, event: Input, manual: boolean, transfers:
     await tx.insert(outbox).values({ id });
     return "deleted";
   }
+  if (event.kind === "preview") {
+    await tx
+      .update(messages)
+      .set({ extra: event.extra })
+      .where(and(eq(messages.id, id), eq(messages.current, 1)));
+    return "existing";
+  }
   const result = await appendVersion(tx, event, !saved, manual, transfers);
   if (result === "new" || result === "revision") await tx.insert(outbox).values({ id });
+  if (result !== "skipped")
+    for (const emoji of contentEmojis(event.content ?? "")) await want(tx, emoji);
+  if (result !== "skipped" && event.extra !== undefined) {
+    // A reading from before a later edit must not bring back what that edit replaced.
+    const observed = event.editedAt ?? (event.kind === "create" ? event.createdAt : "");
+    const newer = tx
+      .select({ id: revisions.id })
+      .from(revisions)
+      .where(and(eq(revisions.id, id), gt(revisions.at, new Date(observed))));
+    await tx
+      .update(messages)
+      .set({ extra: event.extra })
+      .where(and(eq(messages.id, id), notExists(newer)));
+  }
   if (result !== "skipped" && event.kind === "create" && event.reactions)
     await applySummary(tx, id, event.reactions);
   return result;
@@ -100,6 +123,8 @@ type TimelineRow = {
   content: string;
   edited: boolean;
   reactions: ReactionView[];
+  attachments: ArchivedFile[];
+  extra: Record<string, unknown> | null;
 };
 export function timeline(db: Database, guildId: string, channelId: string): Promise<TimelineRow[]>;
 export function timeline(
@@ -126,6 +151,7 @@ export async function timeline(db: Database, guildId: string, channelId: string,
         id: messages.id,
         author: messages.author,
         avatar: messages.avatar,
+        extra: messages.extra,
         referenceKind: sql<"reply" | "forward" | null>`${messages.reference}->>'kind'`,
         referenceTarget: { guildId: origin.guildId, channelId: origin.channelId, id: origin.id },
         createdAt: messages.createdAt,
@@ -156,11 +182,16 @@ export async function timeline(db: Database, guildId: string, channelId: string,
       )
       .limit(side === "latest" ? 100 : 50);
   const withReactions = async (rows: Awaited<ReturnType<typeof read>>) => {
-    const found = await currentReactions(
-      db,
-      rows.map((row) => row.id),
-    );
-    return rows.map((row) => ({ ...row, reactions: found.get(row.id) ?? [] }));
+    const ids = rows.map((row) => row.id);
+    const [reacted, attached] = await Promise.all([
+      currentReactions(db, ids),
+      currentFiles(db, ids),
+    ]);
+    return rows.map((row) => ({
+      ...row,
+      reactions: reacted.get(row.id) ?? [],
+      attachments: attached.get(row.id) ?? [],
+    }));
   };
   if (!target) return withReactions(await read("latest"));
   const [before, after] = await Promise.all([read("before"), read("after")]);

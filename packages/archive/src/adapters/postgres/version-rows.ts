@@ -21,6 +21,7 @@ export async function readVersions(
         createdAt: messages.createdAt,
         deletedAt: messages.deletedAt,
         reference: messages.reference,
+        extra: messages.extra,
       },
       version: {
         revision: revisions.revision,

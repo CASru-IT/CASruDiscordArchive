@@ -56,6 +56,9 @@ function message(raw: APIMessage, place: Place) {
     createdTimestamp: Date.parse(raw.timestamp),
     editedTimestamp: raw.edited_timestamp ? Date.parse(raw.edited_timestamp) : null,
     reference: ref ? { type: ref.type ?? 0, messageId: ref.message_id } : null,
+    embeds: raw.embeds,
+    components: raw.components,
+    stickers: raw.sticker_items,
     attachments: raw.attachments.map((a) => ({
       id: a.id,
       name: a.filename,

@@ -1144,6 +1144,15 @@ export interface paths {
                                     name: string | null;
                                 }[];
                             }[];
+                            attachments: {
+                                id: string;
+                                name: string;
+                                size: number;
+                                status: "saved" | "pending" | "oversize" | "excluded" | "failed" | "interrupted" | "full";
+                            }[];
+                            extra: {
+                                [key: string]: unknown;
+                            } | null;
                         }[];
                     };
                 };

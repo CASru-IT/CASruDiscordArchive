@@ -30,6 +30,7 @@ export const messages = pgTable(
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     reference: jsonb().$type<Reference>(),
     current: integer("current_revision").notNull().default(1),
+    extra: jsonb().$type<Record<string, unknown>>(),
   },
   (t) => [index("timeline").on(t.guildId, t.channelId, t.createdAt, t.id)],
 );

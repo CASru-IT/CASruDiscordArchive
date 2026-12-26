@@ -210,7 +210,11 @@ function build(name: string) {
       (rows.get("e") as Record<string, unknown>).method = "mutation";
       findings = [...findings.filter((f) => f.sha !== sha("e")), { ...injected(), sha: sha("e") }];
     },
-    同じ版に再現と検出確認を併記した: () => addSameVersion("mutation", {}),
+    // The finding omits "before", so only listing both methods for one version can reject this.
+    同じ版に再現と検出確認を併記した: () => {
+      addSameVersion("mutation", {});
+      findings = [injected()];
+    },
     検出確認の成功版が対応する実装より前: detected(() => {
       change({ passedAt: sha("c") });
     }),

@@ -54,8 +54,9 @@ Then("過去の投稿の取得は始まらず、投稿は1件も保存されて�
 });
 When("「雑談」に新着が届く", async ({ demo }) => {
   // The simulated Gateway listens through PostgreSQL, so it must be back before it can deliver.
+  // The bot and the API each listen on one connection; its last channel varies after reconnects.
   const listening =
-    "select count(distinct query) from pg_stat_activity where query ~ '^listen \"mock_(gateway|result)\"'";
+    "select count(*) from pg_stat_activity where query ~ '^listen \"(mock_gateway|mock_result|archive_changes)\"'";
   await expect.poll(() => query(demo, listening)).toBe("2");
   const response = await request(demo, "POST", `guilds/1/channels/${chat}/simulate`);
   expect(response.status).toBe(200);

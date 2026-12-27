@@ -14,6 +14,12 @@ export {
   type SearchService,
 } from "./application/search.js";
 export { type Job, type Source, sync, type Write } from "./application/sync.js";
+export {
+  type Conversation,
+  type VectorUnits,
+  vectorUnits,
+  type WindowPost,
+} from "./application/windows.js";
 export { indexStep, startIndexing } from "./application/worker.js";
 export type { SearchDocument, Snapshot } from "./domain/document.js";
 export {

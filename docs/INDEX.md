@@ -2,6 +2,7 @@
 
 ## 機能の要件と確認例
 
+- [合成画像から検索・消去までの検証](verification/vector-search-216.md)に、実モデルのHTTP入出力と日本語全文検索の同居条件をまとめた。
 - [目的・実装状況・用語](requirements.md)から[保存範囲](capture.md)と[手動取得の件数・中断と再開](requirements.md#手動取得)をたどる。保存済み300件に未保存1,000件を追加する場合は[件数の確認例](requirements.md#件数の確認例)を使う。
 - [手動取得の依頼](backfill.md)は `pnpm test:bdd` と `pnpm dev:verify` で、階層の展開、並行送信、保存済み投稿の走査と追加件数、中断と手動再開を確認する。[手動取得の画面](operations/preview.md#手動取得を試す)と[停止時の記録](backfill.md#新着が途切れた可能性のある区間)も参照する。
 - [横断検索とZIP出力](search-export.md)では[削除後の扱い](erasure.md)と[結果の照合例](search-export.md#検索と出力の照合例)を確認する。

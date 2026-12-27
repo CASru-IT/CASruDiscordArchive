@@ -6,10 +6,10 @@
 
 合成した魚の画面を青背景と赤背景で各1枚用意した。場所Aに両方を置き、場所Bに青の複製を置いた。画像説明の最初の一文と次の発言を手で連結した。検索語は説明生成に使っていない。
 
-| 場所Aでの質問 | 青のスコア | 赤のスコア | 青を消した後 |
-| --- | ---: | ---: | --- |
-| 画像「青い海底のゲーム画面」 | 0.703506 | 0.663756 | 赤のみ |
-| 意味「青いゲーム画面の見づらさを直した話」 | 0.774378 | 0.771591 | 赤のみ |
+| 場所Aでの質問                              | 青のスコア | 赤のスコア | 青を消した後 |
+| ------------------------------------------ | ---------: | ---------: | ------------ |
+| 画像「青い海底のゲーム画面」               |   0.703506 |   0.663756 | 赤のみ       |
+| 意味「青いゲーム画面の見づらさを直した話」 |   0.774378 |   0.771591 | 赤のみ       |
 
 全文索引の再構築前後で両方の順位とスコアは同じ。場所Bでは消去後も複製だけが返った。値は OpenSearch の `_score`。意味検索の差は約0.003で、2候補の順位から品質や足切り値は決められない。
 
@@ -129,17 +129,39 @@ Botで生成、APIで質問を処理する。各コンテナから `http://relay
 1. 説明は Qwen3-VL-2B-Instruct（`89644892e4d85e24eaac8bacfd4f463576704203`）。`POST /v1/chat/completions` の本文は次の通り。サンプリングなし、最大48生成トークン。応答 `choices[0].message.content` は青で文の途中、赤で箇条書きの途中で切れた。後続で出力長と完了状態を扱う必要がある。
 
 ```json
-{"model":"Qwen3-VL-2B-Instruct","messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"data:image/png;base64,<PNG>"}},{"type":"text","text":"色と主な物を日本語で短く説明してください。"}]}]}
+{
+  "model": "Qwen3-VL-2B-Instruct",
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        { "type": "image_url", "image_url": { "url": "data:image/png;base64,<PNG>" } },
+        { "type": "text", "text": "色と主な物を日本語で短く説明してください。" }
+      ]
+    }
+  ]
+}
 ```
 
 2. 埋め込みは Qwen3-VL-Embedding-2B（`9f2f7e710d6d81056aa5c0a4f04764fec6bb7bda`）。`POST /v1/embeddings` に以下を別々に送る。画像形式はアダプター独自の拡張。質問も同じモデルの `input` に渡す。全入力でシステム指示は `Represent the user's input.`、生成開始位置を付けたチャットテンプレートの最後の有効トークンをfloat32でL2正規化した。`data[0].embedding` が有限の数値2048個であることを確認した。
 
 ```json
-{"model":"Qwen3-VL-Embedding-2B","messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"data:image/png;base64,<PNG>"}}]}]}
+{
+  "model": "Qwen3-VL-Embedding-2B",
+  "messages": [
+    {
+      "role": "user",
+      "content": [{ "type": "image_url", "image_url": { "url": "data:image/png;base64,<PNG>" } }]
+    }
+  ]
+}
 ```
 
 ```json
-{"model":"Qwen3-VL-Embedding-2B","input":"画像：この画像は、青い水の中で黄色い魚が泳いでいる様子を描いています。\n投稿：白い縁取りを二重にした"}
+{
+  "model": "Qwen3-VL-Embedding-2B",
+  "input": "画像：この画像は、青い水の中で黄色い魚が泳いでいる様子を描いています。\n投稿：白い縁取りを二重にした"
+}
 ```
 
 赤の入力は「画像：この画像は、赤い背景に黄色い魚と白い泡が描かれています。\n投稿：音量を下げた」。改行はLF。説明専用の起動中は画像の埋め込みがHTTP 400（`unsupported input`）、転送対象外は403、ホスト停止中は502だった。接続先固有の応答なので #217 では用途別に成否を判定する。説明の成功だけで画像埋め込み対応を判断できない。
@@ -156,3 +178,54 @@ dc exec -T -e APP_ENV=verify bot node tools/rebuild.integration.ts
 
 3. 日本語の版別検索、消去後の再送、書き込み再試行、更新中の再構築、余分な文書の検出、旧形式からの移行が成功した。両方の質問を再実行し、冒頭の結果と照合する。各索引で `DELETE /<索引名>/_doc/blue?refresh=true` を実行し、AとBを再検索する。これは明示的な文書削除の確認で、管理者消去との連動は #219 で検証する。
 4. 終了時はこの検証用プロジェクトだけを `dc down -v --remove-orphans` で破棄し、外部の検証用モデルを停止する。作業用の一時ディレクトリには使い捨てのパスワードが含まれるため共有しない。
+
+## 付録　入力画像を再現する
+
+次の例を `$d/images.cjs` に保存して `node "$d/images.cjs"` を実行すると、青・赤の順にデータURLが1行ずつ出る。各行でJSON例の `data:image/png;base64,<PNG>` 全体を置き換える。
+
+```js
+const { crc32, deflateSync } = require("node:zlib");
+function u(n) {
+  let b = Buffer.alloc(4);
+  b.writeUInt32BE(n);
+  return b;
+}
+function chunk(t, d) {
+  let b = Buffer.concat([Buffer.from(t), d]);
+  return Buffer.concat([u(d.length), b, u(crc32(b))]);
+}
+function pic(red) {
+  let a = [];
+  for (let y = 0; y < 308; y++) {
+    a.push(0);
+    for (let x = 0; x < 308; x++) {
+      let v =
+        y > 265 + 10 * Math.sin(x / 25) ? [210, 181, 116] : red ? [185, 45, 22] : [7, 87, 187];
+      if (
+        ((x - 150) / 55) ** 2 + ((y - 150) / 26) ** 2 < 1 ||
+        (x >= 66 && x < 110 && Math.abs(y - 150) < (110 - x) * 0.7)
+      )
+        v = [255, 189, 30];
+      if ((x - 181) ** 2 + (y - 144) ** 2 < 23) v = [0, 0, 0];
+      if (
+        [75, 100, 120].some((h) => Math.abs(Math.hypot(x - 207, y - h) - 7) < 2) ||
+        (x > 15 && x < 112 && y > 15 && y < 25)
+      )
+        v = [255, 255, 255];
+      a.push(...v);
+    }
+  }
+  return (
+    "data:image/png;base64," +
+    Buffer.concat([
+      Buffer.from("89504e470d0a1a0a", "hex"),
+      chunk("IHDR", Buffer.concat([u(308), u(308), Buffer.from([8, 2, 0, 0, 0])])),
+      chunk("IDAT", deflateSync(Buffer.from(a))),
+      chunk("IEND", Buffer.alloc(0)),
+    ]).toString("base64")
+  );
+}
+
+console.log(pic(false));
+console.log(pic(true));
+```

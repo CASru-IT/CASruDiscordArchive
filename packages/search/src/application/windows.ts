@@ -126,6 +126,11 @@ export function vectorUnits(
       const primary = window.slice(start, end);
       const first = window[start];
       if (!first) break;
+      if (!primary.length && start === window.length - 1) {
+        const ref = first.post.reference;
+        if (ref?.kind !== "reply" || !ref.id || ref.id === first.post.id || !posts.has(ref.id))
+          break;
+      }
       const result = primary.length ? collect(primary, posts, remaining) : "limit";
       if (result === "limit" || (!result && end < window.length)) skipped.add(first.post.id);
       else if (result) {

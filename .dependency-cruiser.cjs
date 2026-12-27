@@ -24,7 +24,7 @@ module.exports = {
           severity: "error",
           from: { pathNot: prefix },
           to: {
-            path: `${prefix}(?!index\\.ts$|adapters/(?:postgres|volume|opensearch|zip)/index\\.ts$${pkg === "search" ? "|validation/index\\.ts$" : ""})`,
+            path: `${prefix}(?!index\\.ts$|adapters/(?:postgres|volume|opensearch|zip)/index\\.ts$${pkg === "search" ? "|adapters/generation/index\\.ts$|validation/index\\.ts$" : ""})`,
           },
         },
         {
@@ -46,7 +46,9 @@ module.exports = {
           name: `assembly-${pkg}`,
           severity: "error",
           from: { pathNot: `(^apps/[^/]+/src/main\\.ts$|${prefix}adapters/)` },
-          to: { path: `${prefix}adapters/(?:postgres|volume|opensearch|zip)/index\\.ts$` },
+          to: {
+            path: `${prefix}adapters/(?:postgres|volume|opensearch|zip|generation)/index\\.ts$`,
+          },
         },
       ];
     }),

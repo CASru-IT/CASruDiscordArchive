@@ -22,7 +22,11 @@ it("公開入口を許し、内部参照・循環・アプリ間参照・ドメ�
     );
     put("packages/scope/src/index.ts", "export * from './domain/access'");
     put("packages/scope/src/domain/access.ts", "export const allowed=true");
-    put("apps/api/src/main.ts", "import '@casru/scope'");
+    put("packages/search/src/adapters/generation/index.ts", "export const generation=true");
+    put(
+      "apps/api/src/main.ts",
+      "import '@casru/scope';import '../../../packages/search/src/adapters/generation/index'",
+    );
     const run = () =>
       spawnSync(
         resolve("node_modules/.bin/depcruise"),
@@ -43,6 +47,10 @@ it("公開入口を許し、内部参照・循環・アプリ間参照・ドメ�
       "import '../../../scope/src/adapters/postgres/index'",
     );
     put("packages/manual/src/application/save.ts", "import 'drizzle-orm'");
+    put(
+      "packages/manual/src/adapters/leak.ts",
+      "import '../../../packages/search/src/adapters/generation/index'",
+    );
     put("node_modules/drizzle-orm/index.js", "module.exports = {}");
     const invalid = run();
     expect(invalid.status).not.toBe(0);
@@ -52,6 +60,7 @@ it("公開入口を許し、内部参照・循環・アプリ間参照・ドメ�
       "isolate-api",
       "domain-scope",
       "assembly-scope",
+      "assembly-search",
       "ports-manual",
     ])
       expect(invalid.stdout + invalid.stderr).toContain(name);

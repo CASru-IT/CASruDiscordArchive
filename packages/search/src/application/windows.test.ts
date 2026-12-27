@@ -123,3 +123,55 @@ it("上限で遠い返信元を外しても直接の返信元を残す", () => {
       ?.replies,
   ).toEqual(["2"]);
 });
+
+it("もともと相手がいない単独長文は上限による未処理に数えない", () => {
+  const a = { ...post(1), content: "長文" };
+  for (const reference of [null, reply("1"), reply("9"), { kind: "forward" as const, id: "1" }]) {
+    expect(search.vectorUnits(place, [{ ...a, reference }], 1).skipped).toEqual([]);
+  }
+  expect(
+    search.vectorUnits(
+      place,
+      [post(1), { ...post(2), createdAt: new Date(gap + 1), reference: reply("1") }],
+      1,
+    ).skipped,
+  ).toEqual([{ id: "2", reason: "limit" }]);
+});
+it("同じ段は主投稿順に補い、入らない返信の先をたどらない", () => {
+  const old = [post(1), { ...post(2), reference: reply("1") }, post(3)];
+  const now = [
+    { ...post(4), createdAt: new Date(gap + 4), reference: reply("2") },
+    { ...post(5), createdAt: new Date(gap + 5), reference: reply("3") },
+  ];
+  const limit = Buffer.byteLength("発言: 2\n発言: 4\n発言: 5");
+  const last = (rows: search.WindowPost[]) =>
+    search.vectorUnits(place, [...rows, ...now], limit).conversations.at(-1)?.replies;
+  expect(last(old)).toEqual(["2"]);
+  expect(
+    last([post(1), { ...post(2), reference: reply("1"), content: "超過".repeat(50) }, post(3)]),
+  ).toEqual(["3"]);
+});
+it("短縮後の範囲にも返信を補い、主投稿列を重複させない", () => {
+  const now = range(11).map((p) => ({
+    ...p,
+    createdAt: new Date(gap + Number(p.id)),
+    content: "文",
+    reference: reply("99"),
+  }));
+  const source = { ...post(99), createdAt: new Date(0), content: "元" };
+  const max = Buffer.byteLength("発言: 文\n発言: 文\n発言: 文");
+  const result = search.vectorUnits(place, [source, ...now], max);
+  const keys = result.conversations.map((c) => c.primary.join(","));
+  expect(new Set(keys).size).toBe(keys.length);
+  const pairs = search.vectorUnits(place, now, Buffer.byteLength("発言: 文\n発言: 文"));
+  expect(pairs.conversations.map((c) => c.primary)).toEqual(
+    now.slice(1).map((p, i) => [String(i + 1), p.id]),
+  );
+  expect(result.conversations.find((c) => c.primary.join(",") === "9,10")?.replies).toEqual(["99"]);
+});
+it("同じ投稿では本文の後に画像の説明が入る", () => {
+  const a = { ...post(1), images: [{ id: "3", status: "saved" as const, caption: "海" }] };
+  expect(search.vectorUnits(place, [a, post(2)]).conversations[0]?.text).toBe(
+    "発言: 1\n画像: 海\n発言: 2",
+  );
+});

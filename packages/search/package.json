@@ -5,6 +5,7 @@
   "exports": {
     ".": "./dist/index.js",
     "./opensearch": "./dist/adapters/opensearch/index.js",
+    "./generation": "./dist/adapters/generation/index.js",
     "./validation": "./dist/validation/index.js"
   },
   "scripts": {

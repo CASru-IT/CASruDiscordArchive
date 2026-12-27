@@ -49,7 +49,7 @@ it("公開入口を許し、内部参照・循環・アプリ間参照・ドメ�
     put("packages/manual/src/application/save.ts", "import 'drizzle-orm'");
     put(
       "packages/manual/src/adapters/leak.ts",
-      "import '../../../packages/search/src/adapters/generation/index'",
+      "import '../../../search/src/adapters/generation/index'",
     );
     put("node_modules/drizzle-orm/index.js", "module.exports = {}");
     const invalid = run();

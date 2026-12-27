@@ -96,3 +96,22 @@ it("通信の中断は機密を含まないエラーにする", async () => {
   });
   await expect(c.query("image", "q")).rejects.toThrow(/^unavailable$/);
 });
+
+it("URLの認証、クエリ、フラグメントや不正な宣言では生成を止める", async () => {
+  const request = vi.fn(reply);
+  for (const url of [
+    "http://host/v1?key=a",
+    "https://host/#part",
+    "http:///invalid",
+    "file:///tmp",
+    "https://user:pass@host/v1",
+  ]) {
+    const client = generation({ ...config, conversation: { ...model, url } }, request);
+    await expect(client.query("conversation", "質問")).rejects.toThrow("unconfigured");
+  }
+  expect(request).not.toHaveBeenCalled();
+});
+it("応答が指定と異なるモデル名を返した場合は混在させない", async () => {
+  const request = async () => Response.json({ model: "other", data: [row] });
+  await expect(generation(config, request).query("image", "質問")).rejects.toThrow("invalid");
+});

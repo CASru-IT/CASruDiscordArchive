@@ -4,14 +4,14 @@
 
 ## 結果の読み方
 
-合成した魚の画面を青背景と赤背景で各1枚用意した。場所Aに両方を置き、場所Bに青の複製を置いた。画像説明の最初の一文と次の発言を手で連結した。検索語は説明生成に使っていない。
+合成した魚の画面を青背景と赤背景で各1枚用意した。場所Aに両方を置き、場所Bに青の画像だけの複製を置いた。画像説明の最初の一文と次の発言を手で連結した。検索語は説明生成に使っていない。
 
 | 場所Aでの質問                              | 青のスコア | 赤のスコア | 青を消した後 |
 | ------------------------------------------ | ---------: | ---------: | ------------ |
 | 画像「青い海底のゲーム画面」               |   0.703506 |   0.663756 | 赤のみ       |
 | 意味「青いゲーム画面の見づらさを直した話」 |   0.774378 |   0.771591 | 赤のみ       |
 
-全文索引の再構築前後で両方の順位とスコアは同じ。場所Bでは消去後も複製だけが返った。値は OpenSearch の `_score`。意味検索の差は約0.003で、2候補の順位から品質や足切り値は決められない。
+全文索引の再構築前後で両方の順位とスコアは同じ。画像索引の場所Bでは消去後も複製だけが返った。会話索引は場所Aのみ。値は OpenSearch の `_score`。意味検索の差は約0.003で、2候補の順位から品質や足切り値は決められない。
 
 Bot・APIコンテナ内の臨時のNodeクライアントでHTTPを呼び、生成した値を実索引に渡した。説明文の切り出しとモデル切り替えは手作業。アプリの検索経路、権限、消去の即時性や遅延書き込み対策は後続で扱う。小さな索引での成功だけでは近似探索時の再現率、ヒープ外メモリ、大量登録、バックアップとの競合は分からない。
 
@@ -98,7 +98,7 @@ await os("fixed", "DELETE");
 
 Windowsホストのループバックで、リポジトリ外の検証用HTTPアダプターを手動起動した。モデルはローカルファイルから読み込み、RTX 3080、PyTorch 2.6.0+cu124、bf16、SDPAを使用。2モデル同時ロード時にプロセスが終了したため、同じポートで説明用を停止してから埋め込み用を起動した。原因は未特定。外部プロバイダーや同時常駐を前提にしない。
 
-既定の内部ネットワークではAPIから `host.docker.internal` の名前解決が `EAI_AGAIN` になった。検証時だけ次の中継を追加した。BotとAPIは private のまま。中継は固定したホストと2経路だけにPOSTを転送する。検証用の認証なしの構成なので合成入力限定。常設サービスの追加や本番での通信方式は決めていない。
+Docker Desktopのホスト名が中継から解決できる環境で、Content-Length付きの小さいJSONを送り、応答はJSON本文とステータスだけを読む。チャンク転送、ヘッダーの透過、中継中の切断は対象外。既定の内部ネットワークではAPIから `host.docker.internal` の名前解決が `EAI_AGAIN` になった。検証時だけ次の中継を追加した。BotとAPIは private のまま。中継は固定したホストと2経路だけにPOSTを転送する。検証用の認証なしの構成なので合成入力限定。常設サービスの追加や本番での通信方式は決めていない。
 
 ```sh
 cat > "$d/relay.yaml" <<'EOF'
@@ -126,7 +126,7 @@ dc up --no-build -d relay
 
 Botで生成、APIで質問を処理する。各コンテナから `http://relay:8080` に JSON を送る。画像は308×308のPNGで、青または赤の背景、下部に砂、中央に黄色い魚、右に白い泡、左上に白いゲージを描いた。次の `<PNG>` を画像のBase64に置き換える。
 
-1. 説明は Qwen3-VL-2B-Instruct（`89644892e4d85e24eaac8bacfd4f463576704203`）。`POST /v1/chat/completions` の本文は次の通り。サンプリングなし、最大48生成トークン。応答 `choices[0].message.content` は青で文の途中、赤で箇条書きの途中で切れた。後続で出力長と完了状態を扱う必要がある。
+1. 説明は Qwen3-VL-2B-Instruct（`89644892e4d85e24eaac8bacfd4f463576704203`）。`POST /v1/chat/completions` の本文は次の通り。サンプリングなし、最大48生成トークンはアダプター内部で固定し、HTTP本文には指定しなかった。応答 `choices[0].message.content` は青で文の途中、赤で箇条書きの途中で切れた。後続で出力長と完了状態を扱う必要がある。
 
 ```json
 {
@@ -169,15 +169,39 @@ Botで生成、APIで質問を処理する。各コンテナから `http://relay
 ### 同居と再構築を照合する
 
 1. 固定例の関数と `mapping` を再利用し、`fixed` の代わりに `pictures` と `talks` を作成する。前者には画像ベクトル3件、後者には場所Aの会話ベクトル2件を `put` する。各質問のベクトルで `search` を実行する。
-2. [既存の検索復旧試験](../../tools/search-recovery.integration.ts)のログインと模擬投稿を使う。APIコンテナ内で `http://127.0.0.1:3000` を起点に管理セッションを取得し、サーバー4を有効化、401・402へ1件ずつ模擬投稿する。今回の再試行では索引起動前に投稿し、起動後に反映を待った。次の2本を実行する。
+2. [既存の検索復旧試験](../../tools/search-recovery.integration.ts)のログインと模擬投稿を使う。APIコンテナ内で `http://127.0.0.1:3000` を起点に管理セッションを取得し、サーバー4を有効化、401・402へ1件ずつ模擬投稿する。次の例は検索サービス起動後に投稿する。2件の反映待ちがなくなったら結合試験を実行する。
+
+```sh
+dc exec -T api node --input-type=module <<'EOF'
+import { readFileSync } from "node:fs";
+import { login } from "./tools/auth.integration.ts";
+const origin = "http://127.0.0.1:3000";
+const session = await login(origin, readFileSync("/run/secrets/admin_password","utf8").trim());
+const cookie = session.headers.get("set-cookie").split(";")[0];
+const headers = { cookie, origin, "x-casru": "1" };
+const root = origin + "/api/guilds/4";
+const setup = await fetch(root, {
+  method: "PUT", headers: { ...headers, "content-type": "application/json" },
+  body: '{"enabled":true}'
+});
+if (!setup.ok) throw Error("setup failed");
+for (const id of [401,402]) {
+  const r = await fetch(root + "/channels/" + id + "/simulate", { method: "POST", headers });
+  if (!r.ok || !(await r.json()).saved) throw Error("save failed");
+}
+EOF
+dc exec -T db psql -U archive -d archive -c 'select count(*) from search_outbox'
+```
+
+上の件数が0になったことを確認してから次を実行する。
 
 ```sh
 dc exec -T -e APP_ENV=verify api node tools/opensearch.integration.ts
 dc exec -T -e APP_ENV=verify bot node tools/rebuild.integration.ts
 ```
 
-3. 日本語の版別検索、消去後の再送、書き込み再試行、更新中の再構築、余分な文書の検出、旧形式からの移行が成功した。両方の質問を再実行し、冒頭の結果と照合する。各索引で `DELETE /<索引名>/_doc/blue?refresh=true` を実行し、AとBを再検索する。これは明示的な文書削除の確認で、管理者消去との連動は #219 で検証する。
-4. 終了時はこの検証用プロジェクトだけを `dc down -v --remove-orphans` で破棄し、外部の検証用モデルを停止する。作業用の一時ディレクトリには使い捨てのパスワードが含まれるため共有しない。
+3. 日本語の版別検索、消去後の再送、書き込み再試行、更新中の再構築、余分な文書の検出、旧形式からの移行が成功した。両方の質問を再実行し、冒頭の結果と照合する。各索引で `DELETE /<索引名>/_doc/blue?refresh=true` を実行し、画像はAとB、会話はAを再検索する。これは明示的な文書削除の確認で、管理者消去との連動は #219 で検証する。
+4. 終了時はこの検証用プロジェクトだけを `dc down -v --remove-orphans` で破棄し、外部の検証用モデルを停止する。一時ディレクトリは共有せず、`rm -f "$d/db_password" "$d/admin_password" "$d/Dockerfile" "$d/relay.yaml" "$d/fixed.mjs" "$d/images.cjs"` と `rmdir "$d"` で検証ファイルを片付ける。
 
 ## 付録　入力画像を再現する
 

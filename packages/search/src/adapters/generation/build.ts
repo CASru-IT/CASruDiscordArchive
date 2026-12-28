@@ -53,7 +53,7 @@ type Store<G> = {
     guard: G,
   ): Promise<boolean>;
   inventory(
-    place: Place,
+    place: Target,
   ): Promise<{ id: string; kind: Space["kind"]; profile: string; ready: boolean }[]>;
   ready(place: Place, spec: Space): Promise<{ id: string; inputHash: string | null }[]>;
   stage(plan: VectorPlan, guard: G): Promise<(Space & { id: string }) | undefined>;

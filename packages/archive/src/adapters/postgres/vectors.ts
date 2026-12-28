@@ -255,7 +255,7 @@ export function vectorStore(db: Database) {
     stage: (plan: VectorPlan, guard?: Guard) => guarded((tx) => stage(tx, plan), guard),
     publish: (id: string, guard?: Guard) => guarded((tx) => publish(tx, id), guard),
     retire: (ids: string[], guard?: Guard) => guarded((tx) => retireVectors(tx, ids), guard),
-    inventory: (place: Place) =>
+    inventory: (place: Place & { upper: string }) =>
       db
         .select({
           id: vectorUnits.id,
@@ -265,7 +265,12 @@ export function vectorStore(db: Database) {
         })
         .from(vectorUnits)
         .where(
-          and(eq(vectorUnits.guildId, place.guildId), eq(vectorUnits.channelId, place.channelId)),
+          and(
+            eq(vectorUnits.guildId, place.guildId),
+            eq(vectorUnits.channelId, place.channelId),
+            sql`not exists (select 1 from vector_refs r where r.unit_id=${vectorUnits.id}
+            and r.message_id::numeric > ${place.upper}::numeric)`,
+          ),
         ),
     async captions(place: Place, profile: string) {
       return (

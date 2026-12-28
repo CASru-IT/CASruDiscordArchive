@@ -6,6 +6,7 @@ import { verificationTargets } from "./cycle.ts";
 import { command } from "./environment.ts";
 import { readHistory as history } from "./history.ts";
 import { evaluate, impact, linked } from "./policy.ts";
+import { hunks, type Records } from "./reach.ts";
 import { editOnly, previousSuccess } from "./reuse.ts";
 import { measured, parseSelection, planned, type Selection, suite, work } from "./suite.ts";
 
@@ -63,12 +64,57 @@ function inspect(): Selection {
     )
       return "same";
   }
+  const show = (path: string) => command("git", "show", `${base.sha}:${path}`);
+  const records = files.some((file) => /^(apps\/(api|bot)|packages\/[^/]+)\/src\//.test(file))
+    ? fetchRecords(repository, base.sha)
+    : undefined;
   return impact(
     files,
     commits.some((c) => c.parents.length !== 1 || c.removed.length > 0) ||
       command("git", "merge-base", base.sha, head.sha) !== base.sha,
-    (path) => command("git", "show", `${base.sha}:${path}`),
+    show,
+    records && {
+      records,
+      change: (path) => ({
+        before: command("git", "ls-tree", "--name-only", base.sha, "--", path)
+          ? execFileSync("git", ["show", `${base.sha}:${path}`], { encoding: "utf8" })
+          : undefined,
+        after: existsSync(path) ? readFileSync(path, "utf8") : undefined,
+        hunks: hunks(command("git", "diff", "--no-renames", "-U0", base.sha, "--", path)),
+      }),
+    },
   );
+}
+// The records of the version being compared with. Without them every scenario runs.
+function fetchRecords(repository: string, sha: string): Records | undefined {
+  const dir = resolve(".local/records");
+  try {
+    const runs = JSON.parse(
+      command(
+        "gh",
+        "api",
+        `repos/${repository}/actions/workflows/pr.yml/runs?event=push&branch=main&status=success&head_sha=${sha}`,
+      ),
+    ).workflow_runs;
+    const run = runs[0];
+    if (!run) throw Error("比較元の成功した main の実行がありません");
+    command(
+      "gh",
+      "run",
+      "download",
+      String(run.id),
+      "-R",
+      repository,
+      "-n",
+      "scenario-records",
+      "-D",
+      dir,
+    );
+    return JSON.parse(readFileSync(`${dir}/records.json`, "utf8")) as Records;
+  } catch (error) {
+    console.log("実行記録を取得できません", error instanceof Error ? error.message : error);
+    return undefined;
+  }
 }
 function passed(repository: string, pr: number, base: string, sha: string) {
   const tree = command("git", "rev-parse", "HEAD^{tree}");
@@ -107,9 +153,11 @@ if (selection === "same") {
   console.log("同じコミットの検査に成功しているため、記述だけを確かめました");
   process.exit(0);
 }
-// Only the review reads these records. A push to main has no changed lines to show.
+// Main records what each feature ran, for later pull requests to choose from. The review reads
+// the lines no scenario reached, which only a pull request has.
+const pullRequest = process.env.GITHUB_EVENT_NAME === "pull_request";
 const coverage =
-  process.env.GITHUB_EVENT_NAME === "pull_request" && measured(selection)
+  (pullRequest || process.env.GITHUB_EVENT_NAME === "push") && measured(selection)
     ? resolve("coverage/raw")
     : undefined;
 const plan = typeof selection === "string" ? undefined : selection;
@@ -145,7 +193,7 @@ if (run.check) {
     if (roots.some((dir) => dir === "apps/api" || dir.startsWith("packages/"))) pnpm("api:verify");
   }
 }
-if (run.check && coverage) {
+if (run.check && coverage && pullRequest) {
   // Repeat after the checks passed: measuring must never change their result.
   const finished = attempt(coverage, () => {
     pnpm("build:maps");

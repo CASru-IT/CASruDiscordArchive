@@ -1,9 +1,15 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const failed = (raw: string) => join(raw, "failed");
 export const incomplete = (raw: string) => existsSync(failed(raw));
+
+/** The record folder and the folders that keep each feature's containers apart. */
+export function folders(raw: string) {
+  const by = join(raw, "by");
+  return [raw, ...(existsSync(by) ? readdirSync(by).map((name) => join(by, name)) : [])];
+}
 
 // Partial records must not pass as whole.
 export function markIncomplete(raw: string) {

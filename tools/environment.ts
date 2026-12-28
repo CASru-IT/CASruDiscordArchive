@@ -28,14 +28,25 @@ export function environment(id: string) {
     mkdirSync(coverage, { recursive: true });
     chmodSync(coverage, 0o777);
   }
+  // Containers keep the folder they were created with and write their record there when they stop.
+  // A scenario names its own, so that each record says which feature ran the code.
+  let records = coverage;
+  const recordInto = (base: string) => {
+    const dir = process.env.GHERKIN_RECORD ?? base;
+    mkdirSync(dir, { recursive: true });
+    chmodSync(dir, 0o777);
+    return dir;
+  };
   const files = ["compose.yaml", ...(coverage ? ["compose.coverage.yaml"] : [])];
   let searchUrl = "";
   let activeImage = image;
   // Call this after killing a measured process by any other means than compose kill.
   const lost = () => {
-    if (coverage) noteKill(coverage);
+    if (records) noteKill(records);
   };
   const compose = (...args: string[]) => {
+    // Containers made now keep this folder until the next start replaces them.
+    if (coverage && args[0] === "up") records = recordInto(coverage);
     if (args[0] === "kill" && args.some((arg) => arg === "bot" || arg === "api")) lost();
     return execFileSync(
       "docker",
@@ -63,7 +74,7 @@ export function environment(id: string) {
           OPENSEARCH_URL: searchUrl,
           LOCAL_IMAGE: activeImage,
           SECRETS_DIR: dir,
-          ...(coverage ? { COVERAGE_DIR: coverage } : {}),
+          ...(coverage ? { COVERAGE_DIR: recordInto(coverage) } : {}),
         },
       },
     ).trim();
@@ -131,7 +142,7 @@ export function environment(id: string) {
           try {
             compose("stop", "web", "api", "bot");
           } catch {
-            markIncomplete(coverage);
+            markIncomplete(records ?? coverage);
             console.warn("通過の記録を書き終える前に環境を破棄します");
           }
         }

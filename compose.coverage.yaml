@@ -4,3 +4,4 @@ services:
     environment: { NODE_V8_COVERAGE: /coverage }
     volumes: ["${COVERAGE_DIR:?}:/coverage"]
   api: *measured
+  migrate: *measured

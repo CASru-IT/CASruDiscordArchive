@@ -16,6 +16,7 @@ export const test = base.extend<
     backfill: { requests: unknown[]; status: number };
     gate: import("../tools/registration.ts").Gate;
     mergeLog: string[];
+    recording: undefined;
     demo: Demo;
     counts: number[];
     statuses: number[];
@@ -53,6 +54,16 @@ export const test = base.extend<
   },
   { demoImage: string; sharedDemo: SharedDemo }
 >({
+  recording: [
+    async ({}, use, testInfo) => {
+      const base = process.env.GHERKIN_COVERAGE;
+      const feature = testInfo.file.match(/features[\\/](.+)\.feature\.spec\.js$/)?.[1];
+      if (base && feature)
+        process.env.GHERKIN_RECORD = `${base}/by/${feature.replaceAll("/", "__")}`;
+      await use(undefined);
+    },
+    { auto: true },
+  ],
   demoImage: [
     async ({}, use) => {
       const shared = environment(sessionId("verify"));

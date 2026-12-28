@@ -339,6 +339,28 @@ try {
   assert.equal(reads, 0, "設定だけが不足する場合は画像本体を読み直さない");
   await partialRun(noCaption);
   assert.equal((await store.ready(place, photoTalk, [pair.id])).length, 1);
+  const limited = await request(1);
+  await runVectorJob(jobs, store, disk, base, () => ({
+    ...generation({ ...noCaption, conversation: { ...model, version: "limited" } }),
+    conversations: async () => [[1, 0, 0]],
+  }));
+  assert.equal(
+    (await progress(limited))?.targets[0]?.generated,
+    1,
+    "説明待ちの新しい画像より生成できる会話を優先する",
+  );
+  const changedCaption = { ...isolated, caption: { ...model, version: "changed" } };
+  const beforeFailure = attempts.conversation;
+  const failed = await partialRun(changedCaption, "timeout");
+  assert(failed?.targets[0]?.reasons.includes("caption.timeout"));
+  assert.equal(
+    (await store.ready(place, photoTalk, [pair.id])).length,
+    1,
+    "説明モデル切替時の障害でも画像だけの会話を残す",
+  );
+  assert.equal(attempts.conversation, beforeFailure, "説明なしで既存の会話を置き換えない");
+  await partialRun(changedCaption);
+  assert.equal((await store.ready(place, photoTalk, [pair.id])).length, 0);
   console.log("OK: manual vector jobs, partial repair, index loss, leases and erasure");
 } finally {
   await sql.end({ timeout: 2 });

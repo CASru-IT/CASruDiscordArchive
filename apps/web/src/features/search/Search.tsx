@@ -191,17 +191,15 @@ export function Search({
           : view.result.message;
   const searchError = view.result.kind !== "ok" && view.result.kind !== "idle";
   const activeRoots = view.draft.roots ?? [{ guildId: guild.id, nodeId: node.id }];
-  const resetSearch = () => {
+  const clearSearch = () => {
+    // Close immediately, even if the user confirms a ZIP or starts another query this frame.
     exporter.clearSearch();
     nav.closeSearch();
     clearHighlight();
     setShowScopes(false);
-    setView(nav.snapshot());
     searchInput.current?.focus({ preventScroll: true });
-  };
-  const clearSearch = () => {
-    if (view.mode === "results") switchView("search", resetSearch);
-    else resetSearch();
+    if (view.mode === "results") switchView("search", refresh);
+    else refresh();
   };
   const showingCandidates =
     view.candidates.open && (view.candidates.items.length > 0 || !!candidateError);

@@ -136,6 +136,7 @@ function App() {
   function navigate(g: Guild, n: Channel | undefined) {
     if (guild?.id !== g.id || node?.id !== n?.id)
       switchView(guild?.id === g.id ? "channel" : "server", () => select(g, n));
+    else stopSwitch();
   }
   function select(g: Guild, n: Channel | undefined) {
     const path = `${g.id}/${n?.id ?? ""}`;

@@ -37,6 +37,8 @@ function waitForConversation() {
 export function stopSwitch() {
   releaseControls();
   finishWaiting?.();
+  // Chromium rejects ready when we supersede a transition before its first frame.
+  void active?.ready.catch(() => {});
   active?.skipTransition();
   active = undefined;
   delete document.documentElement.dataset.switchView;

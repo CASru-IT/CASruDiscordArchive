@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import "./connection.integration.ts";
-import { verifyAuth } from "./auth.integration.ts";
+import { login, verifyAuth } from "./auth.integration.ts";
 import { verifyJobRequest } from "./backfill.integration.ts";
 import { environment, sessionId } from "./environment.ts";
 import { verifyGaps } from "./gaps.integration.ts";
@@ -35,7 +35,10 @@ export async function verify() {
   const index = "http://localhost:9200/probe/_doc/1";
   try {
     first.build();
+    mkdirSync(first.dir, { recursive: true, mode: 0o700 });
+    writeFileSync(first.adminSecret, "previous-local-password", { mode: 0o444, flag: "wx" });
     const firstUrl = await first.up();
+    assert.ok(readFileSync(first.adminSecret, "utf8").trim() === "0000");
     assert.match(
       search(first, "http://localhost:9200/_cat/plugins?h=component"),
       /analysis-kuromoji/,
@@ -109,7 +112,16 @@ export async function verify() {
     );
     await verifyResume(second, secondUrl, (sql) => query(second, sql));
     await verifyGaps(second, secondUrl, (sql) => query(second, sql));
-    assert.ok(readFileSync(first.adminSecret, "utf8") !== readFileSync(second.adminSecret, "utf8"));
+    assert.ok(readFileSync(second.adminSecret, "utf8").trim() === "0000");
+    const session = await login(firstUrl, "0000");
+    assert.equal(session.status, 200);
+    const cookie = session.headers.get("set-cookie")?.split(";")[0]?.split("=")[1];
+    assert.ok(cookie);
+    for (const url of [firstUrl, secondUrl]) {
+      const headers = { cookie: `casru_session_${new URL(url).port}=${cookie}` };
+      const response = await fetch(`${url}/api/guilds`, { headers });
+      assert.equal(response.status, url === firstUrl ? 200 : 401);
+    }
     assert.notEqual(readFileSync(first.secret, "utf8"), readFileSync(second.secret, "utf8"));
     assert.equal(query(second, "SELECT to_regclass('public.test_probe')"), "");
     attachment(second, "process.exit(Number(require('node:fs').existsSync('/attachments/probe')))");

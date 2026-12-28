@@ -81,7 +81,9 @@ export function environment(id: string) {
         lost();
       }
     const result = docker(...args);
-    if (action === "up" || action === "start" || action === "restart")
+    // Starting brings up dependencies the command does not name.
+    if (action === "up") dead.clear();
+    if (action === "start" || action === "restart")
       for (const service of measured(rest)) dead.delete(service);
     return result;
   };

@@ -221,7 +221,7 @@ async function recorded(line: number, stale = false) {
   const file = "apps/api/src/example.ts";
   const before = "const limit = 10;\nfunction save() {\n  return limit;\n}\n";
   const after = before.replace(line === 1 ? "10" : "return limit", line === 1 ? "20" : "return 0");
-  const who = ["features/web/live.feature", "features/web/motion.feature"];
+  const who = ["features/web/live.feature", "features/web/search.feature"];
   return planned(
     impact([file], false, undefined, {
       records: {

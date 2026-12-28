@@ -1,0 +1,87 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import { digest } from "./reach.ts";
+import { collect, merge } from "./record.ts";
+
+const source =
+  "const a = 1;\nfunction used() {\n  return a;\n}\nfunction idle() {\n  return a;\n}\n";
+const starts = source
+  .split("\n")
+  .map((_, i, all) => all.slice(0, i).join("\n").length + (i ? 1 : 0));
+function coverage(used: number) {
+  const url = "file:///app/apps/api/dist/x.js";
+  const block = (from: number, to: number, count: number, functionName: string) => ({
+    functionName,
+    ranges: [{ startOffset: from, endOffset: to, count }],
+  });
+  return JSON.stringify({
+    result: [
+      {
+        url,
+        functions: [
+          block(0, source.length, 1, ""),
+          block(starts[1] ?? 0, (starts[4] ?? 0) - 1, used, "used"),
+          block(starts[4] ?? 0, source.length - 1, 0, "idle"),
+        ],
+      },
+    ],
+    "source-map-cache": {
+      [url]: {
+        lineLengths: source.split("\n").map((line) => line.length),
+        data: {
+          version: 3,
+          sources: ["file:///app/apps/api/src/x.ts"],
+          names: [],
+          mappings: `AAAA${";AACA".repeat(7)}`,
+        },
+      },
+    },
+  });
+}
+
+it("feature ごとの記録を、実行した関数と読み込んだファイルにまとめる", () => {
+  const raw = mkdtempSync(join(tmpdir(), "record-"));
+  try {
+    for (const [feature, used] of [
+      ["web__live", 1],
+      ["web__search", 0],
+    ] as const) {
+      mkdirSync(join(raw, "by", feature), { recursive: true });
+      writeFileSync(join(raw, "by", feature, "coverage-1-0.json"), coverage(used));
+    }
+    writeFileSync(join(raw, "by", "web__search", "killed-1"), "");
+    // A folder without any container record cannot speak for its feature.
+    mkdirSync(join(raw, "by", "web__motion"));
+    const records = collect(raw, ["/app"], () => source);
+    expect(records.features).toEqual(["features/web/live.feature", "features/web/search.feature"]);
+    expect(records.incomplete).toEqual(["features/web/search.feature"]);
+    expect(records.files["apps/api/src/x.ts"]).toEqual({
+      hash: digest(source),
+      loaded: ["features/web/live.feature", "features/web/search.feature"],
+      functions: [
+        [2, 4, ["features/web/live.feature"]],
+        [5, 7, []],
+      ],
+    });
+  } finally {
+    rmSync(raw, { recursive: true, force: true });
+  }
+});
+
+it("担当ごとの記録を合わせ、版が食い違うファイルは使わない", () => {
+  const part = (feature: string, hash: string) => ({
+    features: [feature],
+    incomplete: [],
+    files: {
+      "apps/api/src/x.ts": { hash, loaded: [feature], functions: [[2, 4, [feature]]] as [] },
+    },
+  });
+  expect(merge([part("a", "1"), part("b", "1")]).files["apps/api/src/x.ts"]).toEqual({
+    hash: "1",
+    loaded: ["a", "b"],
+    functions: [[2, 4, ["a", "b"]]],
+  });
+  expect(merge([part("a", "1"), part("b", "2")]).files["apps/api/src/x.ts"]).toBeUndefined();
+});

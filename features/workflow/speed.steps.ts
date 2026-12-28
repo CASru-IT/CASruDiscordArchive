@@ -215,3 +215,40 @@ Then("画面や試験だけの変更では記録を取り直さない", async ()
   expect(coverage.if).toContain('"coverage":true');
   expect(coverage.if).toContain(`== '"all"'`);
 });
+async function recorded(line: number, stale = false) {
+  const { impact } = await import("../../tools/policy.ts");
+  const { digest } = await import("../../tools/reach.ts");
+  const file = "apps/api/src/example.ts";
+  const before = "const limit = 10;\nfunction save() {\n  return limit;\n}\n";
+  const after = before.replace(line === 1 ? "10" : "return limit", line === 1 ? "20" : "return 0");
+  const who = ["features/web/live.feature", "features/web/motion.feature"];
+  return planned(
+    impact([file], false, undefined, {
+      records: {
+        features: execFileSync("git", ["ls-files", "features/*.feature"], { encoding: "utf8" })
+          .trim()
+          .split("\n"),
+        incomplete: [],
+        files: {
+          [file]: {
+            hash: digest(stale ? "older" : before),
+            loaded: who,
+            functions: [[2, 4, [who[0] ?? ""]]],
+          },
+        },
+      },
+      change: () => ({ before, after, hunks: [{ base: [line, 1], head: [line, 1] }] }),
+    }),
+  );
+}
+Then("記録がある関数の中の変更は、その関数を実行した担当だけを計画する", async () => {
+  expect(await recorded(3)).toEqual(["check", "ui-3/3", "dev-verify"]);
+});
+Then("起動時に通る行の変更は、読み込んだシナリオの担当をすべて計画する", async () => {
+  expect(await recorded(1)).toEqual(["check", "ui-2/3", "ui-3/3", "dev-verify"]);
+});
+Then("記録がない場合と版が合わない場合は全体を検査する", async () => {
+  const { impact } = await import("../../tools/policy.ts");
+  expect(planned(impact(["apps/api/src/app.ts"]))).toEqual(planned("all"));
+  expect(await recorded(3, true)).toEqual(planned("all"));
+});

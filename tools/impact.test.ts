@@ -5,6 +5,7 @@ import { dirname, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, it, vi } from "vitest";
 import { declaresHooks, impact, onlyAddsScripts, stepUsers } from "./impact.ts";
+import { digest, type Records } from "./reach.ts";
 import { complete, parseSelection, planned, work } from "./suite.ts";
 
 const manifest = {
@@ -232,6 +233,8 @@ it("手順ファイルのフックや別の定義の入口は、全シナリオ�
     "const { After: cleanup } = createBdd(test);",
     "Before(async () => {});",
     "AfterAll(async () => {});",
+    "BeforeStep(async () => {});",
+    "const { AfterStep } = createBdd(test);",
     "export const { Given } = createBdd(other);",
   ])
     expect(declaresHooks(step, source), source).toBe(true);
@@ -240,4 +243,66 @@ it("手順ファイルのフックや別の定義の入口は、全シナリオ�
   expect(declaresHooks("features/fixtures.ts", readFileSync("features/fixtures.ts", "utf8"))).toBe(
     false,
   );
+});
+
+function runtime(path: string, executed: string[], rest: Partial<Records> = {}) {
+  const before = "function save() {\n  return 1;\n}\n";
+  return {
+    records: {
+      features: execFileSync("git", ["ls-files", "features/*.feature"], { encoding: "utf8" })
+        .trim()
+        .split("\n"),
+      incomplete: [],
+      files: {
+        [path]: {
+          hash: digest(before),
+          loaded: executed,
+          functions: [[1, 3, executed] as [number, number, string[]]],
+        },
+      },
+      ...rest,
+    },
+    change: () => ({
+      before,
+      after: before.replace("1", "2"),
+      hunks: [{ base: [2, 1] as [number, number], head: [2, 1] as [number, number] }],
+    }),
+  };
+}
+
+it("実行記録があれば、サーバー側の変更も使うシナリオと分離検査に絞る", () => {
+  const file = "apps/bot/src/example.ts";
+  const given = runtime(file, ["features/web/live.feature"]);
+  const plan = impact([file], false, undefined, given);
+  expect(plan).toMatchObject({
+    ui: ["features/web/live.feature"],
+    integration: [],
+    verify: true,
+    coverage: false,
+  });
+  expect(impact([file, "infra/migrations/x.sql"], false, undefined, given)).toBe("all");
+  // Screens are not recorded, so their change still runs every screen scenario.
+  expect(impact([file, "apps/web/src/main.tsx"], false, undefined, given)).toMatchObject({
+    ui: "all",
+  });
+});
+
+it("記録にないシナリオは実行する", () => {
+  const file = "apps/bot/src/example.ts";
+  const given = runtime(file, []);
+  given.records.features = given.records.features.filter(
+    (f) => f !== "features/web/motion.feature",
+  );
+  expect(impact([file], false, undefined, given)).toMatchObject({
+    ui: ["features/web/motion.feature"],
+  });
+});
+
+it("手順が直接読み込む製品コードは、記録になくてもその結合シナリオを実行する", () => {
+  const file = "packages/archive/src/adapters/postgres/reactions.ts";
+  expect(planned(impact([file], false, undefined, runtime(file, [])))).toEqual([
+    "check",
+    "integration-1/2",
+    "dev-verify",
+  ]);
 });

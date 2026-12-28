@@ -418,11 +418,13 @@ Then(
       await input.fill(term);
       await button(page, "検索").click();
     };
+    await button(page, "バックアップ").click();
     await button(page, "手動取得").click();
     await search("最初");
     await expect(exportButton).toBeVisible();
     await exportButton.click();
-    await expect(button(page, "手動取得")).toHaveAttribute("aria-pressed", "false");
+    await expect(button(page, "バックアップ")).toHaveAttribute("aria-pressed", "false");
+    await expect(button(page, "手動取得")).toHaveCount(0);
     await expect(button(page, "書き出し")).toHaveAttribute("aria-pressed", "true");
     await expect(save).toBeEnabled();
     await search("id:abc");

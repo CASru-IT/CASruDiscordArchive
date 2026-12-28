@@ -3,22 +3,41 @@ import { Then, When } from "../fixtures.ts";
 import { button, open } from "./interaction.ts";
 import { settings } from "./settings.steps.ts";
 
-When("手動取得の選択を残したまま議事録の検索だけを自動更新する", async ({ page }) => {
+When("手動取得の選択を残したまま運営を除外して議事録を例外として自動更新する", async ({ page }) => {
   await button(page, "手動取得").click();
   await page.getByRole("checkbox", { name: "会計を取得" }).check();
-  const changes: unknown[] = [];
-  await page.route("**/api/vector-updates", async (route) => {
-    if (route.request().method() === "PUT") changes.push(route.request().postDataJSON());
-    await route.continue();
-  });
-  await expect(button(page, "検索構築")).toBeVisible({ timeout: 3500 });
-  await button(page, "検索構築").click();
-  await page.getByRole("checkbox", { name: "議事録を自動更新" }).check();
-  await expect(settings(page)).toContainText("2か所");
-  expect(changes).toEqual([]);
-  await button(page, "有効にする").click();
-  await expect(settings(page)).toContainText("自動更新中 · 2か所");
-  expect(changes).toEqual([{ selection: [{ guildId: "1", nodeId: "111" }], enabled: true }]);
+  await expect(button(page, "ベクトル化")).toBeVisible({ timeout: 3500 });
+  await button(page, "ベクトル化").click();
+  const toggle = page.getByRole("switch", { name: "自動更新" });
+  await expect(toggle).toBeVisible({ timeout: 3500 });
+  await expect(toggle).not.toBeChecked();
+  await button(page, "運営").click();
+  await settings(page)
+    .getByText("除外する", { exact: true })
+    .filter({ visible: true })
+    .last()
+    .click();
+  await expect(page.getByRole("radio", { name: /除外する/ })).toBeChecked();
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  await button(page, "議事録").click();
+  await expect(settings(page).getByText("更新対象外", { exact: true })).toBeVisible();
+  await settings(page).getByText("例外として更新", { exact: true }).click();
+  await expect(page.getByRole("radio", { name: /例外として更新/ })).toBeChecked();
+  const active = async () =>
+    ((await (await page.request.get("/api/vector-updates")).json()) as { channelId: string }[]).map(
+      (t) => t.channelId,
+    );
+  const ids = await active();
+  expect(ids).toContain("111");
+  expect(ids).not.toContain("114");
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  expect(await active()).toEqual([]);
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  expect(await active()).toEqual(ids);
+  await button(page, "バックアップ").click();
   await button(page, "手動取得").click();
   await expect(page.getByRole("checkbox", { name: "会計を取得" })).toBeChecked();
   await button(page, "保存設定").click();
@@ -65,7 +84,7 @@ Then(
       return route.fulfill({ status: 202, json: { id } });
     });
     const panel = async () => {
-      await button(page, "検索構築").click();
+      await button(page, "ベクトル化").click();
       await button(page, "手動構築").click();
     };
     await panel();

@@ -23,7 +23,6 @@ export function schedule(
   for (const group of [...indexed, ...previousGroups]) {
     if (!stable.has(group.join("/"))) for (const member of group) built.add(member);
   }
-  const blocked = new Map<string, string>();
   function track(kind: string, ids: string[], primary: string[], complete: boolean) {
     const rows = ids.map(source);
     const key = createHash("sha256")
@@ -68,6 +67,5 @@ export function schedule(
     due(unit: AutoUnit) {
       return unit.state === "waiting" && unit.due <= auto.now;
     },
-    blocked,
   };
 }

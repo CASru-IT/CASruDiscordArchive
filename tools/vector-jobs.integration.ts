@@ -38,10 +38,12 @@ const save = (i: number) =>
         id: String(9530 + i),
         kind: "create",
         author: "合成",
-        createdAt: new Date(1700000000000 + i * 1000 + (i >= 24 ? 172800000 : 0)).toISOString(),
-        content: "投稿" + i,
+        createdAt: new Date(
+          1700000000000 + i * 1000 + (i >= 26 ? 345600000 : i >= 24 ? 172800000 : 0),
+        ).toISOString(),
+        content: i >= 26 ? "" : "投稿" + i,
         reference: i === 24 ? { kind: "reply", id: "9553" } : null,
-        attachments: [1, 23, 25].includes(i)
+        attachments: [1, 23, 25, 26, 27].includes(i)
           ? (i === 1 ? [1, 2, 3, 4] : [i]).map((n) => ({
               id: String(n),
               name: n + ".png",
@@ -105,6 +107,95 @@ try {
   });
   await enable(db, place.guildId, true);
   for (let i = 1; i <= 20; i++) await archive.completeFiles(db, disk, (await save(i)).transfers);
+  const separate = { ...model, version: "isolated" };
+  const isolated = {
+    common: { url: "http://localhost/v1" },
+    conversation: separate,
+    image: separate,
+    caption: separate,
+  };
+  const attempts = { caption: 0, image: 0, conversation: 0 };
+  const partialRun = async (
+    config: Parameters<typeof generation>[0],
+    failure?: "timeout" | "unavailable",
+  ) => {
+    const id = await request();
+    await runVectorJob(jobs, store, disk, base, () => ({
+      ...generation(config),
+      async caption() {
+        attempts.caption++;
+        if (failure) throw new GenerationError(failure);
+        return "説明";
+      },
+      async image() {
+        attempts.image++;
+        return [0, 1, 0];
+      },
+      async conversations() {
+        attempts.conversation++;
+        return [[1, 0, 0]];
+      },
+    }));
+    return progress(id);
+  };
+  const { caption: _caption, ...noCaption } = isolated;
+  const incomplete = await partialRun(noCaption);
+  assert.equal(incomplete?.state, "partial");
+  assert(incomplete.targets[0]?.reasons.includes("caption.unconfigured"));
+  assert.deepEqual(attempts, { image: 4, conversation: 3, caption: 0 });
+  for (const failure of ["timeout", "unavailable"] as const) {
+    const before = { ...attempts };
+    const job = await partialRun(
+      {
+        ...isolated,
+        conversation: { ...model, version: failure },
+        image: { ...model, version: failure },
+      },
+      failure,
+    );
+    assert.equal(job?.state, "partial");
+    assert(job.targets[0]?.reasons.includes("caption." + failure));
+    assert.deepEqual(attempts, {
+      caption: before.caption + 1,
+      image: before.image + 4,
+      conversation: before.conversation + 3,
+    });
+  }
+  const { conversation: _conversation, ...noTalk } = isolated;
+  const onlyPhotos = await partialRun(noTalk);
+  assert(onlyPhotos?.targets[0]?.reasons.includes("conversation.unconfigured"));
+  assert.equal(attempts.caption, 6);
+  const { image: _image, ...noImage } = isolated;
+  const priorCalls = attempts.conversation;
+  const noPictures = await partialRun(noImage);
+  assert.equal(attempts.conversation - priorCalls, 1, "説明を加えた会話だけを更新する");
+  assert(noPictures?.targets[0]?.reasons.includes("image.unconfigured"));
+  const beforeRepair = { ...attempts };
+  assert.equal((await partialRun(isolated))?.state, "completed");
+  assert.deepEqual(attempts, beforeRepair);
+  const allOff = await partialRun({});
+  assert.equal(allOff?.reason, "unconfigured");
+  const unavailable = await request();
+  let failedImages = 0,
+    failedTalks = 0;
+  await runVectorJob(jobs, store, disk, base, () => ({
+    ...generation({
+      ...isolated,
+      image: { ...model, version: "broken" },
+      conversation: { ...model, version: "broken" },
+    }),
+    async image() {
+      failedImages++;
+      throw new GenerationError("unavailable");
+    },
+    async conversations() {
+      failedTalks++;
+      throw new GenerationError("timeout");
+    },
+  }));
+  const reasons = (await progress(unavailable))?.targets[0]?.reasons;
+  assert(reasons?.includes("image.unavailable") && reasons.includes("conversation.timeout"));
+  assert.deepEqual([failedImages, failedTalks], [1, 1]);
   const first = await request();
   await run();
   assert.equal((await progress(first))?.state, "partial");
@@ -222,6 +313,55 @@ try {
     },
   }));
   assert.equal((await progress(edited))?.reason, "changed");
+  // Temporarily removing the caption endpoint must not retire a valid image-only conversation.
+  for (const n of [26, 27]) await archive.completeFiles(db, disk, (await save(n)).transfers);
+  await partialRun(isolated);
+  const photoTalk = { ...talk, profile: generation(isolated).profile("conversation") };
+  const pair = (await store.ready(place, photoTalk)).find((u) =>
+    u.refs.some((r) => r.messageId === "9556"),
+  );
+  assert(pair);
+  let reads = 0;
+  const report = await request(1);
+  await runVectorJob(
+    jobs,
+    store,
+    {
+      ...disk,
+      read: async (key) => {
+        reads++;
+        return disk.read(key);
+      },
+    },
+    base,
+    () => generation(noCaption),
+  );
+  assert((await progress(report))?.targets[0]?.reasons.includes("caption.unconfigured"));
+  assert.equal(reads, 0, "設定だけが不足する場合は画像本体を読み直さない");
+  await partialRun(noCaption);
+  assert.equal((await store.ready(place, photoTalk, [pair.id])).length, 1);
+  const limited = await request(1);
+  await runVectorJob(jobs, store, disk, base, () => ({
+    ...generation({ ...noCaption, conversation: { ...model, version: "limited" } }),
+    conversations: async () => [[1, 0, 0]],
+  }));
+  assert.equal(
+    (await progress(limited))?.targets[0]?.generated,
+    1,
+    "説明待ちの新しい画像より生成できる会話を優先する",
+  );
+  const changedCaption = { ...isolated, caption: { ...model, version: "changed" } };
+  const beforeFailure = attempts.conversation;
+  const failed = await partialRun(changedCaption, "timeout");
+  assert(failed?.targets[0]?.reasons.includes("caption.timeout"));
+  assert.equal(
+    (await store.ready(place, photoTalk, [pair.id])).length,
+    1,
+    "説明モデル切替時の障害でも画像だけの会話を残す",
+  );
+  assert.equal(attempts.conversation, beforeFailure, "説明なしで既存の会話を置き換えない");
+  await partialRun(changedCaption);
+  assert.equal((await store.ready(place, photoTalk, [pair.id])).length, 0);
   console.log("OK: manual vector jobs, partial repair, index loss, leases and erasure");
 } finally {
   await sql.end({ timeout: 2 });

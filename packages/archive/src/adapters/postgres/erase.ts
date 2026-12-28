@@ -4,7 +4,7 @@ import type { Storage } from "../../application/transfer.js";
 import { lock } from "./access.js";
 import { forgetUsers, reactionUserIds } from "./reactions.js";
 import { blocked, cleanup, erasures, files, messages, outbox } from "./schema.js";
-import { eraseVectors } from "./vectors.js";
+import { eraseVectors, lockVectorSource } from "./vectors.js";
 
 type Remove = Pick<Storage, "remove">;
 export async function pendingRemovals(db: Database) {
@@ -61,6 +61,8 @@ export async function erase(
   options?: { restore: true },
 ) {
   const result = await db.transaction(async (tx) => {
+    // Never hold the ingestion lock while waiting for a vector writer.
+    await lockVectorSource(tx, id);
     await lock(tx, id);
     const [message] = await tx
       .select({ guildId: messages.guildId, channelId: messages.channelId })

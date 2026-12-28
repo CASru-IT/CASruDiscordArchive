@@ -37,7 +37,7 @@ type VectorSource = Omit<WindowPost, "images"> & {
     size: number;
   }[];
 };
-type Space = ReturnType<typeof space>;
+type Space = { kind: "conversation" | "image"; profile: string; dimensions: number };
 type VectorPlan = Space & {
   inputHash: string;
   refs: { source: VectorSource; role: "image" | "primary" | "reply"; attachmentId?: string }[];
@@ -93,8 +93,24 @@ async function read(storage: Storage, file: File): Promise<Photo | undefined> {
   if (!length || length !== file.size) return;
   return { mime: format, bytes: Buffer.concat(chunks) };
 }
-function space(model: Generation, kind: "image" | "conversation") {
-  return { kind, profile: model.profile(kind), dimensions: model.dimensions(kind) };
+function profiles(model: Generation) {
+  function profile(kind: Space["kind"] | "caption") {
+    try {
+      return model.profile(kind);
+    } catch (error) {
+      if (error instanceof GenerationError && error.code === "unconfigured") return undefined;
+      throw error;
+    }
+  }
+  function space(kind: Space["kind"]): Space | undefined {
+    const id = profile(kind);
+    return id ? { kind, profile: id, dimensions: model.dimensions(kind) } : undefined;
+  }
+  return {
+    image: space("image"),
+    conversation: space("conversation"),
+    caption: profile("caption"),
+  };
 }
 class Stop extends Error {}
 export async function runVectorJob<G>(
@@ -117,21 +133,21 @@ export async function runVectorJob<G>(
     if (stopping()) throw new Stop("stopped");
     if (!base) throw new Stop("index");
     const model = provider();
-    const profiles = (g: Generation) =>
-      ["image", "conversation", "caption"]
-        .map((k) => g.profile(k as "image" | "conversation" | "caption"))
-        .join("/");
-    const expected = profiles(model);
+    const configured = profiles(model);
+    if (!configured.caption && !configured.image && !configured.conversation)
+      throw new Stop("unconfigured");
+    const expected = JSON.stringify(configured);
+    const blocked = new Map<string, string>();
     function check() {
       if (stopping()) throw new Stop("stopped");
       if (lost) throw new Stop("expired");
       if (!jobs.allowed()) throw new Stop("capacity");
-      if (profiles(provider()) !== expected) throw new Stop("configuration");
+      if (JSON.stringify(profiles(provider())) !== expected) throw new Stop("configuration");
     }
     for (const target of lease.job.targets) {
       if (target.done) continue;
       check();
-      await build(target, lease, store, disk, base, model, check);
+      await build(target, lease, store, disk, base, model, configured, blocked, check);
       check();
       target.done = true;
       delete target.selected;
@@ -160,25 +176,28 @@ async function build<G>(
   disk: Storage,
   base: string,
   model: Generation,
+  configured: ReturnType<typeof profiles>,
+  blocked: Map<string, string>,
   check: () => void,
 ) {
   const within = (p: VectorSource) => BigInt(p.id) <= BigInt(target.upper);
   const posts = (await store.sources(target)).filter(within);
   const byId = new Map(posts.map((p) => [p.id, p]));
-  const captionProfile = model.profile("caption");
+  const { caption: captionProfile, image, conversation: talk } = configured;
   const captions = new Map<string, string>();
   const key = (id: string, file: string) => id + "/" + file;
-  for (const row of await store.captions(target, captionProfile))
-    if (byId.get(row.messageId)?.fingerprint === row.fingerprint)
-      captions.set(key(row.messageId, row.attachmentId), row.caption);
-  const image = space(model, "image"),
-    talk = space(model, "conversation");
+  if (captionProfile)
+    for (const row of await store.captions(target, captionProfile))
+      if (byId.get(row.messageId)?.fingerprint === row.fingerprint)
+        captions.set(key(row.messageId, row.attachmentId), row.caption);
+
   const existing = new Map<string, string>();
   const indexed: string[][] = [];
   // Only currently valid, indexed units with the exact same ordered sources can be retained.
   const prior = new Map<string, string>();
   const inventory = await store.inventory(target);
   for (const spec of [image, talk]) {
+    if (!spec) continue;
     const ready = await store.ready(target, spec);
     const present = await indexedVectors(
       base,
@@ -199,7 +218,14 @@ async function build<G>(
         }
       }
   }
-  function units() {
+  const retained = new Set<string>();
+  function retainSparse(primary: string[], replies: string[]) {
+    const previous = prior.get(
+      hash([...primary.map((id) => ["primary", id]), ...replies.map((id) => ["reply", id])]),
+    );
+    if (previous) retained.add(previous);
+  }
+  function units(onSparse?: typeof retainSparse) {
     return vectorUnits(
       target,
       posts.map((post) => ({
@@ -208,6 +234,8 @@ async function build<G>(
           .filter(mime)
           .map((f) => ({ ...f, caption: captions.get(key(post.id, f.id)) ?? "" })),
       })),
+      undefined,
+      onSparse,
     );
   }
   const source = (id: string) => {
@@ -220,41 +248,61 @@ async function build<G>(
       ...c.primary.map((id) => ({ source: source(id), role: "primary" as const })),
       ...c.replies.map((id) => ({ source: source(id), role: "reply" as const })),
     ];
-    return {
-      ...talk,
-      refs,
-      inputHash: hash([
-        talk.profile,
-        captionProfile,
-        c.text,
-        refs.map((r) => [r.role, r.source.fingerprint]),
-      ]),
-    };
+    if (!talk) return;
+    // A text-only window does not depend on the caption service. Accept the
+    // previous hash format as well so existing archives do not need a rebuild.
+    const inputs = refs.map((r) => [r.role, r.source.fingerprint]);
+    const digest = (profile?: string) => hash([talk.profile, profile, c.text, inputs]);
+    const original = digest(captionProfile);
+    const usesCaption = refs.some(({ source: p }) =>
+      p.attachments.some((f) => captions.has(key(p.id, f.id))),
+    );
+    // Keep a current conversation until the new caption provider supplies context.
+    const reusable =
+      !usesCaption && refs.some(({ source: p }) => p.attachments.some(mime))
+        ? prior.get(hash(refs.map((r) => [r.role, r.source.id])))
+        : undefined;
+    const inputHash = reusable ?? (usesCaption || existing.has(original) ? original : digest());
+    return { ...talk, refs, inputHash };
   }
   const files = posts.flatMap((post) =>
     post.attachments.filter(mime).map((file) => ({
       post,
       file,
-      plan: {
-        ...image,
-        refs: [{ source: post, role: "image" as const, attachmentId: file.id }],
-        inputHash: hash([image.profile, post.fingerprint, file.id]),
-      },
+      plan: image
+        ? {
+            ...image,
+            refs: [{ source: post, role: "image" as const, attachmentId: file.id }],
+            inputHash: hash([image.profile, post.fingerprint, file.id]),
+          }
+        : undefined,
     })),
   );
+  const built = (plan: VectorPlan | undefined) => !!plan && existing.has(plan.inputHash);
   const needed = new Set<string>();
-  for (const { post, file, plan } of files)
-    if (!captions.has(key(post.id, file.id)) || !existing.has(plan.inputHash)) needed.add(post.id);
+  const unavailable = new Set<string>();
+  for (const { post, file, plan } of files) {
+    if (file.status !== "saved" || !file.key || file.size > maxImageBytes) {
+      unavailable.add(post.id);
+      continue;
+    }
+    if (!captions.has(key(post.id, file.id))) (captionProfile ? needed : unavailable).add(post.id);
+    if (!built(plan)) (plan ? needed : unavailable).add(post.id);
+  }
   const initial = units();
-  for (const c of initial.conversations)
-    if (!existing.has(conversation(c).inputHash)) for (const id of c.primary) needed.add(id);
-  for (const skipped of initial.skipped) needed.add(skipped.id);
+  for (const c of initial.conversations) {
+    const plan = conversation(c);
+    if (!built(plan)) for (const id of c.primary) (plan ? needed : unavailable).add(id);
+  }
+  for (const skipped of initial.skipped) unavailable.add(skipped.id);
   if (lease.job.limit !== null && !target.selected) {
     target.selected = posts
-      .filter((p) => needed.has(p.id))
+      .filter((p) => needed.has(p.id) || unavailable.has(p.id))
       .sort(
         (a, b) =>
-          b.createdAt.getTime() - a.createdAt.getTime() || (BigInt(a.id) > BigInt(b.id) ? -1 : 1),
+          Number(needed.has(b.id)) - Number(needed.has(a.id)) ||
+          b.createdAt.getTime() - a.createdAt.getTime() ||
+          (BigInt(a.id) > BigInt(b.id) ? -1 : 1),
       )
       .slice(0, lease.job.limit)
       .map((p) => p.generation);
@@ -290,7 +338,7 @@ async function build<G>(
     if (!target.reasons.includes(reason)) target.reasons.push(reason);
   }
   async function generate<T>(purpose: string, call: () => Promise<T>) {
-    const failure = scan?.blocked.get(purpose);
+    const failure = blocked.get(purpose);
     if (failure) {
       missing(failure);
       return;
@@ -300,21 +348,11 @@ async function build<G>(
     try {
       return await call();
     } catch (error) {
-      if (scan && error instanceof GenerationError) {
-        const code = purpose + "." + error.code;
-        if (error.code === "unavailable" || error.code === "unconfigured")
-          scan.blocked.set(purpose, code);
-        missing(code);
-        return;
-      }
-      if (
-        !(error instanceof GenerationError) ||
-        error.code === "unavailable" ||
-        error.code === "timeout" ||
-        error.code === "unconfigured"
-      )
-        throw error;
-      missing(purpose + "." + error.code);
+      if (!(error instanceof GenerationError)) throw error;
+      const code = purpose + "." + error.code;
+      if (error.code === "unavailable" || error.code === "unconfigured" || error.code === "timeout")
+        blocked.set(purpose, code);
+      missing(code);
     }
   }
   async function embed(plan: VectorPlan, call: () => Promise<number[]>) {
@@ -331,15 +369,10 @@ async function build<G>(
     return true;
   }
   const scheduled = files.map(({ post, file, plan }) =>
-    scan?.image(
-      post.id,
-      file.id,
-      existing.has(plan.inputHash) && captions.has(key(post.id, file.id)),
-    ),
+    scan?.image(post.id, file.id, built(plan) && captions.has(key(post.id, file.id))),
   );
   if (scan) {
-    for (const c of initial.conversations)
-      scan.conversation(c, existing.has(conversation(c).inputHash));
+    for (const c of initial.conversations) scan.conversation(c, built(conversation(c)));
     scan.commit();
     await lease.save();
   }
@@ -347,17 +380,22 @@ async function build<G>(
     complete();
     if (!includes(post.id) || !(await start(scheduled[position]))) continue;
     const id = key(post.id, file.id);
-    if (existing.has(plan.inputHash) && captions.has(id)) continue;
+    if (built(plan) && captions.has(id)) continue;
     if (file.status !== "saved") {
       missing(file.status);
       continue;
     }
+    const captionFailure = captionProfile ? blocked.get("caption") : "caption.unconfigured";
+    const imageFailure = plan ? blocked.get("image") : "image.unconfigured";
+    if (!captions.has(id) && captionFailure) missing(captionFailure);
+    if (!built(plan) && imageFailure) missing(imageFailure);
+    if ((captions.has(id) || captionFailure) && (built(plan) || imageFailure)) continue;
     const photo = await read(disk, file);
     if (!photo) {
       missing(file.size > maxImageBytes ? "limit" : "file");
       continue;
     }
-    if (!captions.has(id)) {
+    if (captionProfile && !captionFailure && !captions.has(id)) {
       const caption = await generate("caption", () => model.caption(photo));
       if (caption) {
         check();
@@ -368,20 +406,30 @@ async function build<G>(
         await lease.save();
       }
     }
-    if (!existing.has(plan.inputHash)) await embed(plan, () => model.image(photo));
+    if (plan && !imageFailure && !built(plan)) await embed(plan, () => model.image(photo));
   }
   complete();
-  const final = units();
-  const wanted = new Set(files.map((f) => f.plan.inputHash));
+  const final = units(retainSparse);
+  const wanted = new Set([
+    ...retained,
+    ...files.flatMap((f) => (f.plan ? [f.plan.inputHash] : [])),
+  ]);
   scan?.resetConversations();
   const plans = final.conversations.map((c) => {
     const plan = conversation(c);
-    return { c, plan, unit: scan?.conversation(c, existing.has(plan.inputHash)) };
+    return { c, plan, unit: scan?.conversation(c, built(plan)) };
   });
   scan?.commit();
   for (const { c, plan, unit } of plans) {
+    if (!plan) {
+      if ([...c.primary, ...c.replies].some(includes) && (await start(unit))) {
+        missing("conversation.unconfigured");
+        complete();
+      }
+      continue;
+    }
     wanted.add(plan.inputHash);
-    if (existing.has(plan.inputHash)) continue;
+    if (built(plan)) continue;
     const replaced =
       [...c.primary, ...c.replies].some(includes) &&
       (await start(unit)) &&
@@ -403,8 +451,7 @@ async function build<G>(
     throw new Stop("changed");
   const keep = new Set(Array.from(wanted, (h) => existing.get(h)));
   const obsolete = inventory.filter(
-    (u) =>
-      !keep.has(u.id) && (!u.ready || u.profile === (u.kind === "image" ? image : talk).profile),
+    (u) => !keep.has(u.id) && (!u.ready || u.profile === configured[u.kind]?.profile),
   );
   await store.retire(
     obsolete.map((u) => u.id),

@@ -4,7 +4,8 @@ import { createRequire } from "node:module";
 import { dirname, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, it, vi } from "vitest";
-import { declaresHooks, impact, onlyAddsScripts, stepUsers } from "./impact.ts";
+import { declaresHooks, impact, loaders, onlyAddsScripts, stepUsers } from "./impact.ts";
+import { digest, type Records } from "./reach.ts";
 import { complete, parseSelection, planned, work } from "./suite.ts";
 
 const manifest = {
@@ -232,6 +233,8 @@ it("手順ファイルのフックや別の定義の入口は、全シナリオ�
     "const { After: cleanup } = createBdd(test);",
     "Before(async () => {});",
     "AfterAll(async () => {});",
+    "BeforeStep(async () => {});",
+    "const { AfterStep } = createBdd(test);",
     "export const { Given } = createBdd(other);",
   ])
     expect(declaresHooks(step, source), source).toBe(true);
@@ -240,4 +243,96 @@ it("手順ファイルのフックや別の定義の入口は、全シナリオ�
   expect(declaresHooks("features/fixtures.ts", readFileSync("features/fixtures.ts", "utf8"))).toBe(
     false,
   );
+});
+
+function runtime(path: string, executed: string[], rest: Partial<Records> = {}) {
+  const before = "function save() {\n  return 1;\n}\n";
+  return {
+    records: {
+      features: execFileSync("git", ["ls-files", "features/*.feature"], { encoding: "utf8" })
+        .trim()
+        .split("\n"),
+      incomplete: [],
+      files: {
+        [path]: {
+          hash: digest(before),
+          loaded: executed,
+          functions: [[1, 3, executed] as [number, number, string[]]],
+        },
+      },
+      ...rest,
+    },
+    change: () => ({
+      before,
+      after: before.replace("1", "2"),
+      hunks: [{ base: [2, 1] as [number, number], head: [2, 1] as [number, number] }],
+    }),
+  };
+}
+
+it("実行記録があれば、サーバー側の変更も使うシナリオと分離検査に絞る", () => {
+  const file = "apps/bot/src/example.ts";
+  const given = runtime(file, ["features/web/live.feature"]);
+  const plan = impact([file], false, undefined, given);
+  expect(plan).toMatchObject({
+    ui: ["features/web/live.feature"],
+    integration: [],
+    verify: true,
+    coverage: true,
+  });
+  expect(impact([file, "infra/migrations/x.sql"], false, undefined, given)).toBe("all");
+  // Screens are not recorded, so their change still runs every screen scenario.
+  expect(impact([file, "apps/web/src/main.tsx"], false, undefined, given)).toMatchObject({
+    ui: "all",
+  });
+});
+
+it("記録にないシナリオは実行する", () => {
+  const file = "apps/bot/src/example.ts";
+  const given = runtime(file, []);
+  given.records.features = given.records.features.filter(
+    (f) => f !== "features/web/motion.feature",
+  );
+  expect(impact([file], false, undefined, given)).toMatchObject({
+    ui: ["features/web/motion.feature"],
+  });
+});
+
+it("分離環境で動かす道具が読み込む製品コードは、記録どおりに絞る", () => {
+  // tools/reactions.integration.ts runs inside the Bot's container, where it is recorded.
+  const file = "packages/archive/src/adapters/postgres/reactions.ts";
+  expect(planned(impact([file], false, undefined, runtime(file, [])))).toEqual([
+    "check",
+    "dev-verify",
+  ]);
+});
+
+it("手順がテストの中で直接読み込む製品コードは、その手順を使う feature をたどる", () => {
+  const tracked = execFileSync("git", ["ls-files"], { encoding: "utf8" }).trim().split("\n");
+  expect(loaders(tracked, ["apps/api/src/export-service.ts"]).features).toContain(
+    "features/api/export.feature",
+  );
+});
+
+it("テストの中で読み込む API は、その仕組みを使う feature だけをたどる", () => {
+  // health and session start the API inside the test process, where nothing records it.
+  const file = "apps/api/src/app.ts";
+  const given = runtime(file, ["features/web/live.feature"]);
+  expect(impact([file], false, undefined, given)).toMatchObject({
+    ui: ["features/web/live.feature", "features/workflow/health.feature"],
+    integration: ["features/api/session.feature"],
+  });
+});
+
+it("画面も読み込む共有パッケージの変更は、画面のシナリオを間引かない", () => {
+  const file = "packages/scope/src/domain/selection.ts";
+  expect(impact([file], false, undefined, runtime(file, []))).toMatchObject({ ui: "all" });
+});
+
+it("API をテスト内で起動する仕組みの変更は、それを使う feature だけを実行する", () => {
+  expect(impact(["features/server-fixtures.ts"])).toMatchObject({
+    ui: ["features/workflow/health.feature"],
+    integration: ["features/api/session.feature"],
+    verify: false,
+  });
 });

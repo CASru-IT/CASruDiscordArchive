@@ -113,3 +113,21 @@ it("製品コードを動かさないサービスの停止では確かめない"
   );
   expect(commands.map((c) => c.command).slice(1)).toEqual(["stop --timeout 5 search"]);
 });
+
+it("作り直した環境は、前に時間切れがあっても停止のたびに確かめる", () => {
+  // Starting brings the Bot up as a dependency, whatever the command names.
+  const { commands, b } = operate(
+    () => `
+      const up = () => env.compose("up", "--wait", "--wait-timeout", "210", "web");
+      const reset = () => env.compose("rm", "--stop", "--force", "web", "api", "bot");
+      feature("a");
+      up();
+      reset();
+      feature("b");
+      up();
+      reset();`,
+    "bot 137",
+  );
+  expect(b).toBe(1);
+  expect(commands.filter((c) => c.command === "stop api bot")).toHaveLength(2);
+});

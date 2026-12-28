@@ -30,15 +30,15 @@ const formatter = new Intl.DateTimeFormat("ja-JP", {
   minute: "2-digit",
   second: "2-digit",
 });
-const stamp = (value: string) => formatter.format(new Date(value));
-function location(guilds: Guild[], p: CaptureGap["places"][number]) {
+export const stamp = (value: string) => formatter.format(new Date(value));
+export function location(guilds: Guild[], p: CaptureGap["places"][number]) {
   const guild = guilds.find((g) => g.id === p.guildId);
   const node = guild?.nodes.find((n) => n.id === p.channelId);
   const owner =
     node?.kind === "thread" ? guild?.nodes.find((n) => n.id === node.parentId)?.name : null;
   return [guild?.name ?? p.guildId, owner, node?.name ?? p.channelId].filter(Boolean).join(" / ");
 }
-function Report({
+export function Report({
   open,
   setOpen,
   heading,

@@ -10,6 +10,7 @@
 @import "./features/Simulation.css";
 @import "./features/Management.css";
 @import "./features/backfill/backfill.css";
+@import "./features/backfill/vectors.css";
 
 :root {
   color-scheme: dark;

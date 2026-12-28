@@ -1,0 +1,96 @@
+.settings > header {
+  padding: 0 8px;
+  gap: 4px;
+}
+.management-mode[data-vectors] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-right: 0;
+}
+.management-mode[data-vectors]::before {
+  width: calc((100% - 6px) / 4);
+}
+.management-mode[data-vectors="true"]::before {
+  transform: translateX(200%);
+}
+.management-mode[data-export="true"]::before {
+  transform: translateX(300%);
+}
+.management-mode[data-vectors] button {
+  font-size: var(--caption-size);
+  white-space: nowrap;
+  padding: 0;
+  letter-spacing: -0.03em;
+}
+.vectors {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.vectors .scroll {
+  flex: 1;
+  min-height: 0;
+}
+.management-content[data-mode="manual"] .vectors {
+  transform: translateX(100%);
+}
+.management-content[data-mode="export"] .vectors {
+  transform: translateX(-100%);
+}
+.vector-mode {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  position: relative;
+  border-bottom: 1px solid var(--line);
+  margin: 4px 16px 0;
+}
+.vector-mode button {
+  color: var(--muted);
+  font-size: var(--label-size);
+  padding: 10px 0;
+}
+.vector-mode button:is(:hover, [aria-pressed="true"]) {
+  color: #eee;
+}
+.vector-mode::after {
+  content: "";
+  position: absolute;
+  bottom: -1px;
+  width: 50%;
+  height: 2px;
+  background: #ddd;
+  border-radius: 2px;
+  transition: transform var(--panel);
+}
+.vector-mode[data-auto="false"]::after {
+  transform: translateX(100%);
+}
+.vector-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 14px;
+}
+.vector-actions .primary {
+  margin-top: 0;
+}
+.vector-actions .subtle {
+  border: 1px solid var(--line);
+  font-size: var(--label-size);
+}
+.vector-note {
+  min-height: 3.5em;
+}
+.vector-report {
+  display: grid;
+  gap: 7px;
+  padding-top: 4px;
+}
+.vectors .report {
+  overflow-wrap: anywhere;
+}
+.vectors .report .action {
+  justify-content: center;
+}
+.vectors .fold > div {
+  min-width: 0;
+}

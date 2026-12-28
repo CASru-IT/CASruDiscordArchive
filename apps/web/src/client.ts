@@ -62,7 +62,17 @@ export function byteLimitError(value: number | null) {
 
 export type Capacity =
   paths["/api/capacity"]["get"]["responses"][200]["content"]["application/json"];
+export type VectorJob =
+  paths["/api/vector-jobs"]["get"]["responses"][200]["content"]["application/json"][number];
+export type VectorUpdate =
+  paths["/api/vector-updates"]["get"]["responses"][200]["content"]["application/json"][number];
 export const api = {
+  vectorJobs: () => request<VectorJob[]>("vector-jobs"),
+  vectorUpdates: () => request<VectorUpdate[]>("vector-updates"),
+  configureVectors: (selection: JobRequest["selection"], enabled: boolean) =>
+    request<{ ok: boolean }>("vector-updates", "PUT", { selection, enabled }),
+  buildVectors: (body: JobRequest) => request<{ id: string }>("vector-jobs", "POST", body),
+  resumeVectors: (id: string) => request<{ id: string }>(`vector-jobs/${id}/resume`, "POST"),
   capacity: () => request<Capacity>("capacity"),
   jobs: () => request<Job[]>("backup-jobs"),
   gaps: () => request<CaptureGap[]>("capture-gaps"),

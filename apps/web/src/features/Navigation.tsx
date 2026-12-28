@@ -142,6 +142,19 @@ function TargetCheck({
 }) {
   const id = node?.id ?? null;
   const inherited = id !== null && tree?.inherited.has(id) === true;
+  if (!exportMode && manual.vectors.active) {
+    const v = manual.vectors;
+    return (
+      <ControlledTargetCheck
+        label={`${node?.name ?? guild.name + "全体"}を${v.automatic ? "自動更新" : "構築"}`}
+        visible={open}
+        inherited={inherited}
+        checked={inherited || !!tree?.selected.has(id)}
+        disabled={inherited || !!v.busy}
+        toggle={() => v.toggle(guild.id, id)}
+      />
+    );
+  }
   return (
     <ControlledTargetCheck
       label={`${node?.name ?? `${guild.name}全体`}${exportMode ? "を書き出す" : "を取得"}`}
@@ -177,7 +190,9 @@ export function Channels({
         guild,
         view.selection.filter((item) => item.guildId === guild.id),
       )
-    : manual.summary.tree.get(guild.id);
+    : manual.vectors.active
+      ? manual.vectors.tree.get(guild.id)
+      : manual.summary.tree.get(guild.id);
   const checkProps = { guild, open, exportMode, exporter, view, tree, manual };
   function row(node: Channel) {
     const target = targets.get(node.id);

@@ -314,7 +314,7 @@ async function build<G>(
         error.code === "unconfigured"
       )
         throw error;
-      missing(error.code);
+      missing(purpose + "." + error.code);
     }
   }
   async function embed(plan: VectorPlan, call: () => Promise<number[]>) {

@@ -6,6 +6,7 @@ import { Switch } from "../components/switch";
 import { AttachmentSettings } from "./AttachmentSettings";
 import { useBackfill } from "./backfill/Backfill";
 import { ManualPanel } from "./backfill/ManualPanel";
+import { VectorPanel } from "./backfill/VectorPanel";
 import { CaptureStatus } from "./CaptureStatus";
 import { ChannelIcon } from "./ChannelIcon";
 import { useExport } from "./export/ExportContext";
@@ -28,16 +29,21 @@ type Props = {
   change: (rule: Channel["rule"]) => void;
 };
 export function Settings({ guild, node, open, busy, fail, close, enable, change }: Props) {
-  const { manual, setManual } = useBackfill();
+  const { manual, setManual, vectors, showVectors } = useBackfill();
   const { exportMode, setExportMode, exporter, startExport } = useExport();
   const parent = guild.nodes.find((n) => n.id === node.parentId);
   return (
     <aside className="settings" inert={!open} aria-label="保存設定">
       <header>
-        <div className="management-mode" data-manual={manual} data-export={exportMode}>
+        <div
+          className="management-mode"
+          data-manual={manual}
+          data-export={exportMode}
+          data-vectors={vectors.active}
+        >
           <button
             type="button"
-            aria-pressed={!manual && !exportMode}
+            aria-pressed={!manual && !exportMode && !vectors.active}
             onClick={() => {
               setExportMode(false);
               setManual(false);
@@ -55,6 +61,16 @@ export function Settings({ guild, node, open, busy, fail, close, enable, change 
           >
             手動取得
           </button>
+          <button
+            type="button"
+            aria-pressed={vectors.active}
+            onClick={() => {
+              setExportMode(false);
+              showVectors();
+            }}
+          >
+            検索構築
+          </button>
           <button type="button" aria-pressed={exportMode} onClick={() => setExportMode(true)}>
             書き出し
           </button>
@@ -65,12 +81,14 @@ export function Settings({ guild, node, open, busy, fail, close, enable, change 
       </header>
       <div
         className="management-content"
-        data-mode={exportMode ? "export" : manual ? "manual" : "settings"}
+        data-mode={
+          exportMode ? "export" : manual ? "manual" : vectors.active ? "vectors" : "settings"
+        }
       >
         <div
           className="scroll management-pane"
-          inert={manual || exportMode}
-          aria-hidden={manual || exportMode}
+          inert={manual || exportMode || vectors.active}
+          aria-hidden={manual || exportMode || vectors.active}
         >
           <section>
             <h3>サーバー</h3>
@@ -144,6 +162,7 @@ export function Settings({ guild, node, open, busy, fail, close, enable, change 
           <AttachmentSettings fail={fail} />
         </div>
         <ManualPanel />
+        <VectorPanel />
         <ExportPanel
           view={exporter.snapshot()}
           start={() => void startExport()}

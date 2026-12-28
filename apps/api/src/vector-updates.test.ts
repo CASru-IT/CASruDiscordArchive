@@ -10,7 +10,10 @@ it("場所ごとの自動更新は管理者と変更ヘッダーが必要", asyn
         from: () => ({ where: async () => [{ expires: new Date(Date.now() + 60000) }] }),
       }),
     },
-    vectorJobs: { configure: async () => true, updates: async () => [] },
+    vectorJobs: {
+      configure: async (input: typeof payload) => input.selection[0]?.guildId === "1",
+      updates: async () => [],
+    },
   } as unknown as Parameters<typeof buildApp>[0]);
   try {
     expect((await app.inject({ url })).statusCode).toBe(401);
@@ -26,6 +29,14 @@ it("場所ごとの自動更新は管理者と変更ヘッダーが必要", asyn
       headers: { ...auth.headers, "x-casru": "1" },
     };
     expect((await app.inject({ ...put, payload })).statusCode).toBe(200);
+    expect(
+      (
+        await app.inject({
+          ...put,
+          payload: { ...payload, selection: [{ guildId: "9", nodeId: null }] },
+        })
+      ).statusCode,
+    ).toBe(422);
     expect(
       (await app.inject({ ...put, payload: { ...payload, enabled: "false" } })).statusCode,
     ).toBe(400);

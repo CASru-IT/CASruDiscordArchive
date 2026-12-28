@@ -88,6 +88,7 @@ try {
   assert.equal(calls.length, 1);
   assert(calls[0]?.startsWith("発言: 行1\n"));
   assert.equal((await status())?.manual, 1);
+  assert.deepEqual((await status())?.reasons, [{ code: "conversation.unavailable", count: 1 }]);
   down = false;
   await age(15);
   await tick();
@@ -151,6 +152,90 @@ try {
   assert(await jobs.configure({ selection, enabled: true }));
   await tick();
   assert.equal((await status())?.waiting, 0);
+  await jobs.configure({ selection, enabled: false });
+  const late = (i: number) => ({
+    ...create(i),
+    createdAt: new Date(1800000000000 + i * 1000).toISOString(),
+  });
+  for (let i = 40; i < 60; i++) await save(late(i));
+  await jobs.request({ requestId: crypto.randomUUID(), selection, limit: null });
+  await run();
+  await sql`update messages set input_at=now()-interval '4 hours' where channel_id='9711'`;
+  await jobs.configure({ selection, enabled: true });
+  await sql`update vector_updates set enabled_at=now()-interval '2 hours' where channel_id='9711'`;
+  const old = calls.length;
+  await save(late(39));
+  await tick();
+  assert.equal((await status())?.waiting, 4, "初回巡回前の挿入でも既構築の範囲を差し替える");
+  await save(late(38));
+  await tick();
+  assert.equal((await status())?.waiting, 4, "再度のずれでも差し替えを失わない");
+  assert.equal(calls.length, old);
+  await sql`update vector_updates set state=(select jsonb_agg(jsonb_set(u,'{due}','0')) from jsonb_array_elements(state) u) where channel_id='9711'`;
+  await tick();
+  assert.equal(calls.length, old + 4);
+  await save(late(40));
+  await save({ ...place, id: "9840", kind: "delete" });
+  await save({
+    ...place,
+    id: "9841",
+    kind: "react",
+    action: "add",
+    emoji: { id: null, name: "🌊", animated: false },
+    userId: "9001",
+    userName: "合成",
+  });
+  await tick();
+  assert.equal((await status())?.waiting, 0);
+  assert.equal(calls.length, old + 4);
+  await erase(db, disk, place.guildId, place.channelId, "9839", true);
+  await tick();
+  assert.equal(calls.length, old + 4, "消去後の差し替えも待機");
+  assert((await status())?.waiting);
+  await jobs.configure({ selection, enabled: false });
+  await jobs.configure({ selection, enabled: true });
+  await sql`update vector_updates set enabled_at=now()-interval '90 minutes' where channel_id='9711'`;
+  await sql`update messages set input_at=now()-interval '3 hours' where channel_id='9711'`;
+  const reply = {
+    ...create(62),
+    createdAt: "2028-01-01T00:00:00Z",
+    reference: { kind: "reply" as const, id: "9840" },
+  };
+  await save(reply);
+  await sql`update messages set input_at=now()-interval '61 minutes' where id='9862'`;
+  const restart = vectorJobs(
+    db,
+    () => listGuilds(db),
+    () => true,
+  );
+  await runVectorJob(restart, store, disk, "http://search:9200", provider);
+  assert(calls.at(-1)?.includes("行62"));
+  await save({
+    ...place,
+    id: "9840",
+    kind: "edit",
+    editedAt: "2027-09-01T00:00:00Z",
+    content: "返信元の編集",
+  });
+  await tick();
+  assert(((await status())?.waiting ?? 0) >= 2);
+  await sql`update vector_updates set state=(select jsonb_agg(jsonb_set(u,'{due}','0')) from jsonb_array_elements(state) u),next_scan=now()`;
+  await runVectorJob(jobs, store, disk, "http://search:9200", () => ({
+    ...provider(),
+    conversations: async ([text]: string[]) => {
+      if (text?.includes("行62"))
+        await erase(db, disk, place.guildId, place.channelId, "9862", true);
+      else throw new GenerationError("timeout");
+      return [[1, 0, 0]];
+    },
+  }));
+  assert.equal((await store.related("9862")).length, 0);
+  assert((await status())?.reasons.some((r) => r.code === "conversation.timeout"));
+  await sql`update vector_updates set next_scan=now()`;
+  const taken = await jobs.claim();
+  assert(taken);
+  await sql`update vector_updates set expires=now()-interval '1 minute'`;
+  await assert.rejects(taken.renew());
   await jobs.configure({ selection, enabled: false });
 } finally {
   await sql.end({ timeout: 2 });

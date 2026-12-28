@@ -252,18 +252,16 @@ async function build<G>(
     const reusable = !captionProfile
       ? prior.get(hash(refs.map((r) => [r.role, r.source.id])))
       : undefined;
-    return {
-      ...talk,
-      refs,
-      inputHash:
-        reusable ??
-        hash([
-          talk.profile,
-          captionProfile,
-          c.text,
-          refs.map((r) => [r.role, r.source.fingerprint]),
-        ]),
-    };
+    // A text-only window does not depend on the caption service. Accept the
+    // previous hash format as well so existing archives do not need a rebuild.
+    const inputs = refs.map((r) => [r.role, r.source.fingerprint]);
+    const digest = (profile?: string) => hash([talk.profile, profile, c.text, inputs]);
+    const original = digest(captionProfile);
+    const usesCaption = refs.some(({ source: p }) =>
+      p.attachments.some((f) => captions.has(key(p.id, f.id))),
+    );
+    const inputHash = reusable ?? (usesCaption || existing.has(original) ? original : digest());
+    return { ...talk, refs, inputHash };
   }
   const files = posts.flatMap((post) =>
     post.attachments.filter(mime).map((file) => ({
@@ -280,18 +278,29 @@ async function build<G>(
   );
   const built = (plan: VectorPlan | undefined) => !!plan && existing.has(plan.inputHash);
   const needed = new Set<string>();
-  for (const { post, file, plan } of files)
-    if (!captions.has(key(post.id, file.id)) || !built(plan)) needed.add(post.id);
+  const unavailable = new Set<string>();
+  for (const { post, file, plan } of files) {
+    if (file.status !== "saved" || !file.key || file.size > maxImageBytes) {
+      unavailable.add(post.id);
+      continue;
+    }
+    if (!captions.has(key(post.id, file.id))) (captionProfile ? needed : unavailable).add(post.id);
+    if (!built(plan)) (plan ? needed : unavailable).add(post.id);
+  }
   const initial = units();
-  for (const c of initial.conversations)
-    if (!built(conversation(c))) for (const id of c.primary) needed.add(id);
-  for (const skipped of initial.skipped) needed.add(skipped.id);
+  for (const c of initial.conversations) {
+    const plan = conversation(c);
+    if (!built(plan)) for (const id of c.primary) (plan ? needed : unavailable).add(id);
+  }
+  for (const skipped of initial.skipped) unavailable.add(skipped.id);
   if (lease.job.limit !== null && !target.selected) {
     target.selected = posts
-      .filter((p) => needed.has(p.id))
+      .filter((p) => needed.has(p.id) || unavailable.has(p.id))
       .sort(
         (a, b) =>
-          b.createdAt.getTime() - a.createdAt.getTime() || (BigInt(a.id) > BigInt(b.id) ? -1 : 1),
+          Number(needed.has(b.id)) - Number(needed.has(a.id)) ||
+          b.createdAt.getTime() - a.createdAt.getTime() ||
+          (BigInt(a.id) > BigInt(b.id) ? -1 : 1),
       )
       .slice(0, lease.job.limit)
       .map((p) => p.generation);
@@ -374,13 +383,17 @@ async function build<G>(
       missing(file.status);
       continue;
     }
+    const captionFailure = captionProfile ? blocked.get("caption") : "caption.unconfigured";
+    const imageFailure = plan ? blocked.get("image") : "image.unconfigured";
+    if (!captions.has(id) && captionFailure) missing(captionFailure);
+    if (!built(plan) && imageFailure) missing(imageFailure);
+    if ((captions.has(id) || captionFailure) && (built(plan) || imageFailure)) continue;
     const photo = await read(disk, file);
     if (!photo) {
       missing(file.size > maxImageBytes ? "limit" : "file");
       continue;
     }
-    if (!captionProfile) missing("caption.unconfigured");
-    else if (!captions.has(id)) {
+    if (captionProfile && !captionFailure && !captions.has(id)) {
       const caption = await generate("caption", () => model.caption(photo));
       if (caption) {
         check();
@@ -391,8 +404,7 @@ async function build<G>(
         await lease.save();
       }
     }
-    if (!plan) missing("image.unconfigured");
-    else if (!built(plan)) await embed(plan, () => model.image(photo));
+    if (plan && !imageFailure && !built(plan)) await embed(plan, () => model.image(photo));
   }
   complete();
   const final = units();
@@ -408,9 +420,10 @@ async function build<G>(
   scan?.commit();
   for (const { c, plan, unit } of plans) {
     if (!plan) {
-      if ([...c.primary, ...c.replies].some(includes) && (await start(unit)))
+      if ([...c.primary, ...c.replies].some(includes) && (await start(unit))) {
         missing("conversation.unconfigured");
-      complete();
+        complete();
+      }
       continue;
     }
     wanted.add(plan.inputHash);

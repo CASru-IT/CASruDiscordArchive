@@ -8,22 +8,18 @@ When("手動取得の選択を残したまま運営を除外して議事録を�
   await page.getByRole("checkbox", { name: "会計を取得" }).check();
   await expect(button(page, "ベクトル化")).toBeVisible({ timeout: 3500 });
   await button(page, "ベクトル化").click();
-  const toggle = page.getByRole("switch", { name: "自動更新" });
+  const toggle = page.getByRole("switch", { name: "自動構築" });
   await expect(toggle).toBeVisible({ timeout: 3500 });
   await expect(toggle).not.toBeChecked();
   await button(page, "運営").click();
-  await settings(page)
-    .getByText("除外する", { exact: true })
-    .filter({ visible: true })
-    .last()
-    .click();
+  await settings(page).getByText("除外する", { exact: true }).click();
   await expect(page.getByRole("radio", { name: /除外する/ })).toBeChecked();
   await toggle.click();
   await expect(toggle).toBeChecked();
   await button(page, "議事録").click();
-  await expect(settings(page).getByText("更新対象外", { exact: true })).toBeVisible();
-  await settings(page).getByText("例外として更新", { exact: true }).click();
-  await expect(page.getByRole("radio", { name: /例外として更新/ })).toBeChecked();
+  await expect(settings(page).getByText("構築対象外", { exact: true })).toBeVisible();
+  await settings(page).getByText("例外として構築", { exact: true }).click();
+  await expect(page.getByRole("radio", { name: /例外として構築/ })).toBeChecked();
   const active = async () =>
     (
       (await (await page.request.get(new URL("/api/vector-updates", page.url()).href)).json()) as {
@@ -42,7 +38,7 @@ When("手動取得の選択を残したまま運営を除外して議事録を�
   await button(page, "バックアップ").click();
   await button(page, "手動取得").click();
   await expect(page.getByRole("checkbox", { name: "会計を取得" })).toBeChecked();
-  await button(page, "保存設定").click();
+  await button(page, "自動取得").click();
   await expect(page.getByRole("switch", { name: "新着を保存" })).not.toBeChecked();
 });
 
@@ -92,28 +88,26 @@ Then(
     await panel();
     await expect(page.getByRole("checkbox", { name: "議事録を構築" })).not.toBeChecked();
     await page.getByRole("checkbox", { name: "会計を構築" }).check();
-    await settings(page)
-      .getByText("件数指定", { exact: true })
-      .filter({ visible: true })
-      .last()
-      .click();
+    await settings(page).getByText("件数指定", { exact: true }).click();
     const count = page.getByRole("textbox", { name: "各対象の未構築投稿数" });
     await count.fill("0");
     await expect(button(page, "構築を開始")).toBeDisabled();
     await count.fill("2");
     await expect(count).toBeFocused();
     await button(page, "構築を開始").click({ clickCount: 2 });
-    await expect(settings(page)).toContainText("中断");
+    await expect(settings(page).getByText("中断・一部未完了 1件")).toBeVisible();
     expect(inputs).toEqual([
       { requestId: expect.any(String), limit: 2, selection: [{ guildId: "1", nodeId: "114" }] },
     ]);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await open(page, () => page.reload());
     await panel();
+    await button(page, "構築履歴").click();
     await button(page, "再開する").click();
-    await expect(settings(page)).toContainText("一部未完了");
+    const history = page.getByRole("dialog", { name: "構築履歴" });
+    await expect(history).toContainText("一部未完了");
     expect(resumes).toBe(1);
-    await expect(settings(page)).toContainText("画像説明");
+    await expect(history).toContainText("画像説明");
     await button(page, "不足分を補う").click();
     await expect.poll(() => inputs.length).toBe(2);
     expect(inputs[1]?.requestId).not.toBe(inputs[0]?.requestId);

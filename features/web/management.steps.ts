@@ -56,14 +56,14 @@ Then("Discordで削除済みの投稿の現在と編集前の版を見分けて�
   await checkFile(page);
 });
 When("添付の上限を1024バイトにしてtxtを除外し再読み込みする", async ({ page }) => {
-  await button(page, "添付の保存設定").click();
+  await button(page, "共通設定").click();
   const form = dialog(page);
   await form.getByLabel("サイズ上限（バイト）").fill("1024");
   await form.getByLabel("除外する拡張子").fill("TXT");
   await button(page, "設定を保存").click();
   await expect(form).toHaveCount(0);
   await page.reload();
-  await button(page, "添付の保存設定").click();
+  await button(page, "共通設定").click();
   await expect(form.getByLabel("サイズ上限（バイト）")).toHaveValue("1024");
   await expect(form.getByLabel("除外する拡張子")).toHaveValue("txt");
   await page.keyboard.press("Escape");
@@ -155,7 +155,7 @@ Then("削除を反映したあとにメッセージ一覧にフォーカスが�
 });
 Then("その後の新着で一覧が更新されても移動先のフォーカスを保つ", async ({ page }) => {
   const held = await holdResponse(page, "**/channels/111/messages");
-  const target = button(page, "保存設定を切り替える");
+  const target = button(page, "バックアップ");
   await button(page, "模擬投稿を送る").click();
   await held.ready;
   try {

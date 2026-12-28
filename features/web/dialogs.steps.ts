@@ -13,7 +13,7 @@ Then(
     page.on("request", (r) => {
       if (r.method() !== "GET") writes.push(r.method());
     });
-    for (const name of ["履歴と添付", "投稿を削除", "添付の保存設定"]) {
+    for (const name of ["履歴と添付", "投稿を削除", "共通設定"]) {
       const trigger = button(page, name);
       await trigger.click();
       const title = modal(page).getByRole("heading", { level: 2 });
@@ -45,7 +45,7 @@ Then("応答の遅い履歴を閉じてすぐ開き直しても操作できる",
   await expect(history(page)).toBeFocused();
 });
 When("添付設定を開く", async ({ page }) => {
-  await button(page, "添付の保存設定").click();
+  await button(page, "共通設定").click();
   await expect(modal(page).getByLabel("サイズ上限（バイト）")).toBeEditable();
 });
 Then("サイズ上限の誤りは入力中に分かり、正しく直すまで送信されない", async ({ page }) => {
@@ -130,11 +130,11 @@ Then("一覧の応答待ちに消えた投稿の履歴を開くと、新着だ�
 });
 
 When("添付設定を開いてから取り消す", async ({ page }) => {
-  await button(page, "添付の保存設定").click();
+  await button(page, "共通設定").click();
   await button(page, "キャンセル").click();
 });
 Then("取り消した直後に同じ設定を開き直せる", async ({ page }) => {
-  const trigger = button(page, "添付の保存設定");
+  const trigger = button(page, "共通設定");
   await expect(trigger).toBeFocused();
   const reopen = await aim(trigger);
   await reopen();
@@ -144,7 +144,7 @@ Then("取り消した直後に同じ設定を開き直せる", async ({ page }) 
 });
 Then("動きを減らす設定で添付設定をすぐに開き直せる", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  const trigger = button(page, "添付の保存設定");
+  const trigger = button(page, "共通設定");
   for (let i = 0; i < 2; i++) {
     await trigger.click();
     await expect(modal(page).getByLabel("サイズ上限（バイト）")).toBeEditable();
@@ -154,7 +154,7 @@ Then("動きを減らす設定で添付設定をすぐに開き直せる", async
 });
 When("添付設定の応答を保留して読み込み中の案内を表示する", async ({ page }) => {
   const held = await holdResponse(page, "**/attachment-policy");
-  await button(page, "添付の保存設定").click();
+  await button(page, "共通設定").click();
   await held.ready;
   const loading = "設定を読み込んでいます…";
   const result = "ファイルの消去待ち　0 件";
@@ -167,5 +167,5 @@ When("添付設定の応答を保留して読み込み中の案内を表示す�
 });
 Then("設定の取得後に取り消して元の操作に戻れる", async ({ page }) => {
   await expect(modal(page)).toHaveCount(0);
-  await expect(button(page, "添付の保存設定")).toBeFocused();
+  await expect(button(page, "共通設定")).toBeFocused();
 });

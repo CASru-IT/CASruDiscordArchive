@@ -10,6 +10,7 @@ vi.mock("./export/ExportContext", () => ({
 vi.mock("./backfill/Backfill", () => ({
   useBackfill: () => ({
     progress: { jobs: [] },
+    vectors: { policies: [], updates: [] },
     summary: { tree: new Map() },
     visible: false,
     toggle: vi.fn(),
@@ -39,23 +40,17 @@ const guild = {
   ],
 } as Guild;
 
-it("右設定を閉じると展開中カテゴリのチェックも隠す", () => {
+it("書き出し中は展開中カテゴリのチェックを表示する", () => {
   const html = renderToStaticMarkup(
-    <Channels
-      guild={guild}
-      selected={guild.nodes[0]!}
-      select={vi.fn()}
-      logout={vi.fn()}
-      open={false}
-    />,
+    <Channels guild={guild} selected={guild.nodes[0]!} select={vi.fn()} logout={vi.fn()} />,
   );
-  expect(html).toMatch(/aria-hidden="true"[^>]*><input[^>]*aria-label="カテゴリを書き出す"/);
+  expect(html).toMatch(/aria-hidden="false"[^>]*><input[^>]*aria-label="カテゴリを書き出す"/);
 });
 
 it("表示する全行で選択スナップショットを共有する", () => {
   snapshot.mockClear();
   renderToStaticMarkup(
-    <Channels guild={guild} selected={guild.nodes[0]!} select={vi.fn()} logout={vi.fn()} open />,
+    <Channels guild={guild} selected={guild.nodes[0]!} select={vi.fn()} logout={vi.fn()} />,
   );
   expect(snapshot).toHaveBeenCalledTimes(1);
 });

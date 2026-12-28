@@ -122,24 +122,8 @@ jobs:
           path: coverage/packs/
           if-no-files-found: ignore
           retention-days: 7
-      - name: シナリオごとの実行記録をまとめる
-        if: github.event_name == 'push' && matrix.suite != 'check' && matrix.suite != 'dev-verify'
-        continue-on-error: true
-        env:
-          SUITE: ${{ matrix.suite }}
-        run: |
-          if [ -d coverage/raw ]; then sudo chmod -R a+rX coverage/raw; fi
-          node tools/record.ts pack "$SUITE"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: github.event_name == 'push' && matrix.suite != 'check' && matrix.suite != 'dev-verify'
-        continue-on-error: true
-        with:
-          name: scenario-part-${{ strategy.job-index }}
-          path: coverage/records/
-          if-no-files-found: ignore
-          retention-days: 7
   coverage:
-    # The record is taken only when the server code changed.
+    # The record is taken only when every scenario runs against the changed server code.
     if: always() && github.event_name == 'pull_request' && (needs.validate.outputs.selection == '"all"' || contains(needs.validate.outputs.selection, '"coverage":true'))
     needs: [validate]
     runs-on: ubuntu-latest
@@ -161,33 +145,6 @@ jobs:
           merge-multiple: true
       - name: 通らなかった分岐を示す
         run: node tools/coverage.ts report
-  # Later pull requests choose scenarios from this. It must not decide whether main passed.
-  records:
-    if: github.event_name == 'push' && needs.validate.result == 'success'
-    needs: [validate]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          pattern: scenario-part-*
-          path: coverage/parts
-          merge-multiple: true
-      - run: node tools/record.ts merge coverage/parts
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: scenario-records
-          path: coverage/records/records.json
-          retention-days: 30
   pr-ci:
     if: always()
     needs: [plan, validate]

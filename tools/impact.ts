@@ -3,7 +3,6 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { posix } from "node:path";
-import { type Change, type Records, reach } from "./reach.ts";
 
 export type Reader = (path: string) => string | undefined;
 export type Scope = "all" | string[];
@@ -37,7 +36,7 @@ const runtime = new Set([
   "playwright.config.ts",
   ".github/workflows/pr.yml",
 ]);
-const planners = ["tools/ci.ts", "tools/aggregate.ts", "tools/coverage.ts", "tools/record.ts"];
+const planners = ["tools/ci.ts", "tools/aggregate.ts", "tools/coverage.ts"];
 // local.ts also starts these, but dev:verify never does.
 const otherCommands = new Set(["tools/preview.ts", "tools/trial.ts", "tools/rebuild.ts"]);
 // Started by hand as the procedures say (reviews, recovery drills, load measurements).
@@ -211,9 +210,9 @@ function definitions(source: string) {
 /** Hooks and further entries reach scenarios that no step links to the file. */
 export function declaresHooks(path: string, source: string) {
   return (
-    /(?<![.\w])(?:Before|After)(?:All|Worker|Scenario|Step)?\s*\(/.test(source) ||
+    /(?<![.\w])(?:Before|After)(?:All|Worker|Scenario)?\s*\(/.test(source) ||
     /\{[^{}]*\b(?:Before|After)\w*\b[^{}]*\}\s*=\s*createBdd\b/.test(source) ||
-    (!/^features\/(server-)?fixtures\.ts$/.test(path) && /\bcreateBdd\s*\(/.test(source))
+    (path !== "features/fixtures.ts" && /\bcreateBdd\s*\(/.test(source))
   );
 }
 
@@ -339,24 +338,10 @@ function tracer(tracked: string[]) {
   };
 }
 
-/** Features whose steps load the module in the test process, where no container records it. */
-export function loaders(tracked: string[], files: string[]) {
-  const importers = new Map<string, string[]>();
-  for (const [file, targets] of references(tracked).imports)
-    for (const target of targets) importers.set(target, [...(importers.get(target) ?? []), file]);
-  const reached = closure(files, (file) => importers.get(file) ?? []);
-  const { used } = stepUsers(tracked);
-  return {
-    features: [...reached].flatMap((file) => [...(used.get(file) ?? [])]),
-    screens: [...reached].some((file) => file.startsWith("apps/web/")),
-  };
-}
-
 export function impact(
   files: string[],
   unsafe = false,
   base: Reader = () => undefined,
-  runtime?: { records: Records; change: (path: string) => Change },
 ): "all" | "docs" | Plan {
   const everything = (reason: string) => {
     console.log("全体を選択", reason);
@@ -371,9 +356,6 @@ export function impact(
   let full = false;
   let bdd = false;
   let verify = false;
-  const ran = new Set<string>();
-  // Why the execution records cannot narrow the server side.
-  let unrecorded = runtime ? undefined : "実行記録がない";
   let tracked: string[] | undefined;
   const list = () => {
     tracked ??= execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" })
@@ -398,13 +380,7 @@ export function impact(
       } else {
         changed.add(dir);
         sources.push(file);
-        const found =
-          runtime && !webOnly.has(dir)
-            ? reach(runtime.records, file, runtime.change(file))
-            : undefined;
-        if (typeof found === "string") unrecorded ??= found;
-        else for (const feature of found ?? []) ran.add(feature);
-        console.log(file, "→ 製品コード", dir, found ?? "");
+        console.log(file, "→ 製品コード", dir);
       }
       continue;
     }
@@ -457,27 +433,12 @@ export function impact(
     bdd = [...reached].some((f) => f.startsWith("features/"));
   }
   if (!files.some((file) => !documents.test(file))) return "docs";
-  let screens = [...changed].some((dir) => webOnly.has(dir));
-  if (server && !unrecorded) {
-    const loaded = loaders(list(), sources);
-    screens ||= loaded.screens;
-    const known = new Set(runtime?.records.features);
-    const unknown = list().filter((path) => path.endsWith(".feature") && !known.has(path));
-    for (const feature of [...ran, ...loaded.features, ...unknown]) {
-      const found = tags(read(feature) ?? "");
-      if (found.has("ui")) ui.add(feature);
-      if (found.has("integration")) integration.add(feature);
-    }
-    console.log("実行記録で絞る", { ui: screens ? "all" : ui.size, integration: integration.size });
-  } else if (server) console.log("実行記録で絞らない", unrecorded);
-  const whole = server && !!unrecorded;
   const plan: Plan = {
     check: full ? null : [...new Set([...roots, ...unitOnly])].sort(),
     bdd: bdd || server,
-    ui: whole || screens || (roots.size && !server) ? "all" : [...ui].sort(),
-    integration: whole ? "all" : [...integration].sort(),
+    ui: roots.size ? "all" : [...ui].sort(),
+    integration: server ? "all" : [...integration].sort(),
     verify: verify || server,
-    // Narrowed runs still hold every scenario that ran the changed lines, so the report stands.
     coverage: server,
   };
   return plan;

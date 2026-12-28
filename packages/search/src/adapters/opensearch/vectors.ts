@@ -73,10 +73,15 @@ async function ensure(base: string, name: string, dimension: number) {
 }
 
 // Score every requested generation. A distant neighbour may still add a post to a top conversation.
-export async function vectorScores(base: string, space: Space, vector: number[], ids: string[]) {
+export async function vectorScores(
+  base: string,
+  space: Space,
+  vector: number[],
+  ids: string[],
+  deadline: number,
+) {
   const name = vectorIndexName(space);
   const scores = new Map<string, number>();
-  const deadline = Date.now() + 30000;
   for (let start = 0; start < ids.length; start += 500) {
     if (Date.now() > deadline) throw new DOMException("検索時間を超えました", "TimeoutError");
     const values = ids.slice(start, start + 500);

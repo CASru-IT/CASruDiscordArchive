@@ -26,8 +26,18 @@ export type VectorPorts = {
     dimensions(kind: Kind): number;
   };
   candidateIds(place: SearchPlace, space: Space): Promise<string[]>;
-  candidates(place: SearchPlace, space: Space, ids: string[]): Promise<Candidate[]>;
-  scores(space: Space, vector: number[], ids: string[]): Promise<Map<string, number>>;
+  candidates(
+    place: SearchPlace,
+    space: Space,
+    ids: string[],
+    primary?: string[],
+  ): Promise<Candidate[]>;
+  scores(
+    space: Space,
+    vector: number[],
+    ids: string[],
+    deadline: number,
+  ): Promise<Map<string, number>>;
 };
 export type VectorHit = {
   id: string;
@@ -43,7 +53,7 @@ function compare(a: Post, b: Post) {
   return (
     a.createdAt.getTime() - b.createdAt.getTime() ||
     a.id.length - b.id.length ||
-    a.id.localeCompare(b.id)
+    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
   );
 }
 function rank(
@@ -178,10 +188,13 @@ export async function vectorResults(ports: VectorPorts, criteria: VectorCriteria
     }
     const ids = [...locations.keys()];
     if (!ids.length) return { ok: true, hits: [] };
-    const scores = await ports.scores(space, query, ids);
-    ids.sort(
-      (a, b) => (scores.get(b) ?? -Infinity) - (scores.get(a) ?? -Infinity) || a.localeCompare(b),
-    );
+    const scores = await ports.scores(space, query, ids, deadline);
+    // Verify missing scores first. A live but unscored generation makes the ranking unknown.
+    const scoreOf = (id: string) => {
+      const value = scores.get(id);
+      return value !== undefined && Number.isFinite(value) ? value : Infinity;
+    };
+    ids.sort((a, b) => scoreOf(b) - scoreOf(a) || (a < b ? -1 : a > b ? 1 : 0));
     // Recheck against the archive after scoring. Only the selected groups outlive a batch.
     for (let start = 0; start < ids.length; start += 500) {
       const batch = ids.slice(start, start + 500);
@@ -196,7 +209,18 @@ export async function vectorResults(ports: VectorPorts, criteria: VectorCriteria
       }
       for (const [place, subset] of groups) {
         if (Date.now() > deadline) return { ok: false, code: "timeout" };
-        for (const unit of await ports.candidates(place, space, subset)) {
+        const primary =
+          chosen.length === limit
+            ? chosen
+                .filter(
+                  ({ hit }) =>
+                    hit.posts[0]?.guildId === place.guildId &&
+                    hit.posts[0]?.channelId === place.channelId,
+                )
+                .flatMap((r) => [...r.primary])
+            : undefined;
+        if (primary?.length === 0) continue;
+        for (const unit of await ports.candidates(place, space, subset, primary)) {
           if (locations.get(unit.id) !== place) continue;
           const score = scores.get(unit.id);
           if (score === undefined || !Number.isFinite(score))
@@ -210,6 +234,7 @@ export async function vectorResults(ports: VectorPorts, criteria: VectorCriteria
         if (row) include(chosen, row, limit);
       }
       if (Date.now() > deadline) return { ok: false, code: "timeout" };
+      if (kind === "image" && chosen.length === limit) break;
     }
     return { ok: true, hits: ordered(chosen, order) };
   } catch (e) {

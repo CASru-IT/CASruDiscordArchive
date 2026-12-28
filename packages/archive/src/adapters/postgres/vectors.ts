@@ -228,12 +228,22 @@ async function ready(
   space: Space,
   ids?: string[],
   current = new Map<string, SearchSource>(),
+  primary?: string[],
 ) {
   const units = await tx
     .select()
     .from(vectorUnits)
     .where(
-      and(published(place, space), ids ? sql`${vectorUnits.id} in (${unitIds(ids)})` : undefined),
+      and(
+        published(place, space),
+        ids ? sql`${vectorUnits.id} in (${unitIds(ids)})` : undefined,
+        primary
+          ? sql`${vectorUnits.id} in (
+          select unit_id from vector_refs where role='primary'
+          and message_id in (select jsonb_array_elements_text(${JSON.stringify(primary)}::jsonb))
+        )`
+          : undefined,
+      ),
     );
   const refs = new Map<string, Ref[]>();
   if (!units.length) return [];
@@ -338,11 +348,11 @@ export function vectorStore(db: Database) {
         .where(published(place, space));
       return rows.map((r) => r.id);
     },
-    candidates: (place: Place, space: Space, ids: string[]) =>
+    candidates: (place: Place, space: Space, ids: string[], primary?: string[]) =>
       db.transaction(
         async (tx) => {
           const posts = new Map<string, SearchSource>();
-          const units = await ready(tx, place, space, ids, posts);
+          const units = await ready(tx, place, space, ids, posts, primary);
           return units.map(({ id, refs }) => ({
             id,
             refs: refs.map((ref) => {

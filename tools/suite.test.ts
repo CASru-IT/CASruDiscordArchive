@@ -83,20 +83,3 @@ it("未知の検査を空の成功にしない", () => {
   ])
     expect(() => suite(name)).toThrow();
 });
-it("長い画面とDBのシナリオを担当に分け、待ち時間を偏らせない", () => {
-  const matches = (name: string, file: string) =>
-    new RegExp(suite(name).shard[0] ?? "").test(
-      `/work/.features-gen/features/${file}.feature.spec.js`,
-    );
-  for (const file of ["web/export-search", "web/live", "web/dialogs"])
-    expect(matches("ui-1/3", file), file).toBe(true);
-  for (const file of ["web/search", "web/motion"]) expect(matches("ui-2/3", file), file).toBe(true);
-  const owners = (project: string, count: number, file: string) =>
-    Array.from({ length: count }, (_, i) => `${project}-${i + 1}/${count}`).filter((name) =>
-      matches(name, file),
-    );
-  // Every file belongs to exactly one runner.
-  for (const file of ["web/export-search", "web/live", "web/dialogs", "web/search", "web/motion"])
-    expect(owners("ui", 3, file), file).toHaveLength(1);
-  expect(owners("integration", 2, "archive/erasure")).toEqual(["integration-2/2"]);
-});

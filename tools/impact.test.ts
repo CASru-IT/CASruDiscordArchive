@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { dirname, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, it, vi } from "vitest";
-import { impact, onlyAddsScripts, stepUsers } from "./impact.ts";
+import { declaresHooks, impact, onlyAddsScripts, stepUsers } from "./impact.ts";
 import { complete, parseSelection, planned, work } from "./suite.ts";
 
 const manifest = {
@@ -22,6 +22,8 @@ it("コマンドの追加だけを開発専用とし、既に動くものを変�
     json({}, { devDependencies: {} }),
     json({ postinstall: "node x.js" }),
     json({ prepare: "node x.js" }),
+    json({ dependencies: "node x.js" }),
+    json({ "pnpm:devPreinstall": "node x.js" }),
     json({ pretest: "node x.js" }),
     json({ "postdev:up": "node x.js" }),
     "{",
@@ -221,4 +223,21 @@ it("単体テストだけの変更はそのワークスペースの検査にと�
 it("画面の土台の変更はソースと同じ担当を選ぶ", () => {
   for (const file of ["apps/web/index.html", "apps/web/vite.config.ts", "apps/web/public/a.svg"])
     expect(planned(impact([file])), file).toEqual(["check", "ui-1/3", "ui-2/3", "ui-3/3"]);
+});
+
+it("手順ファイルのフックや別の定義の入口は、全シナリオに効くものとして扱う", () => {
+  const step = "features/web/search.steps.ts";
+  for (const source of [
+    "const { Before } = createBdd(test);",
+    "const { After: cleanup } = createBdd(test);",
+    "Before(async () => {});",
+    "AfterAll(async () => {});",
+    "export const { Given } = createBdd(other);",
+  ])
+    expect(declaresHooks(step, source), source).toBe(true);
+  expect(declaresHooks(step, 'Then("保存の前後を比べる", async () => {});')).toBe(false);
+  // The one shared entry only hands out step definitions.
+  expect(declaresHooks("features/fixtures.ts", readFileSync("features/fixtures.ts", "utf8"))).toBe(
+    false,
+  );
 });

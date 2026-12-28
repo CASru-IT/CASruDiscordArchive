@@ -54,6 +54,7 @@ import {
   ok,
   reactionDetail,
   rule,
+  vectorProgress,
 } from "./schemas.js";
 
 export { createExportService } from "./export-service.js";
@@ -64,6 +65,11 @@ const capacityStatus = t.Object({
   level: t.Union([t.Literal("normal"), t.Literal("warning"), t.Literal("text"), t.Literal("stop")]),
 });
 type Runtime = {
+  vectorJobs: {
+    request: (input: JobRequest) => Promise<Receipt | "limited">;
+    resume: (id: string) => Promise<Resume | "limited">;
+    list: () => Promise<Static<typeof vectorProgress>>;
+  };
   capacity: () => Static<typeof capacityStatus>;
   searchPosts: import("@casru/search").SearchService["page"];
   searchAuthors: (
@@ -360,6 +366,45 @@ export async function buildApp(runtime?: Runtime) {
   );
   app.get("/api/capture-gaps", { schema: { response: { 200: gapList, ...authErrors } } }, () =>
     getRuntime().listGaps(),
+  );
+  app.get(
+    "/api/vector-jobs",
+    { schema: { response: { 200: vectorProgress, ...authErrors } } },
+    () => getRuntime().vectorJobs.list(),
+  );
+  const accepted = { 202: t.Object({ id: jobId }), 400: ok, 409: ok, 503: ok, ...authErrors };
+  app.post(
+    "/api/vector-jobs",
+    {
+      bodyLimit: 1024 * 1024,
+      schema: { headers: writeHeaders, body: jobRequest, response: { ...accepted, 422: ok } },
+    },
+    async (req, reply) => {
+      const result = await getRuntime().vectorJobs.request(req.body);
+      if (typeof result === "string")
+        return reply
+          .code(result === "limited" ? 503 : result === "conflict" ? 409 : 422)
+          .send({ ok: false });
+      return reply.code(202).send(result);
+    },
+  );
+  app.post(
+    "/api/vector-jobs/:id/resume",
+    {
+      schema: {
+        headers: writeHeaders,
+        params: t.Object({ id: jobId }),
+        response: { ...accepted, 404: ok },
+      },
+    },
+    async (req, reply) => {
+      const result = await getRuntime().vectorJobs.resume(req.params.id);
+      if (typeof result === "string")
+        return reply
+          .code(result === "limited" ? 503 : result === "conflict" ? 409 : 404)
+          .send({ ok: false });
+      return reply.code(202).send(result);
+    },
   );
   app.get("/api/backup-jobs", { schema: { response: { 200: jobProgress, ...authErrors } } }, () =>
     getRuntime().listJobs(),

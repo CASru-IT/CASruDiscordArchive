@@ -72,6 +72,37 @@ async function ensure(base: string, name: string, dimension: number) {
     throw Error("ベクトル索引の定義が異なります");
 }
 
+export async function indexedVectors(base: string, space: Space, ids: string[]) {
+  const present = new Set<string>();
+  if (!ids.length) return present;
+  const name = vectorIndexName(space);
+  await ensure(base, name, space.dimensions);
+  for (let offset = 0; offset < ids.length; offset += 100) {
+    const response = await send(new URL("/" + name + "/_mget", base), "POST", {
+      ids: ids.slice(offset, offset + 100),
+    });
+    if (!response.ok) throw Error("索引を照合できません");
+    const { docs } = (await response.json()) as {
+      docs: {
+        _id: string;
+        found: boolean;
+        error?: unknown;
+        _source?: { erased: boolean; vector: number[] };
+      }[];
+    };
+    for (const doc of docs) {
+      if (doc.error) throw Error("索引を照合できません");
+      if (
+        doc.found &&
+        doc._source?.erased === false &&
+        doc._source.vector?.length === space.dimensions
+      )
+        present.add(doc._id);
+    }
+  }
+  return present;
+}
+
 // A fresh immutable UUID per generation has exactly two external versions.
 // Retain the second as a document: a physical DELETE has a finite conflict window.
 export async function writeVector(base: string, target: Target, vector: number[] | null) {

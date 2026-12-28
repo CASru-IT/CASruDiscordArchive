@@ -1,6 +1,6 @@
 # 生成APIへの接続
 
-Botと管理APIで共有する `@casru/search/generation` の `configuredGeneration()` が、環境変数 `GENERATION_CONFIG_FILE` の指すJSONファイルを読む。ファイルの読み込みだけでは通信しない。現段階で提供するのは接続用の関数まで。呼び出すジョブと検索は後続で接続する。通常検索・バックアップの起動設定や既定のComposeネットワークは変わらない。
+Botと管理APIで共有する `@casru/search/generation` の `configuredGeneration()` が、環境変数 `GENERATION_CONFIG_FILE` の指すJSONファイルを読む。ファイルの読み込みだけでは通信しない。Botが[手動構築](vector-jobs.md)で利用する。通常検索・バックアップの起動設定や既定のComposeネットワークは変わらない。
 
 ## 設定例
 

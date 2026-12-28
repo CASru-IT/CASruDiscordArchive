@@ -155,6 +155,13 @@
       "when": 1798416745847,
       "tag": "0021_vector_units",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798419018498,
+      "tag": "0022_vector_jobs",
+      "breakpoints": true
     }
   ]
 }

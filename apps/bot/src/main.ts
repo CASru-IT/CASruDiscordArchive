@@ -10,6 +10,7 @@ import {
   readForIndex,
   recoverFiles,
   retryIndex,
+  vectorJobs,
   vectorStore,
 } from "@casru/archive/postgres";
 import { capacityReader, volume } from "@casru/archive/volume";
@@ -24,6 +25,7 @@ import {
   readGuild,
 } from "@casru/scope/postgres";
 import { indexStep, startIndexing } from "@casru/search";
+import { configuredGeneration, runVectorJob } from "@casru/search/generation";
 import {
   ensureIndex,
   indexGeneration,
@@ -114,6 +116,20 @@ async function removeVectors(url: string) {
   if (!stopping) setTimeout(() => removeVectors(url), delay).unref();
 }
 if (searchUrl) void removeVectors(searchUrl);
+const builds = vectorJobs(
+  db,
+  () => listGuilds(db),
+  () => !stopping && capacity().level === "normal",
+);
+async function buildVectors() {
+  try {
+    await runVectorJob(builds, vectorStore(db), storage, searchUrl, configuredGeneration);
+  } catch {
+    console.error("ベクトル構築の状態を確認できません");
+  }
+  if (!stopping) setTimeout(buildVectors, 3000).unref();
+}
+void buildVectors();
 const stopIndexing = searchUrl
   ? startIndexing(
       indexStep({

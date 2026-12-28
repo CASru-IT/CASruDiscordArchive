@@ -119,6 +119,9 @@ try {
   assert.equal((await store.related(a.id)).length, 0);
   assert.equal((await sql`select id from vector_units where caption is not null`).length, 0);
   assert.equal(await store.publish(delayed.id), false);
+  // A delayed registration can land before the deletion reaches OpenSearch.
+  await writeVector(base, delayed, [1, 0, 0]);
+  assert.equal((await read(delayed)).erased, false);
   await assert.rejects(
     store.flush(async () => {
       throw Error("索引停止");
@@ -136,10 +139,51 @@ try {
   assert(await store.publish(replacement.id));
   await store.flush((row) => writeVector(base, row, null));
   for (const row of [...old, delayed]) {
+    await writeVector(base, row, null);
     await assert.rejects(writeVector(base, row, [1, 0, 0]));
     assert.deepEqual(await read(row), { erased: true });
   }
   assert.deepEqual((await read(replacement)).vector, [0, 0, 1]);
+  const absent = await store.stage({ ...talk, profile: "d".repeat(64), refs: [ref(b), ref(c)] });
+  assert(absent);
+  const retry = await store.stage({ ...talk, refs: [ref(c), ref(d)] });
+  assert(retry);
+  await store.retire([absent.id, retry.id]);
+  await assert.rejects(
+    store.flush(async (row) => {
+      if (row.id === retry.id) throw Error("1件だけ失敗");
+      await writeVector(base, row, null);
+    }, 30),
+  );
+  assert.deepEqual(await read(absent), { erased: true });
+  assert.equal(
+    await store.flush((row) => writeVector(base, row, null)),
+    0,
+    "失敗した行だけ次の処理から外す",
+  );
+  await sql`update vector_removals set next_attempt=now() where id=${retry.id}`;
+  assert.equal(await store.flush((row) => writeVector(base, row, null)), 1);
+  assert.deepEqual(await read(retry), { erased: true });
+  const wrong = { ...retry, profile: "e".repeat(64) };
+  const created = await fetch(base + "/" + vectorIndexName(wrong), {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      settings: { "index.knn": true },
+      mappings: {
+        properties: {
+          vector: {
+            type: "knn_vector",
+            dimension: 3,
+            method: { name: "hnsw", engine: "faiss", space_type: "cosinesimil" },
+          },
+          erased: { type: "keyword" },
+        },
+      },
+    }),
+  });
+  assert(created.ok);
+  await assert.rejects(writeVector(base, wrong, null), /定義/);
   await sql`update message_revisions set content='補完' where message_id=${fresh.id} and revision=${fresh.current}`;
   assert.equal((await store.ready(place, image)).length, 0);
   await erase(db, disk, place.guildId, place.channelId, fresh.id, true);

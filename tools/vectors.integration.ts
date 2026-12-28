@@ -99,7 +99,8 @@ try {
     refs: [ref(b), ref(d), { source: a, role: "reply" }],
   });
   assert(delayed);
-  const unrelated = await store.stage({ ...talk, refs: [ref(c), ref(d)] });
+  // The third conversation has primary posts d,c. Use b,c so these overlap by half.
+  const unrelated = await store.stage({ ...talk, refs: [ref(b), ref(c)] });
   assert(unrelated);
   await writeVector(base, unrelated, [0, 1, 0]);
   assert(await store.publish(unrelated.id));
@@ -139,6 +140,7 @@ try {
   );
   assert.equal((await results("image"))[0]?.attachmentId, "1");
   await save({ ...place, id: a.id, kind: "delete" });
+  assert((await results("image"))[0]?.posts[0]?.deletedAt);
   assert.equal((await store.ready(place, image))[0]?.caption, "合成画像の説明");
   assert((await store.sources(place))[0]?.deletedAt);
   await erase(db, disk, place.guildId, place.channelId, a.id, false);

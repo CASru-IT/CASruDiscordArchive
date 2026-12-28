@@ -181,8 +181,8 @@ it("試験の管理用パスワードは0000で、データベースは推測で
   expect(readFileSync(join(input.runtime, "db_password"), "utf8").length).toBeGreaterThan(20);
 });
 
-// The Discord override is also the production one, so only the trial may accept a short password.
-it("短い管理用パスワードを受け付ける指定は、試験の起動だけが重ねる定義に置く", () => {
+// The Discord override is also the production one, so keep short passwords out of it.
+it("短い管理用パスワードを受け付ける指定は、本番と共有しないローカル用の定義に置く", () => {
   const { args } = composeCall("up", "casru-x-trial", "/runtime", "100");
   expect(args.filter((arg) => arg.endsWith(".yaml")).map((arg) => basename(arg))).toEqual([
     "compose.yaml",

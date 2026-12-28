@@ -3,6 +3,7 @@ import type { Database, Transaction } from "@casru/db";
 import { type Selection, searchScope } from "@casru/scope";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { vectorJobsTable as jobs, messages } from "./schema.js";
+import { claimScan, scanBusy, scanCandidate, vectorSettings } from "./vector-updates.js";
 
 type Request = { requestId: string; selection: Selection[]; limit: number | null };
 type Job = typeof jobs.$inferSelect;
@@ -15,6 +16,7 @@ export function vectorJobs(
 ) {
   return {
     allowed,
+    ...vectorSettings(db, guilds),
     async request(input: Request) {
       const id = input.requestId;
       const signature = createHash("sha256")
@@ -110,14 +112,16 @@ export function vectorJobs(
           .where(eq(jobs.state, "queued"))
           .orderBy(jobs.requestedAt)
           .limit(1);
-        if (!candidate) return;
+        const scan = candidate ? undefined : await scanCandidate(tx);
+        if (!candidate && !scan) return;
         await tx.execute(sql`select pg_advisory_xact_lock(220,1)`);
         const [busy] = await tx
           .select({ id: jobs.id })
           .from(jobs)
           .where(sql`${jobs.state}='running' and ${jobs.expires}>clock_timestamp()`)
           .limit(1);
-        if (busy) return;
+        if (busy || (await scanBusy(tx))) return;
+        if (!candidate) return scan ? claimScan(db, tx, scan.id) : undefined;
         const token = randomUUID();
         const [job] = await tx
           .update(jobs)

@@ -54,6 +54,8 @@ import {
   ok,
   reactionDetail,
   rule,
+  updateRequest,
+  updateStatus,
   vectorProgress,
 } from "./schemas.js";
 
@@ -66,6 +68,8 @@ const capacityStatus = t.Object({
 });
 type Runtime = {
   vectorJobs: {
+    configure: (input: Static<typeof updateRequest>) => Promise<boolean>;
+    updates: () => Promise<Static<typeof updateStatus>>;
     request: (input: JobRequest) => Promise<Receipt | "limited">;
     resume: (id: string) => Promise<Resume | "limited">;
     list: () => Promise<Static<typeof vectorProgress>>;
@@ -366,6 +370,25 @@ export async function buildApp(runtime?: Runtime) {
   );
   app.get("/api/capture-gaps", { schema: { response: { 200: gapList, ...authErrors } } }, () =>
     getRuntime().listGaps(),
+  );
+  app.get(
+    "/api/vector-updates",
+    { schema: { response: { 200: updateStatus, ...authErrors } } },
+    () => getRuntime().vectorJobs.updates(),
+  );
+  app.put(
+    "/api/vector-updates",
+    {
+      schema: {
+        body: updateRequest,
+        headers: writeHeaders,
+        response: { 200: ok, 400: ok, 422: ok, ...authErrors },
+      },
+    },
+    async (req, reply) => {
+      const updated = await getRuntime().vectorJobs.configure(req.body);
+      return reply.code(updated ? 200 : 422).send({ ok: updated });
+    },
   );
   app.get(
     "/api/vector-jobs",

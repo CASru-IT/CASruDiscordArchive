@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Database, Transaction } from "@casru/db";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import {
   copyFile,
   type IncomingFile,
@@ -97,6 +97,15 @@ export async function completeFiles(
         .where(pending)
         .returning({ id: files.id });
       if (!changed.length) return false;
+      await tx
+        .update(messages)
+        .set({ inputAt: sql`clock_timestamp()` })
+        .where(
+          and(
+            eq(messages.id, messageId),
+            sql`exists(select 1 from ${links} where ${links.messageId}=${messageId} and ${links.fileId}=${file.id} and ${links.revision}=${messages.current})`,
+          ),
+        );
       if (status !== "saved") await tx.insert(cleanup).values({ key }).onConflictDoNothing();
       await tx.insert(outbox).values({ id: messageId });
       return true;

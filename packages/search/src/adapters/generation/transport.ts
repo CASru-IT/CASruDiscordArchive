@@ -1,4 +1,4 @@
-type Failure = "unconfigured" | "invalid" | "unavailable" | "limit";
+type Failure = "unconfigured" | "invalid" | "unavailable" | "limit" | "timeout";
 export class GenerationError extends Error {
   readonly code: Failure;
   constructor(code: Failure) {
@@ -55,6 +55,8 @@ export async function post(
     return result;
   } catch (error) {
     if (error instanceof GenerationError) throw error;
+    if (error instanceof Error && error.name === "TimeoutError")
+      throw new GenerationError("timeout");
     throw new GenerationError("unavailable");
   }
 }

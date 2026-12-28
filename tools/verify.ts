@@ -118,7 +118,9 @@ export async function verify() {
     const cookie = session.headers.get("set-cookie")?.split(";")[0]?.split("=")[1];
     assert.ok(cookie);
     for (const url of [firstUrl, secondUrl]) {
-      const headers = { cookie: `casru_session_${new URL(url).port}=${cookie}` };
+      const headers: { cookie: string } = {
+        cookie: `casru_session_${new URL(url).port}=${cookie}`,
+      };
       const response = await fetch(`${url}/api/guilds`, { headers });
       assert.equal(response.status, url === firstUrl ? 200 : 401);
     }

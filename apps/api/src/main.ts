@@ -21,6 +21,7 @@ import {
   searchAuthors,
   setPolicy,
   timeline,
+  vectorJobs,
 } from "@casru/archive/postgres";
 import { capacityReader, volume } from "@casru/archive/volume";
 import { createZipper } from "@casru/archive/zip";
@@ -99,6 +100,11 @@ const count = () => {
 };
 await sql.listen("archive_changes", count, count);
 const app = await buildApp({
+  vectorJobs: vectorJobs(
+    db,
+    () => listGuilds(db),
+    () => capacity().level === "normal",
+  ),
   capacity,
   changes: () => `${boot}:${changed}`,
   searchPosts: search.page,

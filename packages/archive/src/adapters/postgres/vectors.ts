@@ -7,6 +7,7 @@ import {
   links,
   messages,
   revisions,
+  vectorCaptions,
   vectorRefs,
   vectorRemovals,
   vectorUnits,
@@ -22,6 +23,7 @@ type Ref = typeof vectorRefs.$inferSelect;
 type Target = Space & { id: string };
 export type VectorSource = Awaited<ReturnType<typeof sources>>[number];
 export type VectorPlan = Space & {
+  inputHash?: string;
   refs: { source: VectorSource; role: Ref["role"]; attachmentId?: string }[];
   caption?: string;
   captionProfile?: string;
@@ -171,6 +173,7 @@ async function stage(tx: Transaction, plan: VectorPlan) {
       dimensions: plan.dimensions,
       caption: plan.caption ?? null,
       captionProfile: plan.captionProfile ?? null,
+      inputHash: plan.inputHash ?? null,
     })
     .returning();
   if (!row) throw Error("生成物を登録できません");
@@ -238,12 +241,80 @@ async function ready(tx: Transaction, place: Place, space: Space, ids?: string[]
 }
 
 export function vectorStore(db: Database) {
+  type Guard = (tx: Transaction) => Promise<void>;
+  function guarded<T>(work: (tx: Transaction) => Promise<T>, guard?: Guard) {
+    return db.transaction(async (tx) => {
+      const result = await work(tx);
+      await guard?.(tx);
+      return result;
+    });
+  }
   return {
     sources: (place: Place, ids?: string[]) => sources(db, place, ids),
     related: (id: string) => related(db, id),
-    stage: (plan: VectorPlan) => db.transaction((tx) => stage(tx, plan)),
-    publish: (id: string) => db.transaction((tx) => publish(tx, id)),
-    retire: (ids: string[]) => db.transaction((tx) => retireVectors(tx, ids)),
+    stage: (plan: VectorPlan, guard?: Guard) => guarded((tx) => stage(tx, plan), guard),
+    publish: (id: string, guard?: Guard) => guarded((tx) => publish(tx, id), guard),
+    retire: (ids: string[], guard?: Guard) => guarded((tx) => retireVectors(tx, ids), guard),
+    inventory: (place: Place & { upper: string }) =>
+      db
+        .select({
+          id: vectorUnits.id,
+          ready: vectorUnits.ready,
+          profile: vectorUnits.profile,
+          kind: vectorUnits.kind,
+        })
+        .from(vectorUnits)
+        .where(
+          and(
+            eq(vectorUnits.guildId, place.guildId),
+            eq(vectorUnits.channelId, place.channelId),
+            sql`not exists (select 1 from vector_refs r where r.unit_id=${vectorUnits.id}
+            and r.message_id::numeric > ${place.upper}::numeric)`,
+          ),
+        ),
+    async captions(place: Place, profile: string) {
+      return (
+        await db
+          .select({ entry: vectorCaptions })
+          .from(vectorCaptions)
+          .innerJoin(messages, eq(messages.id, vectorCaptions.messageId))
+          .where(
+            and(visible(db, place.guildId, place.channelId), eq(vectorCaptions.profile, profile)),
+          )
+      ).map((row) => row.entry);
+    },
+    saveCaption(
+      source: VectorSource,
+      attachmentId: string,
+      profile: string,
+      caption: string,
+      guard: Guard,
+    ) {
+      return guarded(async (tx) => {
+        await lock(tx, source.id);
+        const [current] = await sources(tx, source, [source.id]);
+        if (
+          current?.fingerprint !== source.fingerprint ||
+          !current.attachments.some((a) => a.id === attachmentId && a.status === "saved" && a.key)
+        )
+          return false;
+        const entry = {
+          messageId: source.id,
+          attachmentId,
+          fingerprint: source.fingerprint,
+          profile,
+          caption,
+        };
+        await tx
+          .insert(vectorCaptions)
+          .values(entry)
+          .onConflictDoUpdate({
+            target: [vectorCaptions.messageId, vectorCaptions.attachmentId],
+            set: entry,
+          });
+        return true;
+      }, guard);
+    },
     ready: (place: Place, space: Space, ids?: string[]) =>
       db.transaction((tx) => ready(tx, place, space, ids), {
         isolationLevel: "repeatable read",

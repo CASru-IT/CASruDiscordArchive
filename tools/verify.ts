@@ -51,6 +51,7 @@ export async function verify() {
       "files",
       "erasure",
       "vectors",
+      "vector-jobs",
       "search",
       "export",
     ])

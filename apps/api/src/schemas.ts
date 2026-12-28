@@ -73,6 +73,25 @@ export const jobProgress = t.Array(
     ),
   }),
 );
+export const vectorProgress = t.Array(
+  t.Object({
+    id: jobId,
+    requestedAt: t.String(),
+    limit: jobRequest.properties.limit,
+    state: jobProgress.items.properties.state,
+    reason: nullable,
+    targets: t.Array(
+      t.Object({
+        guildId: id,
+        channelId: id,
+        done: t.Boolean(),
+        generated: count,
+        missing: count,
+        reasons: t.Array(t.String()),
+      }),
+    ),
+  }),
+);
 export const guildPath = t.Object({ guildId: id });
 export const nodePath = t.Object({ guildId: id, channelId: id });
 export const gapList = t.Array(

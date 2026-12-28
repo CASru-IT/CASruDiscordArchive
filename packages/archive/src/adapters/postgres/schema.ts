@@ -212,6 +212,7 @@ export const vectorUnits = pgTable(
     dimensions: integer().notNull(),
     caption: text(),
     captionProfile: text("caption_profile"),
+    inputHash: text("input_hash"),
     ready: boolean().notNull().default(false),
   },
   (t) => [index("vector_place").on(t.guildId, t.channelId, t.kind, t.profile)],
@@ -250,4 +251,44 @@ export const vectorRemovals = pgTable(
     next: timestamp("next_attempt", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("vector_retry").on(t.next)],
+);
+
+export type BuildTarget = {
+  guildId: string;
+  channelId: string;
+  upper: string;
+  selected?: string[];
+  done: boolean;
+  generated: number;
+  missing: number;
+  reasons: string[];
+};
+export const vectorJobsTable = pgTable(
+  "vector_jobs",
+  {
+    id: uuid().primaryKey(),
+    signature: text().notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+    limit: bigint({ mode: "number" }),
+    targets: jsonb().$type<BuildTarget[]>().notNull(),
+    state: text().$type<"queued" | "running" | "completed" | "partial" | "interrupted">().notNull(),
+    reason: text(),
+    token: uuid(),
+    expires: timestamp({ withTimezone: true }),
+  },
+  (t) => [index("vector_queue").on(t.state, t.requestedAt)],
+);
+
+export const vectorCaptions = pgTable(
+  "vector_captions",
+  {
+    messageId: text("message_id")
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    attachmentId: text("attachment_id").notNull(),
+    fingerprint: text().notNull(),
+    profile: text().notNull(),
+    caption: text().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.messageId, t.attachmentId] })],
 );

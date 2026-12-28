@@ -38,10 +38,12 @@ const save = (i: number) =>
         id: String(9530 + i),
         kind: "create",
         author: "合成",
-        createdAt: new Date(1700000000000 + i * 1000 + (i >= 24 ? 172800000 : 0)).toISOString(),
-        content: "投稿" + i,
+        createdAt: new Date(
+          1700000000000 + i * 1000 + (i >= 26 ? 345600000 : i >= 24 ? 172800000 : 0),
+        ).toISOString(),
+        content: i >= 26 ? "" : "投稿" + i,
         reference: i === 24 ? { kind: "reply", id: "9553" } : null,
-        attachments: [1, 23, 25].includes(i)
+        attachments: [1, 23, 25, 26, 27].includes(i)
           ? (i === 1 ? [1, 2, 3, 4] : [i]).map((n) => ({
               id: String(n),
               name: n + ".png",
@@ -285,6 +287,16 @@ try {
     },
   }));
   assert.equal((await progress(edited))?.reason, "changed");
+  // Temporarily removing the caption endpoint must not retire a valid image-only conversation.
+  for (const n of [26, 27]) await archive.completeFiles(db, disk, (await save(n)).transfers);
+  await partialRun(isolated);
+  const photoTalk = { ...talk, profile: generation(isolated).profile("conversation") };
+  const pair = (await store.ready(place, photoTalk)).find((u) =>
+    u.refs.some((r) => r.messageId === "9556"),
+  );
+  assert(pair);
+  await partialRun(noCaption);
+  assert.equal((await store.ready(place, photoTalk, [pair.id])).length, 1);
   console.log("OK: manual vector jobs, partial repair, index loss, leases and erasure");
 } finally {
   await sql.end({ timeout: 2 });

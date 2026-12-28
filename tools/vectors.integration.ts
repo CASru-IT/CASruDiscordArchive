@@ -9,7 +9,9 @@ import {
 } from "@casru/archive/postgres";
 import { volume } from "@casru/archive/volume";
 import { connect } from "@casru/db";
-import { discover, enable, readGuild } from "@casru/scope/postgres";
+import { discover, enable, listGuilds, readGuild } from "@casru/scope/postgres";
+import { vectorResults } from "@casru/search";
+import * as index from "@casru/search/opensearch";
 import { vectorIndexName, writeVector } from "@casru/search/opensearch";
 
 if (process.env.APP_ENV !== "verify") throw Error("隔離環境専用");
@@ -107,10 +109,44 @@ try {
   assert.notEqual(vectorIndexName(image), vectorIndexName(talk));
   assert.notEqual(vectorIndexName(image), vectorIndexName({ ...image, profile: "b".repeat(64) }));
   assert.equal((await store.related(a.id)).length, 5);
+  async function results(kind: "conversation" | "image") {
+    const result = await vectorResults(
+      {
+        guilds: () => listGuilds(db),
+        model: {
+          profile: () => profile,
+          dimensions: () => dimensions,
+          query: async () => [1, 0, 0],
+        },
+        candidates: store.candidates,
+        scores: (space, query, ids) => index.vectorScores(base, space, query, ids),
+      },
+      {
+        scope: { selection: [{ guildId: place.guildId, nodeId: place.channelId }] },
+        kind,
+        text: "海",
+      },
+    );
+    assert(result.ok);
+    return result.hits;
+  }
+  const ranked = await results("conversation");
+  assert.equal(ranked.length, 4);
+  assert.equal(ranked.at(-1)?.id, unrelated.id);
+  assert.deepEqual(
+    (await results("conversation")).map((h) => h.id),
+    ranked.map((h) => h.id),
+  );
+  assert.equal((await results("image"))[0]?.attachmentId, "1");
   await save({ ...place, id: a.id, kind: "delete" });
   assert.equal((await store.ready(place, image))[0]?.caption, "合成画像の説明");
   assert((await store.sources(place))[0]?.deletedAt);
   await erase(db, disk, place.guildId, place.channelId, a.id, false);
+  assert.deepEqual(
+    (await results("conversation")).map((h) => h.id),
+    [unrelated.id],
+  );
+  assert.deepEqual(await results("image"), []);
   assert.equal((await store.ready(place, image)).length, 0);
   assert.deepEqual(
     (await store.ready(place, talk)).map((x) => x.id),

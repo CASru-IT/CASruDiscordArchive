@@ -62,7 +62,7 @@
   transform: translateX(-100%);
   pointer-events: none;
 }
-.management-content[data-mode="settings"] .manual,
+.management-content[data-mode="settings"] :is(.manual, .vectors),
 .export[aria-hidden="true"] {
   transform: translateX(100%);
 }
@@ -72,7 +72,7 @@
 .management-content[data-mode="export"] .management-pane:first-child {
   transform: translateX(-200%);
 }
-.manual section {
+:is(.manual, .vectors) section {
   padding: 17px 16px;
 }
 .target-row {
@@ -157,7 +157,7 @@
 .report-heading,
 .job-line,
 .report .summary,
-.manual .action {
+:is(.manual, .vectors) .action {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -167,35 +167,35 @@
   min-height: 27px;
   font-size: var(--control-size);
 }
-:is(.manual, .export) .subtle {
+:is(.manual, .vectors, .export) .subtle {
   font-size: var(--caption-size);
   color: #a8a8ac;
   padding: 5px;
   border-radius: 6px;
 }
-:is(.manual, .export) .subtle:disabled {
+:is(.manual, .vectors, .export) .subtle:disabled {
   opacity: 0.4;
 }
-:is(.manual, .export) .subtle:enabled:hover,
-.manual .action:where(:hover) {
+:is(.manual, .vectors, .export) .subtle:enabled:hover,
+:is(.manual, .vectors) .action:where(:hover) {
   color: #eee;
   background: #161618;
 }
-.manual fieldset {
+:is(.manual, .vectors) fieldset {
   margin: 12px 0 0;
 }
-.manual .choice {
+:is(.manual, .vectors) .choice {
   padding: 8px 10px;
 }
-.manual .text-field {
+:is(.manual, .vectors) .text-field {
   margin: 13px 3px 1px;
   gap: 6px;
 }
-.manual .primary {
+:is(.manual, .vectors) .primary {
   margin-top: 13px;
   width: 100%;
 }
-.manual .report-heading h3 {
+:is(.manual, .vectors) .report-heading h3 {
   margin: 0;
 }
 .report {
@@ -346,7 +346,7 @@
   opacity: 0.5;
 }
 
-.manual .target-progress {
+:is(.manual, .vectors) .target-progress {
   padding: 0;
   border: 0;
 }

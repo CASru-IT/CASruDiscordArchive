@@ -120,7 +120,7 @@ export function VectorPanel() {
   const [visited, setVisited] = useState(false);
   if (v.active && !visited) setVisited(true);
   return (
-    <div className="management-pane manual vectors" aria-hidden={!v.active} inert={!v.active}>
+    <div className="management-pane vectors" aria-hidden={!v.active} inert={!v.active}>
       {visited && <VectorControls />}
     </div>
   );

@@ -25,7 +25,8 @@ export type VectorPorts = {
     profile(kind: Kind): string;
     dimensions(kind: Kind): number;
   };
-  candidates(place: SearchPlace, space: Space, ids?: string[]): Promise<Candidate[]>;
+  candidateIds(place: SearchPlace, space: Space): Promise<string[]>;
+  candidates(place: SearchPlace, space: Space, ids: string[]): Promise<Candidate[]>;
   scores(space: Space, vector: number[], ids: string[]): Promise<Map<string, number>>;
 };
 export type VectorHit = {
@@ -112,31 +113,28 @@ function overlap(a: Set<string>, b: Set<string>) {
   for (const id of a) if (b.has(id)) shared++;
   return shared * 2 > Math.max(a.size, b.size);
 }
-function group(rows: Ranked[], limit: number, order: VectorCriteria["order"]) {
-  const chosen: Ranked[] = [];
-  const images = new Set<string>();
-  rows.sort(
-    ({ hit: a }, { hit: b }) =>
-      b.score - a.score || b.at.getTime() - a.at.getTime() || a.id.localeCompare(b.id),
-  );
-  for (const row of rows) {
-    const { hit } = row;
-    if (hit.attachmentId) {
-      const key = hit.posts[0]?.id + "/" + hit.attachmentId;
-      if (images.has(key)) continue;
-      images.add(key);
-    } else {
-      // Compare with the original window only. Adding context must never extend the merge boundary.
-      const match = chosen.find((other) => overlap(row.primary, other.primary));
-      if (match) {
-        const all = new Map([...match.hit.posts, ...hit.posts].map((p) => [p.id, p]));
-        match.hit.posts = [...all.values()].sort(compare);
-        if (hit.at > match.hit.at) match.hit.at = hit.at;
-        continue;
-      }
+function include(chosen: Ranked[], row: Ranked, limit: number) {
+  const { hit } = row;
+  if (hit.attachmentId) {
+    if (
+      chosen.some(
+        ({ hit: h }) => h.attachmentId === hit.attachmentId && h.posts[0]?.id === hit.posts[0]?.id,
+      )
+    )
+      return;
+  } else {
+    // Compare with the original window only. Adding context must never extend the merge boundary.
+    const match = chosen.find((other) => overlap(row.primary, other.primary));
+    if (match) {
+      const all = new Map([...match.hit.posts, ...hit.posts].map((p) => [p.id, p]));
+      match.hit.posts = [...all.values()].sort(compare);
+      if (hit.at > match.hit.at) match.hit.at = hit.at;
+      return;
     }
-    if (chosen.length < limit) chosen.push(row);
   }
+  if (chosen.length < limit) chosen.push(row);
+}
+function ordered(chosen: Ranked[], order: VectorCriteria["order"]) {
   const hits = chosen.map((r) => r.hit);
   if (order === "newest" || order === "oldest")
     hits.sort((a, b) => (order === "oldest" ? 1 : -1) * (a.at.getTime() - b.at.getTime()));
@@ -171,34 +169,49 @@ export async function vectorResults(ports: VectorPorts, criteria: VectorCriteria
     const model = ports.model;
     const space = { kind, profile: model.profile(kind), dimensions: model.dimensions(kind) };
     const query = await model.query(kind, criteria.text);
-    const rows: Ranked[] = [];
+    const chosen: Ranked[] = [];
     const deadline = Date.now() + 30000;
-    const batches = [];
+    const locations = new Map<string, SearchPlace>();
     for (const place of places) {
-      const ids = (await ports.candidates(place, space)).map((u) => u.id);
-      if (ids.length) batches.push({ place, ids });
+      for (const id of await ports.candidateIds(place, space)) locations.set(id, place);
       if (Date.now() > deadline) return { ok: false, code: "timeout" };
     }
-    if (!batches.length) return { ok: true, hits: [] };
-    const scores = await ports.scores(
-      space,
-      query,
-      batches.flatMap((b) => b.ids),
+    const ids = [...locations.keys()];
+    if (!ids.length) return { ok: true, hits: [] };
+    const scores = await ports.scores(space, query, ids);
+    ids.sort(
+      (a, b) => (scores.get(b) ?? -Infinity) - (scores.get(a) ?? -Infinity) || a.localeCompare(b),
     );
-    for (const { place, ids } of batches) {
-      // Re-read immutable generation IDs after the external call to drop edits and erasures.
-      const requested = new Set(ids);
-      for (const unit of await ports.candidates(place, space, ids)) {
-        if (!requested.has(unit.id)) continue;
-        const score = scores.get(unit.id);
-        if (score === undefined || !Number.isFinite(score))
-          return { ok: false, code: "unavailable" };
-        if (Date.now() > deadline) return { ok: false, code: "timeout" };
-        const row = rank(unit, place, kind, filter?.condition, score, deadline);
-        if (row) rows.push(row);
+    // Recheck against the archive after scoring. Only the selected groups outlive a batch.
+    for (let start = 0; start < ids.length; start += 500) {
+      const batch = ids.slice(start, start + 500);
+      const rows = new Map<string, Ranked>();
+      const groups = new Map<SearchPlace, string[]>();
+      for (const id of batch) {
+        const place = locations.get(id);
+        if (!place) continue;
+        const subset = groups.get(place) ?? [];
+        subset.push(id);
+        groups.set(place, subset);
       }
+      for (const [place, subset] of groups) {
+        if (Date.now() > deadline) return { ok: false, code: "timeout" };
+        for (const unit of await ports.candidates(place, space, subset)) {
+          if (locations.get(unit.id) !== place) continue;
+          const score = scores.get(unit.id);
+          if (score === undefined || !Number.isFinite(score))
+            return { ok: false, code: "unavailable" };
+          const row = rank(unit, place, kind, filter?.condition, score, deadline);
+          if (row) rows.set(unit.id, row);
+        }
+      }
+      for (const id of batch) {
+        const row = rows.get(id);
+        if (row) include(chosen, row, limit);
+      }
+      if (Date.now() > deadline) return { ok: false, code: "timeout" };
     }
-    return { ok: true, hits: group(rows, limit, order) };
+    return { ok: true, hits: ordered(chosen, order) };
   } catch (e) {
     return {
       ok: false,

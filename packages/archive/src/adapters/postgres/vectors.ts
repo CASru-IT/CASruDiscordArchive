@@ -211,6 +211,17 @@ async function publish(tx: Transaction, id: string) {
   return rows.length === 1;
 }
 
+function published(place: Place, space: Space) {
+  return and(
+    eq(vectorUnits.guildId, place.guildId),
+    eq(vectorUnits.channelId, place.channelId),
+    eq(vectorUnits.kind, space.kind),
+    eq(vectorUnits.profile, space.profile),
+    eq(vectorUnits.dimensions, space.dimensions),
+    eq(vectorUnits.ready, true),
+  );
+}
+
 async function ready(
   tx: Transaction,
   place: Place,
@@ -222,15 +233,7 @@ async function ready(
     .select()
     .from(vectorUnits)
     .where(
-      and(
-        eq(vectorUnits.guildId, place.guildId),
-        eq(vectorUnits.channelId, place.channelId),
-        eq(vectorUnits.kind, space.kind),
-        eq(vectorUnits.profile, space.profile),
-        eq(vectorUnits.dimensions, space.dimensions),
-        eq(vectorUnits.ready, true),
-        ids ? sql`${vectorUnits.id} in (${unitIds(ids)})` : undefined,
-      ),
+      and(published(place, space), ids ? sql`${vectorUnits.id} in (${unitIds(ids)})` : undefined),
     );
   const refs = new Map<string, Ref[]>();
   if (!units.length) return [];
@@ -328,7 +331,14 @@ export function vectorStore(db: Database) {
         return true;
       }, guard);
     },
-    candidates: (place: Place, space: Space, ids?: string[]) =>
+    async candidateIds(place: Place, space: Space) {
+      const rows = await db
+        .select({ id: vectorUnits.id })
+        .from(vectorUnits)
+        .where(published(place, space));
+      return rows.map((r) => r.id);
+    },
+    candidates: (place: Place, space: Space, ids: string[]) =>
       db.transaction(
         async (tx) => {
           const posts = new Map<string, SearchSource>();

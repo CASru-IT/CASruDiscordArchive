@@ -65,6 +65,7 @@ it("アプリ単独は影響先、共通設定や未知のパスは全体を検�
   });
   // A shared package reaches every screen, scenario and the disposable verification.
   expect(impact(["packages/archive/src/index.ts"])).toMatchObject({
+    check: expect.arrayContaining(["packages/archive", "apps/bot", "apps/web", "apps/api"]),
     ui: "all",
     integration: "all",
     verify: true,

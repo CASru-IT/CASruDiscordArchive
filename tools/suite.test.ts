@@ -91,8 +91,12 @@ it("長い画面とDBのシナリオを担当に分け、待ち時間を偏ら�
   for (const file of ["web/export-search", "web/live", "web/dialogs"])
     expect(matches("ui-1/3", file), file).toBe(true);
   for (const file of ["web/search", "web/motion"]) expect(matches("ui-2/3", file), file).toBe(true);
-  for (const file of ["web/live", "web/dialogs", "web/motion"])
-    expect(matches("ui-3/3", file), file).toBe(false);
-  expect(matches("integration-2/2", "archive/erasure")).toBe(true);
-  expect(matches("integration-1/2", "archive/erasure")).toBe(false);
+  const owners = (project: string, count: number, file: string) =>
+    Array.from({ length: count }, (_, i) => `${project}-${i + 1}/${count}`).filter((name) =>
+      matches(name, file),
+    );
+  // Every file belongs to exactly one runner.
+  for (const file of ["web/export-search", "web/live", "web/dialogs", "web/search", "web/motion"])
+    expect(owners("ui", 3, file), file).toHaveLength(1);
+  expect(owners("integration", 2, "archive/erasure")).toEqual(["integration-2/2"]);
 });

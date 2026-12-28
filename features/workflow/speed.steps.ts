@@ -158,15 +158,8 @@ Then("既存コマンドの変更や依存の追加が混ざる差分は全体�
       pkg.scripts["test:bdd"] = "true";
     },
     (pkg: ReturnType<typeof manifest>) => delete pkg.devDependencies.yaml,
-    // A script named pre... hooks into the command it prefixes.
-    (pkg: ReturnType<typeof manifest>) => delete pkg.scripts.precheck,
-  ]) {
-    const base = before(edit);
-    const head = manifest();
-    const original = JSON.parse(base("package.json") ?? "");
-    if (JSON.stringify(head) === JSON.stringify(original)) continue;
-    expect(await plan(["package.json"], base)).toEqual(planned("all"));
-  }
+  ])
+    expect(await plan(["package.json"], before(edit))).toEqual(planned("all"));
   expect(await plan(["package.json"])).toEqual(planned("all"));
 });
 Then("画面やAPIのソースにも及ぶ差分は必要な担当を足す", async () => {
@@ -205,9 +198,11 @@ Then("呼び出し元を特定できない変更と判定の仕組みの変更�
     "compose.yaml",
     "Dockerfile",
   ]) {
-    const suites = await plan([file]);
-    expect(suites, file).toEqual(expect.arrayContaining(["ui-3/3", "integration-1/2"]));
-    if (file !== "features/fixtures.ts") expect(suites, file).toEqual(planned("all"));
+    // Shared test fixtures reach every scenario but not the disposable verification.
+    const expected = planned("all").filter(
+      (name) => file !== "features/fixtures.ts" || name !== "dev-verify",
+    );
+    expect(await plan([file]), file).toEqual(expected);
   }
 });
 Then("画面や試験だけの変更では記録を取り直さない", async () => {
@@ -218,4 +213,5 @@ Then("画面や試験だけの変更では記録を取り直さない", async ()
   expect(measured(impact(["apps/web/src/main.tsx"]))).toBe(false);
   expect(measured(impact(["features/web/live.feature"]))).toBe(false);
   expect(coverage.if).toContain('"coverage":true');
+  expect(coverage.if).toContain(`== '"all"'`);
 });

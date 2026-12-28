@@ -1,0 +1,141 @@
+import { expect } from "@playwright/test";
+import * as search from "../../packages/search/src/index.js";
+import { Then } from "../fixtures.ts";
+
+const place = { guildId: "1", channelId: "11" };
+const scope = { selection: [{ guildId: "1", nodeId: null }] };
+const range = (start: number, n = 10) => Array.from({ length: n }, (_, i) => start + i);
+function ref(i: number, role: "primary" | "reply" | "image" = "primary", attachmentId?: string) {
+  const createdAt = new Date(Date.UTC(2026, 3, 1, i - 1));
+  return {
+    role,
+    attachmentId,
+    post: {
+      ...place,
+      id: String(i),
+      createdAt,
+      deletedAt: null,
+      author: i === 0 || i === 3 ? "佐藤" : "鈴木",
+      content: "会話",
+      edited: false,
+      files: [
+        { name: "a.png", id: "a", size: 1 },
+        { name: "b.jpg", id: "b", size: 1 },
+      ],
+    },
+  };
+}
+const talk = (id: string, ids: number[], replies: number[] = []) => ({
+  id,
+  refs: [...ids.map((i) => ref(i)), ...replies.map((i) => ref(i, "reply"))],
+});
+function setup(units: ReturnType<typeof talk>[]) {
+  const sent: string[] = [];
+  const removed = new Set<string>();
+  const ports = {
+    guilds: async () => [
+      {
+        id: "1",
+        name: "合成",
+        enabledSince: null,
+        nodes: [
+          {
+            id: "11",
+            kind: "channel" as const,
+            parentId: null,
+            name: "雑談",
+            rule: "exclude" as const,
+            accessible: false,
+          },
+        ],
+      },
+    ],
+    model: {
+      profile: () => "a".repeat(64),
+      dimensions: () => 2,
+      query: async (kind: string, text: string) => {
+        sent.push(kind + ":" + text);
+        return [1, 0];
+      },
+    },
+    candidates: async () => units.filter((u) => !removed.has(u.id)),
+    scores: async () => new Map(units.map((u, i) => [u.id, 1 / (i + 1)])),
+  };
+  const run = (params: Partial<search.VectorCriteria> = {}) =>
+    search.vectorResults(ports, { scope, kind: "conversation", text: "海", ...params });
+  const hits = async (params: Partial<search.VectorCriteria> = {}) => {
+    const result = await run(params);
+    if (!result.ok) throw Error(result.code);
+    return result.hits;
+  };
+  return { run, hits, ports, sent, removed };
+}
+Then("101位の重なる会話で両端を補い、上位2件だけを日時順にできる", async () => {
+  const { hits } = setup([
+    talk("A", range(1)),
+    ...range(0, 99).map((i) => talk(String(i), range(20 + i * 10))),
+    talk("Z", range(2)),
+  ]);
+  for (const order of ["relevance", "oldest", "newest"] as const) {
+    const rows = await hits({ limit: 2, order });
+    expect(rows.map((r) => r.id)).toEqual(order === "newest" ? ["0", "A"] : ["A", "0"]);
+    expect(rows.find((r) => r.id === "A")?.posts.map((p) => p.id)).toEqual(
+      range(1, 11).map(String),
+    );
+  }
+});
+Then("半分の重なりや返信元だけでは統合せず既定で20件に絞る", async () => {
+  const { hits } = setup([
+    talk("A", range(1), [0]),
+    talk("B", range(6), [0]),
+    ...range(0, 22).map((i) => talk(String(i), range(20 + i * 10), [0])),
+  ]);
+  expect((await hits()).map((r) => r.id)).toEqual(["A", "B", ...range(0, 18).map(String)]);
+});
+Then("同じ発言で投稿者と期間を満たす返信元は採用し、別々の発言なら除外する", async () => {
+  const { hits, sent } = setup([talk("X", [1, 2], [0]), talk("Y", [4, 5], [3])]);
+  const rows = await hits({
+    condition: {
+      type: "and",
+      clauses: [
+        { type: "author", value: "佐藤" },
+        { type: "createdAt", from: "2026-04-01T00:00:00Z" },
+      ],
+    },
+  });
+  expect(rows.map((r) => r.posts.map((p) => p.id))).toEqual([["3", "4", "5"]]);
+  expect(sent).toEqual(["conversation:海"]);
+});
+Then("同じ投稿の画像は独立した結果になり拡張子で対象の画像だけを残す", async () => {
+  const { hits, sent } = setup(["a", "b"].map((id) => ({ id, refs: [ref(1, "image", id)] })));
+  expect((await hits({ kind: "image" })).map((r) => r.attachmentId)).toEqual(["a", "b"]);
+  expect(
+    (await hits({ kind: "image", condition: { type: "attachmentExtension", value: "png" } })).map(
+      (r) => r.attachmentId,
+    ),
+  ).toEqual(["a"]);
+  expect(sent).toEqual(["image:海", "image:海"]);
+});
+Then(
+  "採点中に消えた会話を除いて補い、無効な場所なら生成せず、索引障害を該当なしにしない",
+  async () => {
+    const { ports, run, hits, removed, sent } = setup([talk("A", [1, 2]), talk("B", [4, 5])]);
+    expect(await run({ scope: { selection: [] } })).toMatchObject({
+      ok: false,
+      code: "invalid_scope",
+    });
+    expect(sent).toEqual([]);
+    ports.scores = async () => {
+      removed.add("A");
+      return new Map([
+        ["A", 2],
+        ["B", 1],
+      ]);
+    };
+    expect((await hits({ limit: 1 })).map((r) => r.id)).toEqual(["B"]);
+    ports.scores = async () => {
+      throw Error("offline");
+    };
+    expect(await run()).toMatchObject({ ok: false, code: "unavailable" });
+  },
+);

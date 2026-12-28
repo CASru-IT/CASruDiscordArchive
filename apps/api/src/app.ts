@@ -64,6 +64,7 @@ import {
 export { createExportService } from "./export-service.js";
 
 const capacityStatus = t.Object({
+  archiveBytes: t.Union([t.Number(), t.Null()]),
   source: t.Union([t.Literal("db"), t.Literal("attachments"), t.Literal("search")]),
   used: t.Union([t.Number(), t.Null()]),
   level: t.Union([t.Literal("normal"), t.Literal("warning"), t.Literal("text"), t.Literal("stop")]),

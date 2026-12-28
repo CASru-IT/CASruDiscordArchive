@@ -411,6 +411,7 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            archiveBytes: number | null;
                             source: "db" | "attachments" | "search";
                             used: number | null;
                             level: "normal" | "warning" | "text" | "stop";

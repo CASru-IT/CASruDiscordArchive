@@ -826,11 +826,22 @@
                 "schema": {
                   "type": "object",
                   "required": [
+                    "archiveBytes",
                     "source",
                     "used",
                     "level"
                   ],
                   "properties": {
+                    "archiveBytes": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "source": {
                       "anyOf": [
                         {

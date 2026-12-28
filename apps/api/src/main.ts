@@ -33,6 +33,7 @@ import { ensureIndex, searchIndex } from "@casru/search/opensearch";
 import { openSimulator } from "@casru/simulator";
 import { hash } from "@node-rs/argon2";
 import { buildApp } from "./app.js";
+import { archiveUsage } from "./archive-usage.js";
 import { createExportService } from "./export-service.js";
 
 const discord = process.env.APP_ENV === "discord";
@@ -92,6 +93,10 @@ const exportPort: ExportPort = {
   zipper,
 };
 const capacity = capacityReader(process.env.CAPACITY_LIMITS);
+const usage = archiveUsage(async () => {
+  const [row] = await sql`select pg_database_size(current_database()) as bytes`;
+  return Number(row?.bytes);
+});
 // A restart or a reconnect may have missed changes, so both count as one.
 const boot = randomUUID();
 let changed = 0;
@@ -105,7 +110,7 @@ const app = await buildApp({
     () => listGuilds(db),
     () => capacity().level === "normal",
   ),
-  capacity,
+  capacity: () => ({ ...capacity(), archiveBytes: usage() }),
   changes: () => `${boot}:${changed}`,
   searchPosts: search.page,
   exportArchive: createExportService({ port: exportPort, search }),

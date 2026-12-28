@@ -1,10 +1,11 @@
 // Turns the coverage of each feature's containers into "which function did which feature run".
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { inScope } from "./coverage-report.ts";
-import { type Code, digest, type Records } from "./reach.ts";
+import { type Change, type Code, digest, hunks, type Records } from "./reach.ts";
 import { planned } from "./suite.ts";
 
 type Script = {
@@ -121,6 +122,47 @@ export function collect(raw: string, roots: string[], read: (path: string) => st
     }
   }
   return merge(parts);
+}
+
+type Run = (program: string, ...args: string[]) => string;
+
+/** The records of the version being compared with. Without them every scenario runs. */
+export function fetchRecords(
+  run: Run,
+  repository: string,
+  sha: string,
+  dir: string,
+): Records | undefined {
+  try {
+    // What an earlier run left must not stand in for this one.
+    rmSync(dir, { recursive: true, force: true });
+    const runs = `repos/${repository}/actions/workflows/pr.yml/runs`;
+    const query = `?event=push&branch=main&status=success&head_sha=${sha}`;
+    const [found] = JSON.parse(run("gh", "api", runs + query)).workflow_runs;
+    if (!found) throw Error("比較元の成功した main の実行がありません");
+    const id = String(found.id);
+    run("gh", "run", "download", id, "-R", repository, "-n", "scenario-records", "-D", dir);
+    return JSON.parse(readFileSync(join(dir, "records.json"), "utf8")) as Records;
+  } catch (error) {
+    console.log("実行記録を取得できません", error instanceof Error ? error.message : error);
+    return undefined;
+  }
+}
+
+/** How each file differs from the compared commit, untrimmed so that versions can be matched. */
+export function changesSince(base: string, cwd = process.cwd()) {
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  return (path: string): Change => {
+    const file = join(cwd, path);
+    return {
+      before: git("ls-tree", "--name-only", base, "--", path)
+        ? git("show", `${base}:${path}`)
+        : undefined,
+      after: existsSync(file) ? readFileSync(file, "utf8") : undefined,
+      hunks: hunks(git("diff", "--no-renames", "-U0", base, "--", path)),
+    };
+  };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

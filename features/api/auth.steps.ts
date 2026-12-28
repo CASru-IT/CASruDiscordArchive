@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { Then, When } from "../fixtures.ts";
+import { Then, When } from "../server-fixtures.ts";
 
 When("未ログインでサーバー一覧を要求する", async ({ request, exchange, healthUrl }) => {
   exchange.response = await request.get(new URL("/api/guilds", healthUrl).href);

@@ -44,10 +44,48 @@ export function environment(id: string) {
   const lost = () => {
     if (records) noteKill(records);
   };
+  // Containers whose missing record is already noted, until they start again.
+  const dead = new Set<string>();
+  const measured = (args: string[]) => {
+    const named = args.filter((arg, i) => !arg.startsWith("-") && args[i - 1] !== "--timeout");
+    return ["api", "bot"].filter((service) => !named.length || named.includes(service));
+  };
+  // A process that does not exit in time is killed and writes no record. Its exit code is
+  // only there while the stopped container is, so stop first and look before going on.
+  const noteTimeout = ([action, ...args]: string[]) => {
+    const stops = ["stop", "restart", "down"].includes(action ?? "");
+    if (!stops && !(action === "rm" && args.includes("--stop"))) return;
+    const services = measured(args).filter((service) => !dead.has(service));
+    if (!services.length) return;
+    const at = args.indexOf("--timeout");
+    try {
+      docker("stop", ...(at < 0 ? [] : args.slice(at, at + 2)), ...services);
+      const states = docker("ps", "-a", "--format", "{{.Service}} {{.ExitCode}}", ...services);
+      for (const service of services)
+        if (states.split("\n").includes(`${service} 137`)) {
+          dead.add(service);
+          lost();
+        }
+    } catch {
+      markIncomplete(records ?? coverage ?? "");
+    }
+  };
   const compose = (...args: string[]) => {
+    const [action, ...rest] = args;
     // Containers made now keep this folder until the next start replaces them.
-    if (coverage && args[0] === "up") records = recordInto(coverage);
-    if (args[0] === "kill" && args.some((arg) => arg === "bot" || arg === "api")) lost();
+    if (coverage && action === "up") records = recordInto(coverage);
+    if (coverage) noteTimeout(args);
+    if (action === "kill")
+      for (const service of measured(rest).filter((name) => rest.includes(name))) {
+        dead.add(service);
+        lost();
+      }
+    const result = docker(...args);
+    if (action === "up" || action === "start" || action === "restart")
+      for (const service of measured(rest)) dead.delete(service);
+    return result;
+  };
+  const docker = (...args: string[]) => {
     return execFileSync(
       "docker",
       [

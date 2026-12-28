@@ -11,6 +11,12 @@ export function folders(raw: string) {
   return [raw, ...(existsSync(by) ? readdirSync(by).map((name) => join(by, name)) : [])];
 }
 
+/** Where the containers of one scenario keep their records, by its generated spec file. */
+export function featureRecord(raw: string, spec: string) {
+  const feature = spec.match(/features[\\/](.+)\.feature\.spec\.js$/)?.[1];
+  return feature && `${raw}/by/${feature.replaceAll(/[\\/]/g, "__")}`;
+}
+
 // Partial records must not pass as whole.
 export function markIncomplete(raw: string) {
   mkdirSync(raw, { recursive: true });

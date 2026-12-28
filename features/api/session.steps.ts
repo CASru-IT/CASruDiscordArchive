@@ -1,7 +1,7 @@
 import { expect } from "@playwright/test";
 import { login } from "../../tools/auth.integration.ts";
 import { type Demo, query, request, signIn } from "../deployment.ts";
-import { Given, Then, When } from "../fixtures.ts";
+import { Given, Then, When } from "../server-fixtures.ts";
 
 function guilds(demo: Demo, cookie = demo.cookie) {
   if (!cookie) throw Error("先にログインしてください");

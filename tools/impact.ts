@@ -213,7 +213,7 @@ export function declaresHooks(path: string, source: string) {
   return (
     /(?<![.\w])(?:Before|After)(?:All|Worker|Scenario|Step)?\s*\(/.test(source) ||
     /\{[^{}]*\b(?:Before|After)\w*\b[^{}]*\}\s*=\s*createBdd\b/.test(source) ||
-    (path !== "features/fixtures.ts" && /\bcreateBdd\s*\(/.test(source))
+    (!/^features\/(server-)?fixtures\.ts$/.test(path) && /\bcreateBdd\s*\(/.test(source))
   );
 }
 

@@ -41,9 +41,11 @@ const imported = /^import\s+(?:([^"']*?)\s*from\s+)?["']([^"']+)["'];?\s*/;
 function split(source: string) {
   let rest = compiled(source);
   const names = new Set<string>();
+  const modules = new Set<string>();
   const effects = new Set<string>();
   for (let match = imported.exec(rest); match; match = imported.exec(rest)) {
     const [statement, clause, from = ""] = match;
+    modules.add(from);
     if (clause === undefined) effects.add(from);
     else {
       const [, outside = "", inside = ""] = clause.match(/^([^{]*)(?:\{([^}]*)\})?/) ?? [];
@@ -52,26 +54,35 @@ function split(source: string) {
     }
     rest = rest.slice(statement.length);
   }
-  return { names, effects, rest };
+  return { names, modules, effects, rest };
 }
 
-/** Whether nothing that ran before now runs differently. Further names may be imported. */
+/** Whether nothing that ran before now runs differently. More names may be taken from the same modules. */
 function silent(before: string, after: string) {
   const old = split(before);
   const next = split(after);
   return (
     old.rest === next.rest &&
     [...old.names].every((name) => next.names.has(name)) &&
-    [...next.effects].every((from) => old.effects.has(from))
+    // A module that starts or stops being loaded runs or skips its top level.
+    old.modules.size === next.modules.size &&
+    [...next.modules].every((from) => old.modules.has(from)) &&
+    old.effects.size === next.effects.size
   );
 }
 
-/** Lines of top-level functions written entirely within the added ones. Nothing calls them yet. */
-function added(lines: string[], start: number, length: number) {
+const named = /\bfunction\s*\*?\s*([\w$]+)/;
+
+/** Lines of new top-level functions written entirely within the added ones. Nothing calls them yet. */
+function added(before: string, lines: string[], start: number, length: number) {
   const found = new Set<number>();
   const end = start + length - 1;
   for (let line = start; line <= end; line++) {
-    if (!declaration.test(lines[line - 1] ?? "")) continue;
+    const text = lines[line - 1] ?? "";
+    if (!declaration.test(text)) continue;
+    // A name already in use would now reach this function instead.
+    const name = text.match(named)?.[1]?.replaceAll("$", "\\$");
+    if (!name || new RegExp(`(?<![\\w$.])${name}(?![\\w$])`).test(before)) continue;
     let last = line;
     while (last <= end && !/^\}/.test(lines[last - 1] ?? "")) last++;
     if (last > end) continue;
@@ -99,7 +110,7 @@ export function reach(
   const found = new Set(records.incomplete);
   for (const { base, head } of changed) {
     const [from, removed] = base;
-    const unused = added(next, ...head);
+    const unused = added(before, next, ...head);
     // The file with this change alone, without the functions that nothing calls yet.
     const alone = [...old];
     const kept = numbers(...head).filter((line) => !unused.has(line));

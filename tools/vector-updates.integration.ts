@@ -157,13 +157,15 @@ try {
     ...create(i),
     createdAt: new Date(1800000000000 + i * 1000).toISOString(),
   });
-  for (let i = 40; i < 60; i++) await save(late(i));
+  for (let i = 40; i < 65; i++) await save(late(i));
   await jobs.request({ requestId: crypto.randomUUID(), selection, limit: null });
   await run();
   await sql`update messages set input_at=now()-interval '4 hours' where channel_id='9711'`;
   await jobs.configure({ selection, enabled: true });
   await sql`update vector_updates set enabled_at=now()-interval '2 hours' where channel_id='9711'`;
   const old = calls.length;
+  const preserved = (await store.related("9864")).map((r) => r.unitId);
+  assert.equal(preserved.length, 1);
   await save(late(39));
   await tick();
   assert.equal((await status())?.waiting, 4, "初回巡回前の挿入でも既構築の範囲を差し替える");
@@ -174,6 +176,10 @@ try {
   await sql`update vector_updates set state=(select jsonb_agg(jsonb_set(u,'{due}','0')) from jsonb_array_elements(state) u) where channel_id='9711'`;
   await tick();
   assert.equal(calls.length, old + 4);
+  assert.deepEqual(
+    (await store.related("9864")).map((r) => r.unitId),
+    preserved,
+  );
   await save(late(40));
   await save({ ...place, id: "9840", kind: "delete" });
   await save({
@@ -197,19 +203,19 @@ try {
   await sql`update vector_updates set enabled_at=now()-interval '90 minutes' where channel_id='9711'`;
   await sql`update messages set input_at=now()-interval '3 hours' where channel_id='9711'`;
   const reply = {
-    ...create(62),
+    ...create(69),
     createdAt: "2028-01-01T00:00:00Z",
     reference: { kind: "reply" as const, id: "9840" },
   };
   await save(reply);
-  await sql`update messages set input_at=now()-interval '61 minutes' where id='9862'`;
+  await sql`update messages set input_at=now()-interval '61 minutes' where id='9869'`;
   const restart = vectorJobs(
     db,
     () => listGuilds(db),
     () => true,
   );
   await runVectorJob(restart, store, disk, "http://search:9200", provider);
-  assert(calls.at(-1)?.includes("行62"));
+  assert(calls.at(-1)?.includes("行69"));
   await save({
     ...place,
     id: "9840",
@@ -223,13 +229,13 @@ try {
   await runVectorJob(jobs, store, disk, "http://search:9200", () => ({
     ...provider(),
     conversations: async ([text]: string[]) => {
-      if (text?.includes("行62"))
-        await erase(db, disk, place.guildId, place.channelId, "9862", true);
+      if (text?.includes("行69"))
+        await erase(db, disk, place.guildId, place.channelId, "9869", true);
       else throw new GenerationError("timeout");
       return [[1, 0, 0]];
     },
   }));
-  assert.equal((await store.related("9862")).length, 0);
+  assert.equal((await store.related("9869")).length, 0);
   assert((await status())?.reasons.some((r) => r.code === "conversation.timeout"));
   await sql`update vector_updates set next_scan=now()`;
   const taken = await jobs.claim();

@@ -173,7 +173,7 @@ Then("画面やAPIのソースにも及ぶ差分は必要な担当を足す", as
   expect(await plan([tool, "apps/api/src/app.ts"])).toEqual(planned("all"));
 });
 Then("変えたシナリオ、手順の定義、補助ツールを使う担当だけを計画する", async () => {
-  expect(await plan(["features/web/live.feature"])).toEqual(["check", "ui-1/3"]);
+  expect(await plan(["features/web/live.feature"])).toEqual(["check", "ui-3/3"]);
   expect(await plan(["features/web/search.steps.ts"])).toEqual(["check", "ui-2/3"]);
   expect(await plan(["features/archive/versions.steps.ts"])).toEqual(["check", "integration-1/2"]);
   expect(await plan(["tools/icons.integration.ts"])).toEqual(["check", "integration-1/2"]);

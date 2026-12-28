@@ -244,6 +244,42 @@ try {
   await sql`update vector_updates set expires=now()-interval '1 minute'`;
   await assert.rejects(taken.renew());
   await jobs.configure({ selection, enabled: false });
+  // The old place API could enable a thread separately from its parent.
+  const guildId = "97900";
+  const node = (id: string, kind: "channel" | "thread" | "category", parentId: string | null) => ({
+    id,
+    kind,
+    parentId,
+    name: id,
+    rule: "inherit" as const,
+    accessible: true,
+  });
+  const nodes = [
+    node("97901", "category", null),
+    node("97902", "channel", "97901"),
+    node("97903", "thread", "97902"),
+  ];
+  const settings = vectorJobs(
+    db,
+    async () => [{ id: guildId, name: "合成", enabledSince: null, nodes }],
+    () => true,
+  );
+  const legacy = { selection: [{ guildId, nodeId: "97903" }], enabled: true };
+  const targets = async () =>
+    (await settings.updates()).filter((p) => p.guildId === guildId).map((p) => p.channelId);
+  assert(await settings.configure(legacy));
+  assert(await settings.changePolicy({ guildId, enabled: true }));
+  assert.deepEqual(await targets(), ["97903"]);
+  assert.equal(await settings.configure(legacy), false);
+  for (const nodeId of ["97903", "97999"])
+    assert.equal(await settings.changePolicy({ guildId, nodeId, rule: "include" }), false);
+  assert(await settings.changePolicy({ guildId, nodeId: "97901", rule: "exclude" }));
+  assert.deepEqual(await targets(), []);
+  assert(await settings.changePolicy({ guildId, nodeId: "97902", rule: "include" }));
+  nodes.push(node("97904", "thread", "97902"), node("97905", "channel", "97901"));
+  await settings.reconcilePolicies();
+  assert.deepEqual(await targets(), ["97902", "97903", "97904"]);
+  assert(await settings.changePolicy({ guildId, enabled: false }));
 } finally {
   await sql.end({ timeout: 2 });
 }

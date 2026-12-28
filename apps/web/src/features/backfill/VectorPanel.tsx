@@ -31,12 +31,23 @@ const guide: Record<string, string> = {
   oversize: "添付の保存上限を確認してください",
   excluded: "添付の除外設定を確認してください",
   full: "保存先の空き容量を確認してください",
+  file: "画像本体をバックアップで補ってください",
+  pending: "画像本体の保存待ちです",
+  failed: "画像本体の保存に失敗しました",
+  interrupted: "画像本体の保存が中断しました",
 };
+const subjects = new Map([
+  ["caption", "画像説明"],
+  ["image", "画像ベクトル"],
+  ["conversation", "会話"],
+]);
 function reason(code: string) {
-  const [kind, detail] = code.split(".");
-  const subject = kind === "caption" ? "画像説明" : kind === "image" ? "画像ベクトル" : "会話";
-  if (detail) return subject + " · " + (guide[detail] ?? "手動構築で補えます");
-  return guide[code] ?? "画像本体をバックアップで補ってください";
+  const [kind, detail] = code.split(".", 2);
+  const subject = subjects.get(kind ?? "");
+  const key = subject && detail ? detail : code;
+  const message =
+    (Object.hasOwn(guide, key) ? guide[key] : undefined) ?? "構築状況を確認してください";
+  return subject ? subject + " · " + message : message;
 }
 function History({ job, first }: { job: VectorJob; first: boolean }) {
   const { guilds, vectors: v } = useBackfill();
@@ -83,6 +94,11 @@ function History({ job, first }: { job: VectorJob; first: boolean }) {
         <small>生成数は会話・画像・画像説明の合計です。</small>
         <div className="fold" inert={!resume && !repair} aria-hidden={!resume && !repair}>
           <div>
+            <small>
+              <CrossfadeText>
+                {repair ? "不足のある場所と配下のスレッドを全期間で確認します。" : ""}
+              </CrossfadeText>
+            </small>
             <button
               type="button"
               className="action"

@@ -1,6 +1,16 @@
 import { flushSync } from "react-dom";
 
 let active: ViewTransition | undefined;
+// The outgoing server may have checked rows with the same labels as the next one.
+let outgoing: HTMLElement[] = [];
+function releaseControls() {
+  for (const control of outgoing) {
+    control.inert = false;
+    control.removeAttribute("aria-hidden");
+  }
+  outgoing = [];
+}
+
 let finishWaiting: (() => void) | undefined;
 
 // Let fast reads settle before the browser captures the new scroll position.
@@ -25,6 +35,7 @@ function waitForConversation() {
 }
 
 export function stopSwitch() {
+  releaseControls();
   finishWaiting?.();
   active?.skipTransition();
   active = undefined;
@@ -43,9 +54,21 @@ export function switchView(kind: "server" | "channel" | "search", update: () => 
 
   const root = document.documentElement;
   root.dataset.switchView = kind;
+  if (kind === "server") {
+    outgoing = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        ".channels > header:not([inert]), .channels > nav:not([inert]), .settings-body:not([inert])",
+      ),
+    );
+    for (const control of outgoing) {
+      control.inert = true;
+      control.setAttribute("aria-hidden", "true");
+    }
+  }
   const transition = document.startViewTransition(async () => {
     if (active !== transition) return;
     flushSync(update);
+    releaseControls();
     if (kind !== "search") await waitForConversation();
     if (active !== transition) return;
     // Capture the destination as one settled panel, including animated text labels.
@@ -68,6 +91,7 @@ export function switchView(kind: "server" | "channel" | "search", update: () => 
   active = transition;
   const cleanup = () => {
     if (active !== transition) return;
+    releaseControls();
     active = undefined;
     delete root.dataset.switchView;
   };

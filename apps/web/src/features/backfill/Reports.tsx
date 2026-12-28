@@ -2,6 +2,7 @@ import type { CaptureGap, Guild, Job } from "@casru/api-client";
 import { ChevronDown, Play } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { CrossfadeText } from "../../components/CrossfadeText";
+import { Dialog } from "../../components/Dialog";
 import { useBackfill } from "./Backfill";
 import { Period } from "./Period";
 
@@ -37,6 +38,35 @@ export function location(guilds: Guild[], p: CaptureGap["places"][number]) {
   const owner =
     node?.kind === "thread" ? guild?.nodes.find((n) => n.id === node.parentId)?.name : null;
   return [guild?.name ?? p.guildId, owner, node?.name ?? p.channelId].filter(Boolean).join(" / ");
+}
+export function ReportDialog({
+  title,
+  dismiss,
+  count,
+  done = false,
+  children,
+}: {
+  title: string;
+  dismiss: () => void;
+  count: number;
+  done?: boolean;
+  children: (limit: number) => ReactNode;
+}) {
+  const [limit, setLimit] = useState(20);
+  return (
+    <Dialog title={title} dismiss={dismiss} done={done}>
+      <div
+        className="vectors vector-list"
+        onScroll={(e) => {
+          const box = e.currentTarget;
+          if (limit < count && box.scrollHeight - box.scrollTop - box.clientHeight < 100)
+            setLimit(limit + 20);
+        }}
+      >
+        {children(limit)}
+      </div>
+    </Dialog>
+  );
 }
 export function Report({
   open,

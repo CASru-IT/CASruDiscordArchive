@@ -10,25 +10,8 @@
   white-space: nowrap;
   font-size: var(--caption-size);
 }
-.settings > .fold {
-  flex-shrink: 0;
-}
-.vectors {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-.vectors .scroll {
-  flex: 1;
-  min-height: 0;
-}
-.management-content[data-mode="manual"] .vectors {
-  transform: translateX(100%);
-}
-.management-content[data-mode="export"] .vectors {
-  transform: translateX(-100%);
-}
 .vector-mode {
+  flex-shrink: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
   position: relative;
@@ -71,6 +54,38 @@
   min-width: 0;
 }
 
-.vectors .scroll > .fold:first-child section {
+.vectors .scroll:first-child > section:not(.reports) {
   padding: 22px 19px;
+}
+
+.vector-disclosure {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 0;
+  font-size: var(--label-size);
+  color: #ddd;
+  font-weight: 600;
+}
+.vector-disclosure svg {
+  color: var(--muted);
+  transition: transform var(--panel);
+}
+
+.vector-disclosure:hover {
+  color: white;
+}
+.vector-attention {
+  display: block;
+  color: #e8ba79;
+  padding: 2px 0 4px 22px;
+}
+.vector-list {
+  max-height: min(60dvh, 540px);
+  padding-right: 6px;
+  display: block;
+  overflow-y: auto;
+  overscroll-behavior-y: none;
+  scrollbar-gutter: stable;
 }

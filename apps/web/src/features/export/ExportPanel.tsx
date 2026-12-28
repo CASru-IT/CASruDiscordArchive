@@ -1,4 +1,5 @@
 import { CrossfadeText } from "../../components/CrossfadeText";
+import { SmoothHeight } from "../../components/SmoothHeight";
 import type { ExportView } from "./contract";
 import { useExport } from "./ExportContext";
 import "./ExportPanel.css";
@@ -35,14 +36,16 @@ export function ExportPanel({ view, start, active = true }: Props) {
             <CrossfadeText>{view.source === "search" ? "検索結果" : "選択した場所"}</CrossfadeText>
           </span>
         </div>
-        <ul aria-label="書き出す対象">
-          {view.places.map((place) => (
-            <li key={`${place.guildId}/${place.channelId}`}>{place.label}</li>
-          ))}
-        </ul>
-        {view.problem && <p>{view.problem}</p>}
-        {view.problem && view.selection.length > 0 && <ClearSelection pending={view.pending} />}
-        {view.caution && <p>{view.caution}</p>}
+        <SmoothHeight>
+          <ul aria-label="書き出す対象">
+            {view.places.map((place) => (
+              <li key={`${place.guildId}/${place.channelId}`}>{place.label}</li>
+            ))}
+          </ul>
+          {view.problem && <p className="enter">{view.problem}</p>}
+          {view.problem && view.selection.length > 0 && <ClearSelection pending={view.pending} />}
+          {view.caution && <p className="enter">{view.caution}</p>}
+        </SmoothHeight>
         <button
           className="primary"
           type="button"

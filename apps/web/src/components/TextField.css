@@ -22,6 +22,7 @@
     background-color var(--motion),
     border-color var(--panel),
     box-shadow var(--panel),
+    padding-right var(--motion),
     color var(--panel);
 }
 .field-surface:hover {

@@ -15,13 +15,9 @@ import { createRequestScope } from "../../requestScope";
 
 type Selection = JobRequest["selection"];
 type Operation = "build" | "resume" | "repair";
-export function useVectors(
-  guilds: Guild[],
-  active: boolean,
-  open: boolean,
-  fail: (e: unknown) => void,
-) {
+export function useVectors(guilds: Guild[], active: boolean, fail: (e: unknown) => void) {
   const [automatic, setAutomatic] = useState(true);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [policies, setPolicies] = useState<VectorPolicy[]>([]);
   const [manual, setManual] = useState<Selection>([]);
   const [limited, setLimited] = useState(false);
@@ -36,7 +32,7 @@ export function useVectors(
   const lock = useRef(false);
   const alive = useRef(false);
   const notify = useToast();
-  const visible = active && open;
+  const visible = active;
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -48,8 +44,24 @@ export function useVectors(
     reload(createRequestScope());
   }
   useEffect(() => {
-    if (!visible) return;
     const current = scope.track();
+    if (!visible) {
+      // The channel list also shows automatic updates outside the settings panel.
+      void Promise.all([api.vectorUpdates(), api.vectorPolicies()]).then(
+        ([settings, policy]) => {
+          if (!current()) return;
+          setUpdates(settings);
+          setPolicies(policy);
+          setSettingsLoaded(true);
+        },
+        (error) => {
+          if (current() && error instanceof ApiError && error.status === 401) fail(error);
+        },
+      );
+      return () => {
+        scope.invalidate();
+      };
+    }
     let timer: number;
     async function poll() {
       let interval = 5000;
@@ -63,6 +75,7 @@ export function useVectors(
         setJobs(list);
         setUpdates(settings);
         setPolicies(policy);
+        setSettingsLoaded(true);
         setProblem(false);
         setReady(true);
         if (list.some((j) => j.state === "queued" || j.state === "running")) interval = 1000;
@@ -121,7 +134,7 @@ export function useVectors(
     } catch (e) {
       if (!alive.current) return;
       if (e instanceof ApiError && e.status === 401) fail(e);
-      else notify("自動更新の設定を保存できませんでした");
+      else notify("自動構築の設定を保存できませんでした");
     } finally {
       lock.current = false;
       if (alive.current) {
@@ -182,6 +195,7 @@ export function useVectors(
     active,
     automatic,
     policies,
+    settingsLoaded,
     configure,
     setAutomatic,
     tree,

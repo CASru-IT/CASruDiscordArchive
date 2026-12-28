@@ -40,7 +40,7 @@ body:has(dialog[open]) .toast {
 .toast[role="alert"] {
   pointer-events: auto;
 }
-.toast[role="alert"] button {
+.toast button {
   white-space: nowrap;
   text-decoration: underline;
   margin-left: 10px;

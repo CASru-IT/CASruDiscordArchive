@@ -1,14 +1,15 @@
 import type { Channel, Guild } from "@casru/api-client";
-import { Layers, RotateCw } from "lucide-react";
+import { ChevronRight, Layers, RotateCw } from "lucide-react";
 import { useState } from "react";
 import type { VectorJob } from "../../client";
 import { CrossfadeText } from "../../components/CrossfadeText";
+import { useDialog } from "../../components/Dialog";
 import { RadioChoice } from "../../components/RadioChoice";
 import { Switch } from "../../components/switch";
 import { TextField } from "../../components/TextField";
 import { ChannelIcon } from "../ChannelIcon";
 import { useBackfill } from "./Backfill";
-import { location, Report, stamp } from "./Reports";
+import { location, Report, ReportDialog, stamp } from "./Reports";
 
 type Place = { guild: Guild; node: Channel };
 function Automatic({ guild, node }: Place) {
@@ -32,26 +33,26 @@ function Automatic({ guild, node }: Place) {
         "exclude";
   const busy = !!v.busy || !v.ready || v.problem;
   const choices = [
-    ["inherit", "上位に従う", parent ? "親の設定を引き継ぎます" : "既定では全件を更新します"],
-    ["exclude", "除外する", "自動更新しません"],
-    ["include", "例外として更新", "上位の除外より優先します"],
+    ["inherit", "上位に従う", parent ? "親の設定を引き継ぎます" : "既定では全件を構築します"],
+    ["exclude", "除外する", "自動構築しません"],
+    ["include", "例外として構築", "上位の除外より優先します"],
   ] as const;
   return (
     <>
       <section>
         <h3>サーバー</h3>
         <div className="setting-line">
-          <strong>自動更新</strong>
+          <strong>自動構築</strong>
           <Switch
             checked={enabled}
-            aria-label="自動更新"
+            aria-label="自動構築"
             disabled={busy}
             onCheckedChange={(enabled) => void v.configure({ guildId, enabled })}
           />
         </div>
         <p>
           <CrossfadeText>
-            {guild.name + " の投稿を最後の変更から約1時間後に更新します。"}
+            {guild.name + " の投稿を最後の変更から約1時間後にベクトル化します。"}
           </CrossfadeText>
         </p>
       </section>
@@ -70,7 +71,7 @@ function Automatic({ guild, node }: Place) {
         <div className="fold" inert={node.kind === "thread"} aria-hidden={node.kind === "thread"}>
           <div>
             <fieldset disabled={busy || node.kind === "thread"}>
-              <legend className="sr-only">自動更新ルール</legend>
+              <legend className="sr-only">自動構築ルール</legend>
               {choices.map(([value, name, description]) => (
                 <RadioChoice
                   key={value}
@@ -112,12 +113,12 @@ function Automatic({ guild, node }: Place) {
                 : !policy && !v.ready
                   ? "確認中…"
                   : !enabled
-                    ? "更新停止中"
+                    ? "構築停止中"
                     : !policy && node.kind === "category"
                       ? "場所ごとに設定"
                       : excluded
-                        ? "更新対象外"
-                        : "更新対象"}
+                        ? "構築対象外"
+                        : "構築対象"}
             </CrossfadeText>
           </span>
         </div>
@@ -236,162 +237,185 @@ function History({ job, first }: { job: VectorJob; first: boolean }) {
 }
 export function VectorPanel(place: Place) {
   const { vectors: v } = useBackfill();
-  const [visited, setVisited] = useState(false);
-  if (v.active && !visited) setVisited(true);
   return (
-    <div className="management-pane vectors" aria-hidden={!v.active} inert={!v.active}>
-      {visited && <VectorControls {...place} />}
+    <div className="management-content vectors" data-manual={!v.automatic}>
+      <div className="scroll management-pane" inert={!v.automatic} aria-hidden={!v.automatic}>
+        <Automatic {...place} />
+        <VectorReports guild={place.guild} auto />
+      </div>
+      <div className="scroll management-pane" inert={v.automatic} aria-hidden={v.automatic}>
+        <ManualBuild />
+        <VectorReports guild={place.guild} auto={false} />
+      </div>
     </div>
   );
 }
-function VectorControls(place: Place) {
+function VectorReports({ guild, auto }: { guild: Guild; auto: boolean }) {
   const { vectors: v, guilds } = useBackfill();
-  const auto = v.automatic;
-  const updates = v.updates.filter((t) => t.guildId === place.guild.id);
-  const disabled = !!v.busy || !v.total;
-  const build = v.busy === "build" ? "送信中…" : v.retry === "build" ? "再送する" : "構築を開始";
+  const updates = v.updates.filter((t) => t.guildId === guild.id);
+  const dialog = useDialog<string>();
+
+  const title = auto ? "自動構築の対象" : "構築履歴";
+  const count = auto ? updates.length : v.jobs.length;
+  const attention = auto
+    ? updates.filter((t) => t.manual || t.reason).length
+    : v.jobs.filter((j) => j.state === "interrupted" || j.state === "partial").length;
   const last = v.jobs.find((j) => j.state === "completed");
   return (
-    <>
-      <div className="scroll">
-        <div className="fold" aria-hidden={!auto} inert={!auto}>
-          <div>
-            <Automatic {...place} />
-          </div>
-        </div>
-        <div className="fold" aria-hidden={auto} inert={auto}>
-          <div>
-            <section>
-              <div className="target-summary">
-                <strong>
-                  <CrossfadeText>
-                    {v.total ? `${v.total}か所を選択` : "構築対象を選択"}
-                  </CrossfadeText>
-                </strong>
-                <button type="button" className="subtle" onClick={v.clear} disabled={disabled}>
-                  選択解除
-                </button>
-              </div>
-              <p>保存済みの会話と画像を使います。Discordから再取得しません。</p>
-              <fieldset disabled={!!v.busy}>
-                <legend className="sr-only">構築する範囲</legend>
-                <RadioChoice
-                  name="全期間"
-                  value="all"
-                  group="vectors"
-                  checked={!v.limited}
-                  change={() => v.changeLimit(false)}
-                >
-                  保存済みの全期間を対象にします
-                </RadioChoice>
-                <RadioChoice
-                  name="件数指定"
-                  value="limited"
-                  group="vectors"
-                  checked={v.limited}
-                  change={() => v.changeLimit(true)}
-                >
-                  場所ごとに新しい未構築の投稿から
-                </RadioChoice>
-              </fieldset>
-              <div className="fold" aria-hidden={!v.limited} inert={!v.limited}>
-                <div>
-                  <TextField
-                    label="各対象の未構築投稿数"
-                    unit="件"
-                    inputMode="numeric"
-                    value={v.count}
-                    hint="投稿を含む会話と画像を補います"
-                    error={v.error}
-                    disabled={!!v.busy}
-                    onChange={(e) => v.changeCount(e.currentTarget.value)}
-                  />
-                </div>
-              </div>
-              <button
-                className="primary"
-                type="button"
-                aria-label={build}
-                disabled={disabled || !!v.error}
-                onClick={() => void v.run("build")}
-              >
-                <Layers size={15} />
-                <CrossfadeText>{build}</CrossfadeText>
-              </button>
-            </section>
-          </div>
-        </div>
-        <section className="reports">
-          <div className="report-heading">
-            <h3>
-              <CrossfadeText>
-                {v.problem
-                  ? "接続を再確認しています"
-                  : !v.ready
-                    ? "確認中…"
-                    : auto
-                      ? `自動更新中 · ${updates.length}か所`
-                      : `構築履歴 · ${v.jobs.length}件`}
-              </CrossfadeText>
-            </h3>
-            <button
-              type="button"
-              className="subtle"
-              aria-label="構築状況を更新"
-              onClick={v.refresh}
-            >
-              <RotateCw size={14} />
-            </button>
-          </div>
-          <div className="fold" inert={!auto} aria-hidden={!auto}>
-            <div>
-              {updates.map((t) => (
-                <div key={t.channelId} className="report enter">
-                  {location(guilds, t)}
-                  <small>
-                    <CrossfadeText>{`待機 ${t.waiting} · 処理中 ${t.running} · 要補完 ${t.manual}`}</CrossfadeText>
-                  </small>
-                  <small>
-                    <CrossfadeText>
-                      {[
-                        t.reason ? reason(t.reason) : "",
-                        ...t.reasons.map((r) => reason(r.code) + `（${r.count}件）`),
-                      ]
-                        .filter(Boolean)
-                        .join(" / ")}
-                    </CrossfadeText>
-                  </small>
-                </div>
-              ))}
-              <p>
-                <CrossfadeText>
-                  {updates.some((t) => t.manual)
-                    ? "要補完の場所を手動構築で選んでください。"
-                    : !updates.length && v.ready
-                      ? "過去の投稿は手動構築で補えます。"
-                      : ""}
-                </CrossfadeText>
-              </p>
-            </div>
-          </div>
-          <div className="fold" inert={auto} aria-hidden={auto}>
-            <div>
-              <p>
-                <CrossfadeText>
-                  {last
-                    ? "前回成功した依頼 · " + stamp(last.requestedAt)
-                    : !v.jobs.length && v.ready
-                      ? "構築の進捗をここで確認できます。"
-                      : ""}
-                </CrossfadeText>
-              </p>
-              {v.jobs.map((job, i) => (
-                <History key={job.id} job={job} first={i === 0} />
-              ))}
-            </div>
-          </div>
-        </section>
+    <section className="reports">
+      <div className="report-heading">
+        <button
+          type="button"
+          className="vector-disclosure"
+          aria-label={title}
+          aria-haspopup="dialog"
+          onClick={() => {
+            dialog.open(title);
+          }}
+        >
+          <ChevronRight size={15} />
+          <CrossfadeText>
+            {v.problem
+              ? "接続を再確認しています"
+              : !v.ready
+                ? "確認中…"
+                : auto
+                  ? `自動構築の対象 · ${updates.length}か所`
+                  : `構築履歴 · ${v.jobs.length}件`}
+          </CrossfadeText>
+        </button>
+        <button type="button" className="subtle" aria-label="構築状況を更新" onClick={v.refresh}>
+          <RotateCw size={14} />
+        </button>
       </div>
-    </>
+      <div className="fold" aria-hidden={!attention}>
+        <div>
+          <small className="vector-attention">
+            <CrossfadeText>
+              {auto ? "要確認 " + attention + "か所" : "中断・一部未完了 " + attention + "件"}
+            </CrossfadeText>
+          </small>
+        </div>
+      </div>
+      {dialog.action && (
+        <ReportDialog key={dialog.key} title={title} dismiss={dialog.dismiss} count={count}>
+          {(limit) => (
+            <>
+              <div className="fold" inert={!auto} aria-hidden={!auto}>
+                <div>
+                  {updates.slice(0, auto ? limit : 0).map((t) => (
+                    <div key={t.channelId} className="report enter">
+                      {location(guilds, t)}
+                      <small>
+                        <CrossfadeText>{`待機 ${t.waiting} · 処理中 ${t.running} · 要補完 ${t.manual}`}</CrossfadeText>
+                      </small>
+                      <small>
+                        <CrossfadeText>
+                          {[
+                            t.reason ? reason(t.reason) : "",
+                            ...t.reasons.map((r) => reason(r.code) + `（${r.count}件）`),
+                          ]
+                            .filter(Boolean)
+                            .join(" / ")}
+                        </CrossfadeText>
+                      </small>
+                    </div>
+                  ))}
+                  <p>
+                    <CrossfadeText>
+                      {updates.some((t) => t.manual)
+                        ? "要補完の場所を手動構築で選んでください。"
+                        : !updates.length && v.ready
+                          ? "過去の投稿は手動構築で補えます。"
+                          : ""}
+                    </CrossfadeText>
+                  </p>
+                </div>
+              </div>
+              <div className="fold" inert={auto} aria-hidden={auto}>
+                <div>
+                  <p>
+                    <CrossfadeText>
+                      {last
+                        ? "前回成功した依頼 · " + stamp(last.requestedAt)
+                        : !v.jobs.length && v.ready
+                          ? "構築の進捗をここで確認できます。"
+                          : ""}
+                    </CrossfadeText>
+                  </p>
+                  {v.jobs.slice(0, auto ? 0 : limit).map((job, i) => (
+                    <History key={job.id} job={job} first={i === 0} />
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
+        </ReportDialog>
+      )}
+    </section>
+  );
+}
+function ManualBuild() {
+  const { vectors: v } = useBackfill();
+  const disabled = !!v.busy || !v.total;
+  const build = v.busy === "build" ? "送信中…" : v.retry === "build" ? "再送する" : "構築を開始";
+
+  return (
+    <section>
+      <div className="target-summary">
+        <strong>
+          <CrossfadeText>{v.total ? `${v.total}か所を選択` : "構築対象を選択"}</CrossfadeText>
+        </strong>
+        <button type="button" className="subtle" onClick={v.clear} disabled={disabled}>
+          選択解除
+        </button>
+      </div>
+      <p>保存済みの会話と画像を使います。Discordから再取得しません。</p>
+      <fieldset disabled={!!v.busy}>
+        <legend className="sr-only">構築する範囲</legend>
+        <RadioChoice
+          name="全期間"
+          value="all"
+          group="vectors"
+          checked={!v.limited}
+          change={() => v.changeLimit(false)}
+        >
+          保存済みの全期間を対象にします
+        </RadioChoice>
+        <RadioChoice
+          name="件数指定"
+          value="limited"
+          group="vectors"
+          checked={v.limited}
+          change={() => v.changeLimit(true)}
+        >
+          場所ごとに新しい未構築の投稿から
+        </RadioChoice>
+      </fieldset>
+      <div className="fold" aria-hidden={!v.limited} inert={!v.limited}>
+        <div>
+          <TextField
+            label="各対象の未構築投稿数"
+            unit="件"
+            inputMode="numeric"
+            value={v.count}
+            hint="投稿を含む会話と画像を補います"
+            error={v.error}
+            disabled={!!v.busy}
+            onChange={(e) => v.changeCount(e.currentTarget.value)}
+          />
+        </div>
+      </div>
+      <button
+        className="primary"
+        type="button"
+        aria-label={build}
+        disabled={disabled || !!v.error}
+        onClick={() => void v.run("build")}
+      >
+        <Layers size={15} />
+        <CrossfadeText>{build}</CrossfadeText>
+      </button>
+    </section>
   );
 }

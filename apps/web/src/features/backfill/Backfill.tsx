@@ -10,7 +10,6 @@ import { useVectors } from "./useVectors";
 
 type Props = {
   guilds: Guild[];
-  open: boolean;
   refresh: (keepError?: boolean) => Promise<void>;
   fail: (e: unknown) => void;
 };
@@ -18,10 +17,10 @@ type Selection = JobRequest["selection"];
 type Draft = { selection: Selection; limited: boolean; count: string; retry?: JobRequest };
 const initial: Draft = { selection: [], limited: false, count: "100" };
 
-function useManagement({ guilds, open, fail, refresh }: Props) {
+function useManagement({ guilds, fail, refresh }: Props) {
   const [mode, setMode] = useState<"manual" | "vectors" | "settings">("settings");
   const manual = mode === "manual";
-  const vectors = useVectors(guilds, mode === "vectors", open, fail);
+  const vectors = useVectors(guilds, mode === "vectors", fail);
   function setManual(enabled: boolean) {
     setMode(enabled ? "manual" : "settings");
   }
@@ -29,7 +28,7 @@ function useManagement({ guilds, open, fail, refresh }: Props) {
   const [busy, setBusy] = useState<string>();
   const [scope] = useState(createRequestScope);
   useEffect(() => scope.invalidate, [scope]);
-  const visible = open && manual;
+  const visible = manual;
   const progress = useProgress(visible, refresh, fail);
   const notify = useToast();
   const { selection, limited, count, retry } = draft;

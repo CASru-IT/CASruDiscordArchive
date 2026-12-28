@@ -1,0 +1,75 @@
+import { flushSync } from "react-dom";
+
+let active: ViewTransition | undefined;
+let finishWaiting: (() => void) | undefined;
+
+// Let fast reads settle before the browser captures the new scroll position.
+// Slow reads still show the loading status without freezing navigation.
+function waitForConversation() {
+  const pane = document.querySelector('[data-loading-conversation="true"]');
+  if (!pane) return;
+  return new Promise<void>((resolve) => {
+    const observer = new MutationObserver(() => {
+      if (!pane.matches('[data-loading-conversation="true"]')) done();
+    });
+    function done() {
+      observer.disconnect();
+      window.clearTimeout(timer);
+      finishWaiting = undefined;
+      resolve();
+    }
+    const timer = window.setTimeout(done, 120);
+    finishWaiting = done;
+    observer.observe(pane, { attributeFilter: ["data-loading-conversation"] });
+  });
+}
+
+export function stopSwitch() {
+  finishWaiting?.();
+  active?.skipTransition();
+  active = undefined;
+  delete document.documentElement.dataset.switchView;
+}
+
+export function switchView(kind: "server" | "channel" | "search", update: () => void) {
+  stopSwitch();
+  if (
+    !document.startViewTransition ||
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
+    update();
+    return;
+  }
+
+  const root = document.documentElement;
+  root.dataset.switchView = kind;
+  const transition = document.startViewTransition(async () => {
+    if (active !== transition) return;
+    flushSync(update);
+    if (kind !== "search") await waitForConversation();
+    if (active !== transition) return;
+    // Capture the destination as one settled panel, including animated text labels.
+    const target =
+      kind === "server"
+        ? ".channels, .timeline, .settings-body"
+        : kind === "search"
+          ? ".timeline"
+          : ".timeline, .settings-body";
+    for (const panel of document.querySelectorAll(target)) {
+      for (const animation of panel.getAnimations({ subtree: true })) {
+        const effect = animation.effect;
+        if (!(effect instanceof KeyframeEffect) || effect.getComputedTiming().endTime === Infinity)
+          continue;
+        if (effect.target?.matches(".tab-page, .management-pane")) continue;
+        animation.finish();
+      }
+    }
+  });
+  active = transition;
+  const cleanup = () => {
+    if (active !== transition) return;
+    active = undefined;
+    delete root.dataset.switchView;
+  };
+  void transition.finished.then(cleanup, cleanup);
+}

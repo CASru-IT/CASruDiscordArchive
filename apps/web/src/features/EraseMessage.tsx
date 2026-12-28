@@ -68,11 +68,13 @@ export function EraseMessage({ guild, channel, row, removed, fail, dismiss, eras
           本人からの依頼用。この投稿を今後も保存しません。
         </RadioChoice>
       </fieldset>
-      {error && (
-        <p role="alert" className="error">
-          {error}
-        </p>
-      )}
+      <div className="fold" aria-hidden={!error}>
+        <div>
+          <p role={error ? "alert" : undefined} className="error">
+            <CrossfadeText>{error || ""}</CrossfadeText>
+          </p>
+        </div>
+      </div>
     </Dialog>
   );
 }

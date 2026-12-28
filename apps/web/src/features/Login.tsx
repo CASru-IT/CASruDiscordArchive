@@ -64,7 +64,8 @@ export function Login({
           aria-busy={pending || loggingOut}
           type="submit"
         >
-          ログイン <ArrowRight />
+          <CrossfadeText>{pending ? "ログイン中…" : "ログイン"}</CrossfadeText>
+          <ArrowRight />
         </button>
         <div role="alert" className="error">
           <CrossfadeText>{logoutError}</CrossfadeText>

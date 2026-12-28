@@ -187,6 +187,7 @@ try {
     id: "9841",
     kind: "react",
     action: "add",
+    burst: false,
     emoji: { id: null, name: "🌊", animated: false },
     userId: "9001",
     userName: "合成",

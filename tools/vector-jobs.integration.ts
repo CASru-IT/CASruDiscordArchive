@@ -108,6 +108,7 @@ try {
   const first = await request();
   await run();
   assert.equal((await progress(first))?.state, "partial");
+  assert((await progress(first))?.targets[0]?.reasons.includes("caption.invalid"));
   assert.equal((await progress(first))?.targets.length, 1);
   assert.deepEqual([images, captions, conversations.length], [4, 4, 3]);
   assert.equal(conversations.find((t) => t.includes("投稿1\n"))?.match(/写真/g)?.length, 3);

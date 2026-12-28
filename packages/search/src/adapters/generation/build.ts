@@ -55,7 +55,12 @@ type Store<G> = {
   inventory(
     place: Target,
   ): Promise<{ id: string; kind: Space["kind"]; profile: string; ready: boolean }[]>;
-  ready(place: Place, spec: Space): Promise<{ id: string; inputHash: string | null }[]>;
+  ready(
+    place: Place,
+    spec: Space,
+  ): Promise<
+    { id: string; inputHash: string | null; refs: { role: string; messageId: string }[] }[]
+  >;
   stage(plan: VectorPlan, guard: G): Promise<(Space & { id: string }) | undefined>;
   publish(id: string, guard: G): Promise<boolean>;
   retire(ids: string[], guard: G): Promise<void>;
@@ -95,6 +100,7 @@ export async function runVectorJob<G>(
   disk: Storage,
   base: string | undefined,
   provider: () => Generation,
+  stopping: () => boolean = () => false,
 ) {
   const lease = await jobs.claim();
   if (!lease) return false;
@@ -105,6 +111,7 @@ export async function runVectorJob<G>(
     });
   }, 20000);
   try {
+    if (stopping()) throw new Stop("stopped");
     if (!base) throw new Stop("index");
     const model = provider();
     const profiles = (g: Generation) =>
@@ -113,6 +120,7 @@ export async function runVectorJob<G>(
         .join("/");
     const expected = profiles(model);
     function check() {
+      if (stopping()) throw new Stop("stopped");
       if (lost) throw new Stop("expired");
       if (!jobs.allowed()) throw new Stop("capacity");
       if (profiles(provider()) !== expected) throw new Stop("configuration");
@@ -163,6 +171,8 @@ async function build<G>(
   const image = space(model, "image"),
     talk = space(model, "conversation");
   const existing = new Map<string, string>();
+  // Only currently valid, indexed units with the exact same ordered sources can be retained.
+  const prior = new Map<string, string>();
   const inventory = await store.inventory(target);
   for (const spec of [image, talk]) {
     const ready = await store.ready(target, spec);
@@ -171,7 +181,12 @@ async function build<G>(
       spec,
       ready.map((u) => u.id),
     );
-    for (const u of ready) if (u.inputHash && present.has(u.id)) existing.set(u.inputHash, u.id);
+    for (const u of ready)
+      if (u.inputHash && present.has(u.id)) {
+        existing.set(u.inputHash, u.id);
+        if (spec.kind === "conversation")
+          prior.set(hash(u.refs.map((r) => [r.role, r.messageId])), u.inputHash);
+      }
   }
   function units() {
     return vectorUnits(
@@ -268,6 +283,7 @@ async function build<G>(
     if (!(await store.publish(unit.id, lease.guard))) throw new Stop("changed");
     target.generated++;
     await lease.save();
+    return true;
   }
   for (const { post, file, plan } of files) {
     if (!includes(post.id)) continue;
@@ -300,12 +316,18 @@ async function build<G>(
   for (const c of final.conversations) {
     const plan = conversation(c);
     wanted.add(plan.inputHash);
-    if (existing.has(plan.inputHash) || ![...c.primary, ...c.replies].some(includes)) continue;
-    await embed(plan, async () => {
-      const [vector] = await model.conversations([c.text]);
-      if (!vector) throw new GenerationError("invalid");
-      return vector;
-    });
+    if (existing.has(plan.inputHash)) continue;
+    const replaced =
+      [...c.primary, ...c.replies].some(includes) &&
+      (await embed(plan, async () => {
+        const [vector] = await model.conversations([c.text]);
+        if (!vector) throw new GenerationError("invalid");
+        return vector;
+      }));
+    if (!replaced) {
+      const previous = prior.get(hash(plan.refs.map((r) => [r.role, r.source.id])));
+      if (previous) wanted.add(previous);
+    }
   }
   for (const skipped of final.skipped) if (includes(skipped.id)) missing("limit");
   check();

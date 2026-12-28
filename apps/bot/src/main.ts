@@ -119,11 +119,18 @@ if (searchUrl) void removeVectors(searchUrl);
 const builds = vectorJobs(
   db,
   () => listGuilds(db),
-  () => !stopping && capacity().level === "normal",
+  () => capacity().level === "normal",
 );
 async function buildVectors() {
   try {
-    await runVectorJob(builds, vectorStore(db), storage, searchUrl, configuredGeneration);
+    await runVectorJob(
+      builds,
+      vectorStore(db),
+      storage,
+      searchUrl,
+      configuredGeneration,
+      () => stopping,
+    );
   } catch {
     console.error("ベクトル構築の状態を確認できません");
   }

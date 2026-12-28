@@ -200,3 +200,54 @@ export const emojis = pgTable("custom_emojis", {
   status: text().$type<"pending" | "saved" | "failed">().notNull(),
   key: uuid("storage_key"),
 });
+
+export const vectorUnits = pgTable(
+  "vector_units",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    guildId: text("guild_id").notNull(),
+    channelId: text("channel_id").notNull(),
+    kind: text().$type<"conversation" | "image">().notNull(),
+    profile: text().notNull(),
+    dimensions: integer().notNull(),
+    caption: text(),
+    captionProfile: text("caption_profile"),
+    ready: boolean().notNull().default(false),
+  },
+  (t) => [index("vector_place").on(t.guildId, t.channelId, t.kind, t.profile)],
+);
+
+export const vectorRefs = pgTable(
+  "vector_refs",
+  {
+    unitId: uuid("unit_id")
+      .notNull()
+      .references(() => vectorUnits.id, { onDelete: "cascade" }),
+    position: integer().notNull(),
+    messageId: text("message_id")
+      .notNull()
+      .references(() => messages.id),
+    generation: uuid().notNull(),
+    revision: integer().notNull(),
+    fingerprint: text().notNull(),
+    role: text().$type<"primary" | "reply" | "image">().notNull(),
+    attachments: text().array().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.unitId, t.position] }),
+    index("vector_by_message").on(t.messageId),
+    index("vector_by_attachment").using("gin", t.attachments),
+  ],
+);
+
+export const vectorRemovals = pgTable(
+  "vector_removals",
+  {
+    id: uuid().primaryKey(),
+    kind: text().$type<"conversation" | "image">().notNull(),
+    profile: text().notNull(),
+    dimensions: integer().notNull(),
+    next: timestamp("next_attempt", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("vector_retry").on(t.next)],
+);

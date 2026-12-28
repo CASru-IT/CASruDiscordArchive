@@ -10,6 +10,7 @@ import {
   readForIndex,
   recoverFiles,
   retryIndex,
+  vectorStore,
 } from "@casru/archive/postgres";
 import { capacityReader, volume } from "@casru/archive/volume";
 import { runNext, type Services } from "@casru/backfill/postgres";
@@ -23,7 +24,13 @@ import {
   readGuild,
 } from "@casru/scope/postgres";
 import { indexStep, startIndexing } from "@casru/search";
-import { ensureIndex, indexGeneration, removeIndex, writer } from "@casru/search/opensearch";
+import {
+  ensureIndex,
+  indexGeneration,
+  removeIndex,
+  writer,
+  writeVector,
+} from "@casru/search/opensearch";
 import { listenMock } from "@casru/simulator";
 import { PermissionFlagsBits } from "discord.js";
 import { acceptLive } from "./gateway/capacity.js";
@@ -91,6 +98,18 @@ async function removeOld(url: string) {
   if (!stopping) setTimeout(() => removeOld(url), 60000).unref();
 }
 if (searchUrl) void removeOld(searchUrl);
+async function removeVectors(url: string) {
+  let delay = 5000;
+  try {
+    const count = await vectorStore(db).flush((row) => writeVector(url, row, null));
+    if (count === 50) delay = 0;
+  } catch {
+    delay = 30000;
+    console.error("ベクトルの消去を再試行します");
+  }
+  if (!stopping) setTimeout(() => removeVectors(url), delay).unref();
+}
+if (searchUrl) void removeVectors(searchUrl);
 const stopIndexing = searchUrl
   ? startIndexing(
       indexStep({

@@ -1,0 +1,276 @@
+import { createHash } from "node:crypto";
+import type { Database, Transaction } from "@casru/db";
+import { and, asc, eq, sql } from "drizzle-orm";
+import { lock, visible } from "./access.js";
+import {
+  files,
+  links,
+  messages,
+  revisions,
+  vectorRefs,
+  vectorRemovals,
+  vectorUnits,
+} from "./schema.js";
+
+type Place = { guildId: string; channelId: string };
+// Bind one parameter even when a rebuild touches more than 65,535 rows.
+const unitIds = (ids: string[]) =>
+  sql`select jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb)::uuid`;
+type Unit = typeof vectorUnits.$inferSelect;
+type Space = Pick<Unit, "kind" | "profile" | "dimensions">;
+type Ref = typeof vectorRefs.$inferSelect;
+type Target = Space & { id: string };
+export type VectorSource = Awaited<ReturnType<typeof sources>>[number];
+export type VectorPlan = Space & {
+  refs: { source: VectorSource; role: Ref["role"]; attachmentId?: string }[];
+  caption?: string;
+  captionProfile?: string;
+};
+
+async function sources(db: Database | Transaction, place: Place, ids?: string[]) {
+  const rows = await db
+    .select({
+      id: messages.id,
+      generation: messages.generation,
+      guildId: messages.guildId,
+      channelId: messages.channelId,
+      createdAt: messages.createdAt,
+      deletedAt: messages.deletedAt,
+      reference: messages.reference,
+      current: messages.current,
+      revision: revisions.revision,
+      content: revisions.content,
+      file: {
+        id: files.id,
+        status: files.status,
+        key: files.key,
+        name: files.name,
+        size: files.size,
+      },
+    })
+    .from(messages)
+    .innerJoin(
+      revisions,
+      and(eq(revisions.id, messages.id), eq(revisions.revision, messages.current)),
+    )
+    .leftJoin(links, and(eq(links.messageId, messages.id), eq(links.revision, messages.current)))
+    .leftJoin(files, and(eq(files.messageId, messages.id), eq(files.id, links.fileId)))
+    .where(
+      and(
+        visible(db, place.guildId, place.channelId),
+        ids
+          ? sql`${messages.id} in (select jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb))`
+          : undefined,
+      ),
+    )
+    .orderBy(messages.createdAt, messages.id, files.id);
+  type File = NonNullable<(typeof rows)[number]["file"]>;
+  const grouped = new Map<string, Omit<(typeof rows)[number], "file"> & { attachments: File[] }>();
+  for (const { file, ...row } of rows) {
+    const item = grouped.get(row.id) ?? { ...row, attachments: [] as File[] };
+    if (file) item.attachments.push(file);
+    grouped.set(row.id, item);
+  }
+  return Array.from(grouped.values(), (post) => {
+    // Discord deletion changes display state, not the saved embedding input.
+    const { deletedAt, ...input } = post;
+    return {
+      ...input,
+      deletedAt,
+      fingerprint: createHash("sha256").update(JSON.stringify(input)).digest("hex"),
+    };
+  });
+}
+
+// Keep the fan-out inside PostgreSQL even for a frequently quoted message.
+async function discard(tx: Transaction, condition: ReturnType<typeof sql>) {
+  await tx.execute(sql`
+    WITH victims AS (
+      SELECT id FROM vector_units WHERE ${condition} ORDER BY id FOR UPDATE
+    ), removed AS (
+      DELETE FROM vector_units WHERE id IN (SELECT id FROM victims)
+      RETURNING id, kind, dimensions, profile
+    )
+    INSERT INTO vector_removals (id,kind,dimensions,profile)
+    SELECT id,kind,dimensions,profile FROM removed
+  `);
+}
+async function retireVectors(tx: Transaction, ids: string[]) {
+  if (ids.length) await discard(tx, sql`id in (${unitIds(ids)})`);
+}
+
+async function related(db: Transaction | Database, messageId: string) {
+  return db.select().from(vectorRefs).where(eq(vectorRefs.messageId, messageId));
+}
+export async function eraseVectors(tx: Transaction, messageId: string) {
+  await discard(tx, sql`id IN (SELECT unit_id FROM vector_refs WHERE message_id=${messageId})`);
+}
+
+function matches(ref: Ref, post: VectorSource | undefined) {
+  return (
+    post?.generation === ref.generation &&
+    post.current === ref.revision &&
+    post.fingerprint === ref.fingerprint
+  );
+}
+
+async function stage(tx: Transaction, plan: VectorPlan) {
+  const first = plan.refs[0]?.source;
+  if (
+    !first ||
+    !Number.isSafeInteger(plan.dimensions) ||
+    plan.dimensions < 1 ||
+    !/^[0-9a-f]{64}$/.test(plan.profile)
+  )
+    return;
+  const image = plan.kind === "image";
+  if (
+    image
+      ? plan.refs.length !== 1 || plan.refs[0]?.role !== "image"
+      : plan.refs.length < 2 ||
+        plan.refs.some((r) => r.role === "image") ||
+        !plan.refs.some((r) => r.role === "primary")
+  )
+    return;
+  if (plan.caption !== undefined && (!image || !plan.caption.trim() || !plan.captionProfile))
+    return;
+  const ids = plan.refs.map((r) => r.source.id).sort();
+  if (new Set(ids).size !== ids.length) return;
+  // Acquire every owner's erasure lock in a common order. No model or index I/O here.
+  for (const id of ids) await lock(tx, id);
+  const current = new Map((await sources(tx, first, ids)).map((p) => [p.id, p]));
+  const refs = [];
+  for (const [position, { source, role, attachmentId }] of plan.refs.entries()) {
+    const post = current.get(source.id);
+    if (
+      !post ||
+      post.fingerprint !== source.fingerprint ||
+      post.generation !== source.generation ||
+      post.current !== source.current
+    )
+      return;
+    const saved = post.attachments.filter((a) => a.status === "saved" && a.key).map((a) => a.id);
+    if (image && (!attachmentId || !saved.includes(attachmentId))) return;
+    refs.push({
+      position,
+      role,
+      messageId: post.id,
+      generation: post.generation,
+      revision: post.current,
+      fingerprint: post.fingerprint,
+      attachments: image && attachmentId ? [attachmentId] : saved,
+    });
+  }
+  const [row] = await tx
+    .insert(vectorUnits)
+    .values({
+      guildId: first.guildId,
+      channelId: first.channelId,
+      kind: plan.kind,
+      profile: plan.profile,
+      dimensions: plan.dimensions,
+      caption: plan.caption ?? null,
+      captionProfile: plan.captionProfile ?? null,
+    })
+    .returning();
+  if (!row) throw Error("生成物を登録できません");
+  for (let i = 0; i < refs.length; i += 1000) {
+    await tx
+      .insert(vectorRefs)
+      .values(refs.slice(i, i + 1000).map((r) => ({ ...r, unitId: row.id })));
+  }
+  return row;
+}
+
+async function publish(tx: Transaction, id: string) {
+  const [unit] = await tx.select().from(vectorUnits).where(eq(vectorUnits.id, id));
+  if (!unit) return false;
+  const refs = await tx.select().from(vectorRefs).where(eq(vectorRefs.unitId, id));
+  const ids = refs.map((x) => x.messageId).sort();
+  for (const key of ids) await lock(tx, key);
+  const current = new Map((await sources(tx, unit, ids)).map((p) => [p.id, p]));
+  if (!refs.length || !refs.every((r) => matches(r, current.get(r.messageId)))) {
+    await retireVectors(tx, [id]);
+    return false;
+  }
+  const rows = await tx
+    .update(vectorUnits)
+    .set({ ready: true })
+    .where(eq(vectorUnits.id, id))
+    .returning({ id: vectorUnits.id });
+  return rows.length === 1;
+}
+
+async function ready(tx: Transaction, place: Place, space: Space, ids?: string[]) {
+  const units = await tx
+    .select()
+    .from(vectorUnits)
+    .where(
+      and(
+        eq(vectorUnits.guildId, place.guildId),
+        eq(vectorUnits.channelId, place.channelId),
+        eq(vectorUnits.kind, space.kind),
+        eq(vectorUnits.profile, space.profile),
+        eq(vectorUnits.dimensions, space.dimensions),
+        eq(vectorUnits.ready, true),
+        ids ? sql`${vectorUnits.id} in (${unitIds(ids)})` : undefined,
+      ),
+    );
+  const refs = new Map<string, Ref[]>();
+  if (!units.length) return [];
+  for (const row of await tx
+    .select()
+    .from(vectorRefs)
+    .where(sql`${vectorRefs.unitId} in (${unitIds(units.map((x) => x.id))})`)
+    .orderBy(asc(vectorRefs.position))) {
+    const list = refs.get(row.unitId) ?? [];
+    list.push(row);
+    refs.set(row.unitId, list);
+  }
+  const keys = new Set(Array.from(refs.values()).flatMap((rows) => rows.map((r) => r.messageId)));
+  const current = new Map((await sources(tx, place, [...keys])).map((p) => [p.id, p]));
+  return units.flatMap((unit) => {
+    const list = refs.get(unit.id);
+    return list?.length && list.every((r) => matches(r, current.get(r.messageId)))
+      ? [{ ...unit, refs: list }]
+      : [];
+  });
+}
+
+export function vectorStore(db: Database) {
+  return {
+    sources: (place: Place, ids?: string[]) => sources(db, place, ids),
+    related: (id: string) => related(db, id),
+    stage: (plan: VectorPlan) => db.transaction((tx) => stage(tx, plan)),
+    publish: (id: string) => db.transaction((tx) => publish(tx, id)),
+    retire: (ids: string[]) => db.transaction((tx) => retireVectors(tx, ids)),
+    ready: (place: Place, space: Space, ids?: string[]) =>
+      db.transaction((tx) => ready(tx, place, space, ids), {
+        isolationLevel: "repeatable read",
+        accessMode: "read only",
+      }),
+    async flush(remove: (row: Target) => Promise<void>) {
+      const batch = await db
+        .select()
+        .from(vectorRemovals)
+        .where(sql`${vectorRemovals.next}<=now()`)
+        .orderBy(vectorRemovals.next)
+        .limit(50);
+      let failed = false;
+      for (const row of batch) {
+        try {
+          await remove(row);
+          await db.delete(vectorRemovals).where(eq(vectorRemovals.id, row.id));
+        } catch {
+          failed = true;
+          await db
+            .update(vectorRemovals)
+            .set({ next: sql`clock_timestamp()` })
+            .where(eq(vectorRemovals.id, row.id));
+        }
+      }
+      if (failed) throw Error("ベクトル消去の再試行が必要です");
+      return batch.length;
+    },
+  };
+}

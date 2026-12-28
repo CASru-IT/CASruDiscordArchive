@@ -1,4 +1,8 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { globSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, relative, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { expect, it, vi } from "vitest";
 import { impact, onlyAddsScripts, stepUsers } from "./impact.ts";
 import { complete, parseSelection, planned, work } from "./suite.ts";
@@ -132,4 +136,89 @@ it("画面の処理を直接読み込むシナリオは、画面だけの変更�
       verify: false,
     });
   expect(impact(["apps/web/src/main.tsx"])).toMatchObject({ bdd: false, coverage: false });
+});
+
+it("実際に登録される手順定義の使う側を、近似の照合が落とさない", async () => {
+  const require = createRequire(import.meta.url);
+  const library = require.resolve("playwright-bdd/package.json");
+  const from = createRequire(library);
+  const gherkin = from("@cucumber/gherkin");
+  const messages = from("@cucumber/messages");
+  for (const file of globSync("features/**/*.steps.ts"))
+    await import(pathToFileURL(resolve(file)).href);
+  const { stepDefinitions } = require(`${dirname(library)}/dist/steps/stepRegistry.js`);
+  expect(stepDefinitions.length).toBeGreaterThan(500);
+  const tracked = execFileSync("git", ["ls-files", "features"], { encoding: "utf8" })
+    .trim()
+    .split("\n");
+  const { used } = stepUsers(tracked);
+  const missed: string[] = [];
+  for (const feature of tracked.filter((path) => path.endsWith(".feature"))) {
+    const id = messages.IdGenerator.incrementing();
+    const parser = new gherkin.Parser(
+      new gherkin.AstBuilder(id),
+      new gherkin.GherkinClassicTokenMatcher("ja"),
+    );
+    const document = parser.parse(readFileSync(feature, "utf8"));
+    for (const pickle of gherkin.compile(document, feature, id))
+      for (const step of pickle.steps) {
+        const owners = stepDefinitions.filter((definition: { matchStep(step: object): unknown }) =>
+          definition.matchStep(step),
+        );
+        if (!owners.length) missed.push(`${feature}: 定義なし ${step.text}`);
+        for (const { uri } of owners) {
+          const path = relative(process.cwd(), uri).replaceAll("\\", "/");
+          if (!used.get(path)?.has(feature)) missed.push(`${feature}: ${path} ${step.text}`);
+        }
+      }
+  }
+  expect(missed).toEqual([]);
+}, 60_000);
+
+it("開発用の設定と手で実行するツールは通常検査だけにする", () => {
+  for (const file of [
+    ".devcontainer/setup.sh",
+    "biome.json",
+    ".dependency-cruiser.cjs",
+    "tools/tsconfig.json",
+    "tools/review.ts",
+    "tools/ci-report.ts",
+    "tools/restore.integration.ts",
+    "tools/search-load.integration.ts",
+    ".github/workflows/release.yml",
+    "compose.trial.yaml",
+    "compose.discord.yaml",
+    "deploy.sh",
+    "features/search/navigation.contract.ts",
+  ])
+    expect(planned(impact([file])), file).toEqual(["check"]);
+});
+
+it("判定器そのものと実行環境の定義は全体を動かす", () => {
+  for (const file of ["tools/impact.ts", "compose.yaml", "compose.coverage.yaml", "Dockerfile"])
+    expect(impact([file]), file).toBe("all");
+});
+
+it("追加した資料の置き場所も資料だけの計画にする", () => {
+  for (const file of [
+    "CLAUDE.md",
+    ".github/pull_request_template.md",
+    ".github/ISSUE_TEMPLATE/task.md",
+  ])
+    expect(impact([file]), file).toBe("docs");
+});
+
+it("単体テストだけの変更はそのワークスペースの検査にとどめる", () => {
+  expect(impact(["packages/search/src/adapters/generation/generation.test.ts"])).toMatchObject({
+    check: ["packages/search"],
+    ui: [],
+    integration: [],
+    verify: false,
+    coverage: false,
+  });
+});
+
+it("画面の土台の変更はソースと同じ担当を選ぶ", () => {
+  for (const file of ["apps/web/index.html", "apps/web/vite.config.ts", "apps/web/public/a.svg"])
+    expect(planned(impact([file])), file).toEqual(["check", "ui-1/3", "ui-2/3", "ui-3/3"]);
 });

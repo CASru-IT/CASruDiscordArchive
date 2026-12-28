@@ -218,6 +218,13 @@ async function build<G>(
         }
       }
   }
+  const retained = new Set<string>();
+  function retainSparse(primary: string[], replies: string[]) {
+    const previous = prior.get(
+      hash([...primary.map((id) => ["primary", id]), ...replies.map((id) => ["reply", id])]),
+    );
+    if (previous) retained.add(previous);
+  }
   function units() {
     return vectorUnits(
       target,
@@ -227,6 +234,8 @@ async function build<G>(
           .filter(mime)
           .map((f) => ({ ...f, caption: captions.get(key(post.id, f.id)) ?? "" })),
       })),
+      undefined,
+      captionProfile ? undefined : retainSparse,
     );
   }
   const source = (id: string) => {
@@ -387,7 +396,10 @@ async function build<G>(
   }
   complete();
   const final = units();
-  const wanted = new Set(files.flatMap((f) => (f.plan ? [f.plan.inputHash] : [])));
+  const wanted = new Set([
+    ...retained,
+    ...files.flatMap((f) => (f.plan ? [f.plan.inputHash] : [])),
+  ]);
   scan?.resetConversations();
   const plans = final.conversations.map((c) => {
     const plan = conversation(c);

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { resolve } from "node:path";
@@ -15,7 +16,15 @@ const dest = "/usr/share/nginx/html";
 const exec = (...args) => command("docker", "exec", web, ...args);
 const branch = () => command("git", "symbolic-ref", "--short", "HEAD");
 const initial = branch();
-const root = fs.mkdtempSync(resolve(".local", "live-"));
+// The kernel releases this lock even on an unclean exit.
+const lock = fs.openSync(resolve(".local", id + ".live.lock"), "a");
+try {
+  execFileSync("flock", ["-n", "0"], { stdio: [lock, "ignore", "inherit"] });
+} catch {
+  throw Error("同じ確認環境で実行中です。flock の利用可否も確認してください");
+}
+const root = resolve(".local", id + ".live-dist");
+const live = dest + "/live";
 const original = dest + "/index.before-live";
 const index = dest + "/index.html";
 const client = () => {
@@ -48,9 +57,8 @@ const client = () => {
       }
     } catch {
       /* Retry after a temporary disconnect. */
-    } finally {
-      setTimeout(refresh, 650);
     }
+    setTimeout(refresh, 650);
   }
   refresh();
 };
@@ -84,12 +92,21 @@ function publish() {
     return;
   }
   const html = fs.readFileSync(root + "/index.html", "utf8");
-  const entry = html.match(/src="(\/live\/assets\/[^"]+\.js)"/)?.[1];
-  if (!entry) throw Error("Webのエントリーがありません");
-  const css = html.match(/href="([^"]+\.css)"/)?.[1];
-  const js = createHash("sha256")
-    .update(fs.readFileSync(root + entry.slice(5)))
-    .digest("hex");
+  if (!html.includes("</body>") || !html.includes('src="/live/assets/'))
+    throw Error("Webのエントリーがありません");
+  // Preserve the page only for changes to a single linked stylesheet.
+  const styles = [...html.matchAll(/<link[^>]*href="([^"]+\.css)"[^>]*>/g)];
+  const css = styles.length === 1 ? styles[0]?.[1] : undefined;
+  const hash = createHash("sha256");
+  const assets = root + "/assets";
+  const scripts = fs
+    .readdirSync(assets)
+    .filter((file) => file.endsWith(".js"))
+    .sort();
+  if (!scripts.length) throw Error("JavaScript 出力がありません");
+  for (const file of scripts) hash.update(fs.readFileSync(assets + "/" + file));
+  const shell = html.replace(/\/live\/assets\/[^"]+\.js"/g, 'entry.js"').replace(css ?? "", "");
+  const js = hash.update(shell).digest("hex");
   const rev = randomUUID();
   fs.writeFileSync(root + "/refresh.js", "(" + client.toString() + ")()");
   fs.writeFileSync(
@@ -118,7 +135,8 @@ function publish() {
 function stop() {
   try {
     exec("mv", original, index);
-    exec("rm", "-f", dest + "/ui-live.json");
+    exec("rm", "-f", dest + "/ui-live.json", dest + "/ui-live.json.next", index + ".next");
+    exec("rm", "-rf", live);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -139,6 +157,10 @@ function tick() {
   }
   setTimeout(tick, 350);
 }
+if (
+  exec("sh", "-c", 'if [ -e "$1" ] && [ ! -f "$2" ]; then echo occupied; fi', "sh", live, original)
+)
+  throw Error("既存の /live を上書きできません");
 exec("cp", "-n", index, original);
 exec("mkdir", "-p", dest + "/live");
 process.on("exit", stop);

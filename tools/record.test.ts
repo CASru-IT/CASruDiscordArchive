@@ -2,8 +2,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { pack } from "./coverage-pack.ts";
 import { digest, type Records } from "./reach.ts";
-import { collect, merge } from "./record.ts";
+import { absent, collect, merge } from "./record.ts";
 
 const source =
   "const a = 1;\nfunction used() {\n  return a;\n}\nfunction idle() {\n  return a;\n}\n";
@@ -96,4 +97,47 @@ it("製品コードを node で動かすサービスはすべて記録する", (
   const recorded = readFileSync("compose.coverage.yaml", "utf8");
   expect(product.length).toBeGreaterThan(0);
   expect(product.filter((name) => !new RegExp(`^  ${name}:`, "m").test(recorded))).toEqual([]);
+});
+
+function folder(files: Record<string, string>) {
+  const raw = mkdtempSync(join(tmpdir(), "record-"));
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(join(raw, name, ".."), { recursive: true });
+    writeFileSync(join(raw, name), text);
+  }
+  return raw;
+}
+
+it("feature ごとに分けた記録も、通過の表示にまとめる", () => {
+  const raw = folder({
+    "by/web__live/coverage-1-0.json": coverage(1),
+    "by/web__live/killed-1": "",
+  });
+  try {
+    const result = pack(raw, "ui-1/3", ["/app"], "/app");
+    expect(result).toMatchObject({ records: 1, killed: 1 });
+    expect(Object.keys(result.files)).toEqual(["apps/api/src/x.ts"]);
+    writeFileSync(join(raw, "by/web__live/failed"), "");
+    expect(pack(raw, "ui-1/3", ["/app"], "/app").records).toBe(0);
+  } finally {
+    rmSync(raw, { recursive: true, force: true });
+  }
+});
+
+it("どの feature のものか分からないコンテナの記録があれば、記録を作らない", () => {
+  const raw = folder({
+    "coverage-2-0.json": coverage(1),
+    "by/web__live/coverage-1-0.json": coverage(0),
+  });
+  try {
+    expect(() => collect(raw, ["/app"], () => source)).toThrow();
+  } finally {
+    rmSync(raw, { recursive: true, force: true });
+  }
+});
+
+it("担当の記録が一つでも欠けていれば、欠けた担当を示す", () => {
+  const all = ["ui-1-3", "ui-2-3", "ui-3-3", "integration-1-2", "integration-2-2"];
+  expect(absent(all.map((name) => `${name}.json`))).toEqual([]);
+  expect(absent(all.slice(1).map((name) => `${name}.json`))).toEqual(["ui-1/3"]);
 });

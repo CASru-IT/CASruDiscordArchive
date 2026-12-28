@@ -113,3 +113,21 @@ it("git の差分の見出しから変更した行を読む", () => {
     { base: [20, 2], head: [23, 0] },
   ]);
 });
+
+it("実行される変更を、コメントや型や import だけの変更と取り違えない", () => {
+  // Another module behind the same name changes what the file does.
+  expect(found(change(1, 1, 'import { a } from "./z.js";'))).toEqual(all);
+  expect(found(change(3, 1, "/* 保存 */ save(3);"))).toEqual(all);
+  const text = "const help = `\n使い方\n`;\n";
+  const one: Records = {
+    ...records,
+    files: { [path]: { hash: digest(text), loaded: ["save"], functions: [] } },
+  };
+  // A line that looks like a comment is part of the value inside a template.
+  const edit = {
+    before: text,
+    after: text.replace("使い方", "使い方\n// 追記"),
+    hunks: [{ base: [2, 0] as [number, number], head: [3, 1] as [number, number] }],
+  };
+  expect(reach(one, path, edit)).toEqual(["save"]);
+});

@@ -123,7 +123,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
   coverage:
-    if: always() && github.event_name == 'pull_request' && needs.validate.outputs.selection != '"docs"' && needs.validate.outputs.selection != '"same"'
+    # The record is taken only when every scenario runs against the changed server code.
+    if: always() && github.event_name == 'pull_request' && (needs.validate.outputs.selection == '"all"' || contains(needs.validate.outputs.selection, '"coverage":true'))
     needs: [validate]
     runs-on: ubuntu-latest
     timeout-minutes: 5

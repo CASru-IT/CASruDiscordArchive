@@ -6,9 +6,8 @@ import { verificationTargets } from "./cycle.ts";
 import { command } from "./environment.ts";
 import { readHistory as history } from "./history.ts";
 import { evaluate, impact, linked } from "./policy.ts";
-
 import { editOnly, previousSuccess } from "./reuse.ts";
-import { parseSelection, planned, type Selection, suite } from "./suite.ts";
+import { measured, parseSelection, planned, type Selection, suite, work } from "./suite.ts";
 
 function inspect(): Selection {
   const event = process.env.GITHUB_EVENT_PATH;
@@ -68,6 +67,7 @@ function inspect(): Selection {
     files,
     commits.some((c) => c.parents.length !== 1 || c.removed.length > 0) ||
       command("git", "merge-base", base.sha, head.sha) !== base.sha,
+    (path) => command("git", "show", `${base.sha}:${path}`),
   );
 }
 function passed(repository: string, pr: number, base: string, sha: string) {
@@ -86,20 +86,17 @@ const ci = process.env.GITHUB_ACTIONS === "true";
 if (ci && process.env.SUITE === "plan") {
   const selection = inspect();
   const suites = planned(selection);
-  console.log(
-    "検査計画",
-    selection,
-    suites,
-    Array.isArray(selection)
-      ? suites.includes("dev-verify")
-        ? "API・Bot・共有機能から画面と保存先を検査"
-        : "Web側のみのため画面までを検査"
-      : "",
-  );
+  const skipped = planned("all").filter((name) => !suites.includes(name));
+  console.log("検査計画", JSON.stringify(selection), "起動", suites, "省略", skipped);
   appendFileSync(
     process.env.GITHUB_OUTPUT ?? "",
     `selection=${JSON.stringify(selection)}\nsuites=${JSON.stringify(suites)}\n`,
   );
+  if (process.env.GITHUB_STEP_SUMMARY)
+    appendFileSync(
+      process.env.GITHUB_STEP_SUMMARY,
+      `## 検査計画\n起動 ${suites.join(", ")}\n\n省略 ${skipped.join(", ") || "なし"}\n\n\`\`\`json\n${JSON.stringify(selection, null, 2)}\n\`\`\`\n`,
+    );
   process.exit(0);
 }
 const selection = ci ? parseSelection(process.env.SELECTION ?? "") : inspect();
@@ -112,7 +109,10 @@ if (selection === "same") {
 }
 // Only the review reads these records. A push to main has no changed lines to show.
 const coverage =
-  process.env.GITHUB_EVENT_NAME === "pull_request" ? resolve("coverage/raw") : undefined;
+  process.env.GITHUB_EVENT_NAME === "pull_request" && measured(selection)
+    ? resolve("coverage/raw")
+    : undefined;
+const plan = typeof selection === "string" ? undefined : selection;
 // No later step needs access to GitHub.
 delete process.env.GH_TOKEN;
 if (selection === "docs") {
@@ -124,21 +124,25 @@ if (selection === "docs") {
   process.exit(0);
 }
 if (run.check) {
-  if (selection === "all" || selection.some((root) => !existsSync(`${root}/package.json`))) {
-    console.log("全体検査");
+  const roots = plan?.check;
+  if (!roots || roots.some((root) => !existsSync(`${root}/package.json`))) {
+    console.log("通常検査の全体");
     pnpm("check");
   } else {
-    const filters = selection.map((dir) => `--filter=...{./${dir}}`);
-    console.log("影響範囲の検査", selection);
+    const filters = roots.map((dir) => `--filter=...{./${dir}}`);
+    console.log("影響範囲の検査", roots);
     pnpm("arch");
     // rebuild.test imports the search adapter and its workspace dependencies from dist.
     pnpm("exec", "turbo", "run", "build", "--filter=@casru/search");
     pnpm("test:tools");
-    pnpm("exec", "biome", "check", ...selection);
+    pnpm("exec", "biome", "check", ...roots);
     pnpm("exec", "turbo", "run", "typecheck", "build", "test", ...filters);
-    if (selection.some((dir) => dir !== "apps/web")) pnpm("test:bdd");
-    if (selection.some((dir) => dir === "apps/api" || dir.startsWith("packages/")))
-      pnpm("api:verify");
+    if (plan.bdd) {
+      // The scenarios load the API, which a change to the screens or the Bot does not build.
+      pnpm("exec", "turbo", "run", "build", "--filter=@casru/api");
+      pnpm("test:bdd");
+    }
+    if (roots.some((dir) => dir === "apps/api" || dir.startsWith("packages/"))) pnpm("api:verify");
   }
 }
 if (run.check && coverage) {
@@ -151,21 +155,18 @@ if (run.check && coverage) {
   if (!finished) console.warn("::warning::シナリオの通過を計測できませんでした");
 }
 if (coverage && (run.ui || run.integration)) process.env.GHERKIN_COVERAGE = coverage;
-if (run.ui) {
+const { ui, integration, verify } = work(selection, ci ? process.env.SUITE : undefined);
+if (ui) {
   if (!run.check)
     pnpm("exec", "turbo", "run", "build", "--filter=@casru/api", "--cache-dir=.turbo/ci-build");
   if (process.env.CI === "true") pnpm("exec", "playwright", "install", "--with-deps", "chromium");
   pnpm("bdd:gen");
-  pnpm("exec", "playwright", "test", "--project=ui", ...run.shard);
+  pnpm("exec", "playwright", "test", "--project=ui", ...ui);
 }
-if (run.integration || run.verify) {
-  if (planned(selection).includes("dev-verify")) {
-    if (run.integration) {
-      if (!run.check)
-        pnpm("exec", "turbo", "run", "build", "--filter=@casru/api", "--cache-dir=.turbo/ci-build");
-      if (!run.ui) pnpm("bdd:gen");
-      pnpm("exec", "playwright", "test", "--project=integration", ...run.shard);
-    }
-    if (run.verify) pnpm("dev:verify");
-  } else console.log("保存先を使う試験は対象外です");
+if (integration) {
+  if (!run.check)
+    pnpm("exec", "turbo", "run", "build", "--filter=@casru/api", "--cache-dir=.turbo/ci-build");
+  if (!ui) pnpm("bdd:gen");
+  pnpm("exec", "playwright", "test", "--project=integration", ...integration);
 }
+if (verify) pnpm("dev:verify");

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Database, Transaction } from "@casru/db";
 import { and, asc, eq, sql } from "drizzle-orm";
-import { lock, visible } from "./access.js";
+import { visible } from "./access.js";
 import {
   files,
   links,
@@ -111,6 +111,11 @@ async function retireVectors(tx: Transaction, ids: string[]) {
 async function related(db: Transaction | Database, messageId: string) {
   return db.select().from(vectorRefs).where(eq(vectorRefs.messageId, messageId));
 }
+// The two-int advisory namespace is disjoint from the bigint lock used by
+// ingestion. Only erasure and vector writes need to exclude each other.
+export function lockVectorSource(tx: Transaction, id: string) {
+  return tx.execute(sql`select pg_advisory_xact_lock(219, hashtext(${id}))`);
+}
 export async function eraseVectors(tx: Transaction, messageId: string) {
   await discard(tx, sql`id IN (SELECT unit_id FROM vector_refs WHERE message_id=${messageId})`);
 }
@@ -146,7 +151,7 @@ async function stage(tx: Transaction, plan: VectorPlan) {
   const ids = plan.refs.map((r) => r.source.id).sort();
   if (new Set(ids).size !== ids.length) return;
   // Acquire every owner's erasure lock in a common order. No model or index I/O here.
-  for (const id of ids) await lock(tx, id);
+  for (const id of ids) await lockVectorSource(tx, id);
   const current = new Map((await sources(tx, first, ids)).map((p) => [p.id, p]));
   const refs = [];
   for (const [position, { source, role, attachmentId }] of plan.refs.entries()) {
@@ -197,7 +202,7 @@ async function publish(tx: Transaction, id: string) {
   if (!unit) return false;
   const refs = await tx.select().from(vectorRefs).where(eq(vectorRefs.unitId, id));
   const ids = refs.map((x) => x.messageId).sort();
-  for (const key of ids) await lock(tx, key);
+  for (const key of ids) await lockVectorSource(tx, key);
   const current = new Map((await sources(tx, unit, ids)).map((p) => [p.id, p]));
   if (!refs.length || !refs.every((r) => matches(r, current.get(r.messageId)))) {
     await retireVectors(tx, [id]);
@@ -317,7 +322,7 @@ export function vectorStore(db: Database) {
       guard: Guard,
     ) {
       return guarded(async (tx) => {
-        await lock(tx, source.id);
+        await lockVectorSource(tx, source.id);
         const [current] = await sources(tx, source, [source.id]);
         if (
           current?.fingerprint !== source.fingerprint ||

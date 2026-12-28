@@ -86,13 +86,21 @@ try {
     { ...talk, refs: [ref(a), ref(c)] },
     { ...talk, refs: [ref(d), ref(c), { source: a, role: "reply" as const }] },
   ];
+  // The guard runs before commit, while registration still owns its locks.
+  const saveDuringWrite = async () => {
+    await db.transaction(async (tx) => {
+      await tx.execute("set local lock_timeout = '2s'");
+      await persist(tx, photo, "manual", (g) => readGuild(tx, g));
+    });
+  };
+  assert(await store.saveCaption(a, "1", profile, "合成画像", saveDuringWrite));
   const old = [];
   for (const spec of entries) {
-    const row = await store.stage(spec);
+    const row = await store.stage(spec, saveDuringWrite);
     assert(row);
     old.push(row);
     await writeVector(base, row, [1, 0, 0]);
-    assert(await store.publish(row.id));
+    assert(await store.publish(row.id, saveDuringWrite));
   }
   const delayed = await store.stage({
     ...talk,

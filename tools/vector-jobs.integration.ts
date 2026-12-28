@@ -105,6 +105,70 @@ try {
   });
   await enable(db, place.guildId, true);
   for (let i = 1; i <= 20; i++) await archive.completeFiles(db, disk, (await save(i)).transfers);
+  const separate = { ...model, version: "isolated" };
+  const isolated = {
+    common: { url: "http://localhost/v1" },
+    conversation: separate,
+    image: separate,
+    caption: separate,
+  };
+  const attempts = { caption: 0, image: 0, conversation: 0 };
+  const partialRun = async (
+    config: Parameters<typeof generation>[0],
+    failure?: "timeout" | "unavailable",
+  ) => {
+    const id = await request();
+    await runVectorJob(jobs, store, disk, base, () => ({
+      ...generation(config),
+      async caption() {
+        attempts.caption++;
+        if (failure) throw new GenerationError(failure);
+        return "説明";
+      },
+      async image() {
+        attempts.image++;
+        return [0, 1, 0];
+      },
+      async conversations() {
+        attempts.conversation++;
+        return [[1, 0, 0]];
+      },
+    }));
+    return progress(id);
+  };
+  const { caption: _caption, ...noCaption } = isolated;
+  const incomplete = await partialRun(noCaption);
+  assert.equal(incomplete?.state, "partial");
+  assert(incomplete.targets[0]?.reasons.includes("caption.unconfigured"));
+  assert.deepEqual(attempts, { image: 4, conversation: 3, caption: 0 });
+  for (const failure of ["timeout", "unavailable"] as const) {
+    const before = { ...attempts };
+    const job = await partialRun(
+      {
+        ...isolated,
+        conversation: { ...model, version: failure },
+        image: { ...model, version: failure },
+      },
+      failure,
+    );
+    assert.equal(job?.state, "partial");
+    assert(job.targets[0]?.reasons.includes("caption." + failure));
+    assert.deepEqual(attempts, {
+      caption: before.caption + 1,
+      image: before.image + 4,
+      conversation: before.conversation + 3,
+    });
+  }
+  const { conversation: _conversation, ...noTalk } = isolated;
+  const onlyPhotos = await partialRun(noTalk);
+  assert(onlyPhotos?.targets[0]?.reasons.includes("conversation.unconfigured"));
+  assert.equal(attempts.caption, 6);
+  const { image: _image, ...noImage } = isolated;
+  const noPictures = await partialRun(noImage);
+  assert(noPictures?.targets[0]?.reasons.includes("image.unconfigured"));
+  const beforeRepair = { ...attempts };
+  assert.equal((await partialRun(isolated))?.state, "completed");
+  assert.deepEqual(attempts, beforeRepair);
   const first = await request();
   await run();
   assert.equal((await progress(first))?.state, "partial");

@@ -6,16 +6,14 @@ function partition(name: string) {
   const pattern = (group: string) => String.raw`/features/${group}\.feature\.spec\.js$`;
   const search = pattern("web/search");
   const output = pattern("web/export-search");
-  const live = pattern("web/(?:live|dialogs)");
-  const motion = pattern("web/motion");
-  const heavy = pattern("(?:search/(?:switch|lookup)|backfill/capture|archive/erasure)");
+  const heavy = pattern("(?:search/(?:switch|lookup)|backfill/capture)");
   switch (name) {
     case "ui-1/3":
-      return `${output}|${live}`;
+      return output;
     case "ui-2/3":
-      return `${search}|${motion}`;
+      return search;
     case "ui-3/3":
-      return `^(?!.*(?:${output}|${live}|${search}|${motion})).*`;
+      return `^(?!.*(?:${output}|${search})).*`;
     case "integration-1/2":
       return `^(?!.*${heavy}).*`;
     case "integration-2/2":

@@ -49,7 +49,9 @@ const manual = [
 ];
 const specifiers =
   /(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+|\bnew URL\(\s*)["']([^"'\n]+)["']/gm;
-const lifecycle = /^(pre|post)?(install|publish|pack|prepare|prepublish|prepublishOnly)$/;
+// Scripts that installing or publishing runs by itself.
+const lifecycle =
+  /^(?:(?:pre|post)?(?:install|publish|pack|prepare|prepublish|prepublishOnly)|dependencies|pnpm:devPreinstall)$/;
 
 /** package.json may gain a command of its own without changing anything that already runs. */
 export function onlyAddsScripts(before: string | undefined, after: string | undefined) {
@@ -184,7 +186,7 @@ function definitions(source: string) {
   for (const call of source.matchAll(/(?<![.\w])(?:Given|When|Then)\s*\(\s*/g)) {
     const rest = source.slice(call.index + call[0].length);
     const quoted = rest.match(/^(["'`])((?:\\.|(?!\1)[^\\])*)\1/);
-    const regex = rest.match(/^\/((?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\\n])+)\/([a-z]*)/);
+    const regex = rest.match(/^\/((?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\[\n])+)\/([a-z]*)/);
     if (quoted && !(quoted[1] === "`" && quoted[2]?.includes("${"))) {
       // An escaped bracket or slash becomes "any character", which cannot miss a line.
       const text = unquote(quoted[2] ?? "")
@@ -203,6 +205,15 @@ function definitions(source: string) {
     else dynamic = true;
   }
   return { patterns, dynamic, source };
+}
+
+/** Hooks and further entries reach scenarios that no step links to the file. */
+export function declaresHooks(path: string, source: string) {
+  return (
+    /(?<![.\w])(?:Before|After)(?:All|Worker|Scenario)?\s*\(/.test(source) ||
+    /\{[^{}]*\b(?:Before|After)\w*\b[^{}]*\}\s*=\s*createBdd\b/.test(source) ||
+    (path !== "features/fixtures.ts" && /\bcreateBdd\s*\(/.test(source))
+  );
 }
 
 /** Step lines of a feature, with every row of an outline filled in. */
@@ -304,6 +315,8 @@ function tracer(tracked: string[]) {
     let rooted = false;
     for (const node of reached) {
       if (runtime.has(node)) return `実行環境（${node}）から参照`;
+      if (node.startsWith("features/") && declaresHooks(node, read(node) ?? ""))
+        return `全シナリオに効くフックや定義の入口（${node}）`;
       if (node === "tools/local.ts" || node === "tools/verify.ts") verify = rooted = true;
       if (/^tools\/.*\.test\.ts$/.test(node) || developer.has(node)) rooted = true;
       if (node === ".github/workflows/release.yml" || commonOnly.test(node)) rooted = true;

@@ -38,21 +38,20 @@ const save = (i: number) =>
         id: String(9530 + i),
         kind: "create",
         author: "合成",
-        createdAt: new Date(1700000000000 + i * 1000).toISOString(),
+        createdAt: new Date(1700000000000 + i * 1000 + (i >= 24 ? 172800000 : 0)).toISOString(),
         content: "投稿" + i,
-        reference: null,
-        attachments:
-          i === 1
-            ? [1, 2, 3, 4].map((n) => ({
-                id: String(n),
-                name: n + ".png",
-                size: 1,
-                open: async () =>
-                  (async function* () {
-                    yield Buffer.from([n]);
-                  })(),
-              }))
-            : [],
+        reference: i === 24 ? { kind: "reply", id: "9553" } : null,
+        attachments: [1, 23, 25].includes(i)
+          ? (i === 1 ? [1, 2, 3, 4] : [i]).map((n) => ({
+              id: String(n),
+              name: n + ".png",
+              size: 1,
+              open: async () =>
+                (async function* () {
+                  yield Buffer.from([n]);
+                })(),
+            }))
+          : [],
       },
       "manual",
       (g) => readGuild(tx, g),
@@ -171,6 +170,57 @@ try {
   await run();
   assert.equal((await store.ready(place, image)).length, 0);
   assert.equal(images, 8);
+  await archive.completeFiles(db, disk, (await save(23)).transfers);
+  await save(24);
+  await save(25);
+  const partial = await request();
+  await runVectorJob(jobs, store, disk, base, () => ({
+    ...provider(),
+    caption: async () => {
+      throw new GenerationError("invalid");
+    },
+  }));
+  assert((await progress(partial))?.targets[0]?.reasons.includes("pending"));
+  const prior = (await store.ready(place, talk)).find((u) =>
+    u.refs.some((r) => r.role === "reply" && r.messageId === "9553"),
+  );
+  assert(prior);
+  const replacement = await request(2);
+  await runVectorJob(jobs, store, disk, base, () => ({
+    ...provider(),
+    conversations: async () => {
+      throw new GenerationError("limit");
+    },
+  }));
+  assert.equal((await progress(replacement))?.state, "partial");
+  assert.equal(
+    (await store.ready(place, talk, [prior.id])).length,
+    1,
+    "説明を補った会話の生成失敗時も成功済みの会話を残す",
+  );
+  await request();
+  await run();
+  assert.equal((await store.ready(place, talk, [prior.id])).length, 0);
+  assert(conversations.some((t) => t.includes("投稿24") && t.includes("写真6")));
+  assert((await fetch(base + "/" + vectorIndexName(talk), { method: "DELETE" })).ok);
+  const before = conversations.length;
+  await request();
+  await run();
+  assert(conversations.length > before);
+  assert.equal(captions, 6);
+  const stopped = await request();
+  await runVectorJob(jobs, store, disk, base, provider, () => true);
+  assert.equal((await progress(stopped))?.reason, "stopped");
+  version = "4";
+  const edited = await request();
+  await runVectorJob(jobs, store, disk, base, () => ({
+    ...provider(),
+    conversations: async () => {
+      await sql`update message_revisions set content='編集' where message_id='9532'`;
+      return [[1, 0, 0]];
+    },
+  }));
+  assert.equal((await progress(edited))?.reason, "changed");
   console.log("OK: manual vector jobs, partial repair, index loss, leases and erasure");
 } finally {
   await sql.end({ timeout: 2 });

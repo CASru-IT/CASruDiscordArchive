@@ -323,3 +323,8 @@ it("テストの中で読み込む API は、その仕組みを使う feature �
     integration: ["features/api/session.feature"],
   });
 });
+
+it("画面も読み込む共有パッケージの変更は、画面のシナリオを間引かない", () => {
+  const file = "packages/scope/src/domain/selection.ts";
+  expect(impact([file], false, undefined, runtime(file, []))).toMatchObject({ ui: "all" });
+});

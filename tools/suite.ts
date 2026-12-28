@@ -1,17 +1,21 @@
+import type { Plan, Scope } from "./impact.ts";
+
 // CLI arguments match the generated spec path, never a scenario title.
 // The complement owns every new file until measurements justify moving it.
 function partition(name: string) {
   const pattern = (group: string) => String.raw`/features/${group}\.feature\.spec\.js$`;
   const search = pattern("web/search");
   const output = pattern("web/export-search");
-  const heavy = pattern("(?:search/(?:switch|lookup)|backfill/capture)");
+  const live = pattern("web/(?:live|dialogs)");
+  const motion = pattern("web/motion");
+  const heavy = pattern("(?:search/(?:switch|lookup)|backfill/capture|archive/erasure)");
   switch (name) {
     case "ui-1/3":
-      return output;
+      return `${output}|${live}`;
     case "ui-2/3":
-      return search;
+      return `${search}|${motion}`;
     case "ui-3/3":
-      return `^(?!.*(?:${output}|${search})).*`;
+      return `^(?!.*(?:${output}|${live}|${search}|${motion})).*`;
     case "integration-1/2":
       return `^(?!.*${heavy}).*`;
     case "integration-2/2":
@@ -39,17 +43,47 @@ export function suite(name: string | undefined) {
   };
 }
 
-export type Selection = "all" | "docs" | "same" | string[];
+export type Selection = "all" | "docs" | "same" | Plan;
+/** Playwright file filters for one runner. A narrowed scope with none needs no runner. */
+export function targets(scope: Scope, name: string | undefined) {
+  const [shard] = suite(name).shard;
+  if (scope === "all") return shard ? [shard] : [];
+  return scope
+    .map((feature) => `/${feature}.spec.js`)
+    .filter((spec) => !shard || new RegExp(shard).test(spec))
+    .map((spec) => `${spec.replaceAll(".", "\\.")}$`);
+}
+/** What one runner executes. No name means every job in one place, as ci:verify does. */
+export function work(selection: Selection, name: string | undefined) {
+  const run = suite(name);
+  const plan = typeof selection === "string" ? undefined : selection;
+  const files = (project: "ui" | "integration") => {
+    const scope = plan?.[project] ?? "all";
+    const found = targets(scope, name);
+    return scope === "all" || found.length ? found : undefined;
+  };
+  return {
+    check: run.check,
+    ui: run.ui ? files("ui") : undefined,
+    integration: run.integration ? files("integration") : undefined,
+    verify: run.verify && (!plan || plan.verify),
+  };
+}
 export function planned(selection: Selection) {
   if (selection === "docs" || selection === "same") return ["check"];
-  const ui = ["check", "ui-1/3", "ui-2/3", "ui-3/3"];
-  if (
-    selection !== "all" &&
-    selection.includes("apps/web") &&
-    selection.every((dir) => dir === "apps/web" || dir === "packages/api-client")
-  )
-    return ui;
-  return [...ui, "integration-1/2", "integration-2/2", "dev-verify"];
+  const all = selection === "all";
+  const ui = ["ui-1/3", "ui-2/3", "ui-3/3"];
+  const integration = ["integration-1/2", "integration-2/2"];
+  return [
+    "check",
+    ...ui.filter((name) => all || targets(selection.ui, name).length),
+    ...integration.filter((name) => all || targets(selection.integration, name).length),
+    ...(all || selection.verify ? ["dev-verify"] : []),
+  ];
+}
+/** The scenario record only means something when every scenario reaches the changed server code. */
+export function measured(selection: Selection) {
+  return selection === "all" || (typeof selection === "object" && selection.coverage);
 }
 export function complete(selection: Selection, jobs: unknown[]) {
   const expected = planned(selection).map((s) => `validate (${s})`);
@@ -66,16 +100,25 @@ export function complete(selection: Selection, jobs: unknown[]) {
     expected.every((name) => results.some((r) => r.name === name && r.conclusion === "success"))
   );
 }
+function isPlan(value: unknown): value is Plan {
+  if (!value || typeof value !== "object") return false;
+  const { check, bdd, ui, integration, verify, coverage, ...rest } = value as Record<
+    string,
+    unknown
+  >;
+  const list = (item: unknown, pattern: RegExp) =>
+    Array.isArray(item) && item.every((p) => typeof p === "string" && pattern.test(p));
+  const scope = (item: unknown) => item === "all" || list(item, /^features\/[\w/-]+\.feature$/);
+  return (
+    !Object.keys(rest).length &&
+    (check === null || list(check, /^(apps|packages)\/[a-z0-9-]+$/)) &&
+    scope(ui) &&
+    scope(integration) &&
+    [bdd, verify, coverage].every((flag) => typeof flag === "boolean")
+  );
+}
 export function parseSelection(raw: string): Selection {
   const value = JSON.parse(raw);
-  if (
-    value === "all" ||
-    value === "docs" ||
-    value === "same" ||
-    (Array.isArray(value) &&
-      value.length &&
-      value.every((p) => typeof p === "string" && /^(apps|packages)\/[a-z0-9-]+$/.test(p)))
-  )
-    return value;
+  if (value === "all" || value === "docs" || value === "same" || isPlan(value)) return value;
   throw Error("検査計画が不正です");
 }

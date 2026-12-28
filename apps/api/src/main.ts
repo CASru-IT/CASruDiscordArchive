@@ -40,7 +40,7 @@ if (!discord && !["local", "verify"].includes(process.env.APP_ENV ?? ""))
   throw Error("起動環境が不正です");
 const { sql, db } = connect();
 const password = readFileSync("/run/secrets/admin_password", "utf8").trim();
-// Only the local trial of `pnpm trial:up` asks for a password short enough to type by hand.
+// Only local environments load the short-password override.
 if (password.length < (process.env.TRIAL_PASSWORD === "1" ? 4 : 16))
   throw Error("管理用パスワードを生成してください");
 const passwordHash = await hash(password, {

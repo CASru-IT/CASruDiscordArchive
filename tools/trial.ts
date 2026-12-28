@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { localAdminPassword } from "./environment.ts";
 
 export type Guild = { id: string; name: string };
 export class TokenRejected extends Error {
@@ -49,7 +50,7 @@ export async function prepare({ store, runtime, ask, guilds }: Input) {
   closed(runtime);
   put(resolve(runtime, "discord_token"), token, 0o444);
   // Typed by hand at every trial. The page only listens on this machine.
-  put(resolve(store, "admin_password"), "0000");
+  put(resolve(store, "admin_password"), localAdminPassword);
   // The database keeps its first password, so both passwords are stored and reused.
   for (const name of ["db_password", "admin_password"]) {
     const file = resolve(store, name);
@@ -185,7 +186,7 @@ export async function trialUp() {
   compose("build", ids);
   compose("up", ids);
   console.log("Web", `http://${compose("address", ids)}`);
-  console.log("管理用パスワード 0000");
+  console.log("管理用パスワード", localAdminPassword);
 }
 
 export function trialDown() {

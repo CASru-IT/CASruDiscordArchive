@@ -1,4 +1,4 @@
-# Layered on compose.discord.yaml by `pnpm trial:up` only. Never use it for a deployment.
+# Interactive development, previews and trials only. Never use it for a deployment.
 services:
   api:
     environment:

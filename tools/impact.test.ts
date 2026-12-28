@@ -313,3 +313,13 @@ it("手順がテストの中で直接読み込む製品コードは、その手�
     "features/api/export.feature",
   );
 });
+
+it("テストの中で読み込む API は、その仕組みを使う feature だけをたどる", () => {
+  // health and session start the API inside the test process, where nothing records it.
+  const file = "apps/api/src/app.ts";
+  const given = runtime(file, ["features/web/live.feature"]);
+  expect(impact([file], false, undefined, given)).toMatchObject({
+    ui: ["features/web/live.feature", "features/workflow/health.feature"],
+    integration: ["features/api/session.feature"],
+  });
+});

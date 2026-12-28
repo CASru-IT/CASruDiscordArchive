@@ -74,7 +74,8 @@ it("実行結果が変わらない変更と、誰も呼ばない追加では何�
   expect(found(change(3, 0, "type Id = string;"))).toEqual([]);
   expect(found(change(5, 1, "  return x + limit; // 上限"))).toEqual([]);
   expect(found(change(11, 0, "", "export function added() {", "  return 1;", "}"))).toEqual([]);
-  expect(found(change(1, 0, 'import { b } from "./b.js";'))).toEqual([]);
+  // Another name from a module this file already loads.
+  expect(found(change(1, 1, 'import { a, c } from "./a.js";'))).toEqual([]);
   expect(found(change(18, 1, "  return 2;"))).toEqual([]);
 });
 
@@ -131,4 +132,27 @@ it("実行される変更を、コメントや型や import だけの変更と�
     hunks: [{ base: [2, 0] as [number, number], head: [3, 1] as [number, number] }],
   };
   expect(reach(one, path, edit)).toEqual(["save"]);
+});
+
+it("読み込みが増減する変更は、起動時の変更にする", () => {
+  // Nothing else carries the top level of a module that was not loaded before.
+  expect(found(change(1, 0, 'import { b } from "./b.js";'))).toEqual(all);
+  const text = 'import "./register.js";\nexport const x = 1;\n';
+  const one: Records = {
+    ...records,
+    files: { [path]: { hash: digest(text), loaded: ["save"], functions: [] } },
+  };
+  const removed = {
+    before: text,
+    after: "export const x = 1;\n",
+    hunks: [{ base: [1, 1] as [number, number], head: [0, 0] as [number, number] }],
+  };
+  expect(reach(one, path, removed)).toEqual(["save"]);
+});
+
+it("すでに使われている名前の関数を足すと、起動時の変更にする", () => {
+  // The new function takes the place of what the existing lines called.
+  expect(found(change(11, 0, "", "function register(run: () => void) {", "  run();", "}"))).toEqual(
+    all,
+  );
 });

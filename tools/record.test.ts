@@ -1,10 +1,12 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { pack } from "./coverage-pack.ts";
+import { featureRecord } from "./coverage-record.ts";
 import { digest, type Records } from "./reach.ts";
-import { absent, collect, merge } from "./record.ts";
+import { absent, changesSince, collect, fetchRecords, merge } from "./record.ts";
 
 const source =
   "const a = 1;\nfunction used() {\n  return a;\n}\nfunction idle() {\n  return a;\n}\n";
@@ -180,5 +182,68 @@ it("モジュール直下の処理しかないファイルも、読み込んだ�
     });
   } finally {
     rmSync(raw, { recursive: true, force: true });
+  }
+});
+
+it("シナリオの生成先から、その feature の記録の場所を決める", () => {
+  const spec = "/work/.features-gen/features/web/live.feature.spec.js";
+  expect(featureRecord("/raw", spec)).toBe("/raw/by/web__live");
+  expect(featureRecord("/raw", "/work/tools/record.test.ts")).toBeUndefined();
+});
+
+it("比較元の記録を取得できなければ使わない", () => {
+  const dir = mkdtempSync(join(tmpdir(), "records-"));
+  const records = { features: ["a"], incomplete: [], files: {} };
+  const github =
+    (runs: unknown[], download: () => void) =>
+    (_: string, ...args: string[]) => {
+      if (args[0] === "api") return JSON.stringify({ workflow_runs: runs });
+      download();
+      return "";
+    };
+  const fetched = (runs: unknown[], download: () => void) =>
+    fetchRecords(github(runs, download), "owner/name", "abc", dir);
+  const save = () => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "records.json"), JSON.stringify(records));
+  };
+  try {
+    expect(fetched([{ id: 1 }], save)).toEqual(records);
+    // What an earlier run left must not stand in for a missing or failed download.
+    expect(fetched([], save)).toBeUndefined();
+    expect(fetched([{ id: 1 }], () => {})).toBeUndefined();
+    expect(
+      fetched([{ id: 1 }], () => {
+        throw Error("artifact not found");
+      }),
+    ).toBeUndefined();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("比較元との差分は、変更前後の内容と変えた行を持つ", () => {
+  const root = mkdtempSync(join(tmpdir(), "change-"));
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
+  try {
+    git("init", "-q");
+    writeFileSync(join(root, "a.ts"), "one\ntwo\n");
+    writeFileSync(join(root, "gone.ts"), "x\n");
+    git("add", ".");
+    git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base");
+    const base = git("rev-parse", "HEAD").trim();
+    writeFileSync(join(root, "a.ts"), "one\nchanged\n");
+    writeFileSync(join(root, "new.ts"), "y\n");
+    rmSync(join(root, "gone.ts"));
+    const change = changesSince(base, root);
+    expect(change("a.ts")).toEqual({
+      before: "one\ntwo\n",
+      after: "one\nchanged\n",
+      hunks: [{ base: [2, 1], head: [2, 1] }],
+    });
+    expect(change("new.ts").before).toBeUndefined();
+    expect(change("gone.ts").after).toBeUndefined();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

@@ -81,7 +81,8 @@ it("実行結果が変わらない変更と、誰も呼ばない追加では何�
 it("複数の箇所の変更は和を取り、記録が欠けた feature は常に足す", () => {
   const two = {
     before,
-    after: before.replace("x + limit", "x").replace("return x;\n}", "return -x;\n}"),
+    // The second replacement goes first: the first one would otherwise make its match.
+    after: before.replace("return x;\n}", "return -x;\n}").replace("x + limit", "x"),
     hunks: [
       { base: [5, 1] as [number, number], head: [5, 1] as [number, number] },
       { base: [10, 1] as [number, number], head: [10, 1] as [number, number] },

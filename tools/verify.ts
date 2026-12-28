@@ -35,10 +35,17 @@ export async function verify() {
   const index = "http://localhost:9200/probe/_doc/1";
   try {
     first.build();
-    mkdirSync(first.dir, { recursive: true, mode: 0o700 });
-    writeFileSync(first.adminSecret, "previous-local-password", { mode: 0o444, flag: "wx" });
+    const preview = environment(sessionId("pr"));
+    try {
+      mkdirSync(preview.dir, { recursive: true, mode: 0o700 });
+      writeFileSync(preview.adminSecret, "previous-local-password", { mode: 0o444, flag: "wx" });
+      const url = await preview.up(first.image, ["web"]);
+      assert.ok(readFileSync(preview.adminSecret, "utf8").trim() === "0000");
+      assert.equal((await login(url, "0000")).status, 200);
+    } finally {
+      preview.dispose();
+    }
     const firstUrl = await first.up();
-    assert.ok(readFileSync(first.adminSecret, "utf8").trim() === "0000");
     assert.match(
       search(first, "http://localhost:9200/_cat/plugins?h=component"),
       /analysis-kuromoji/,
@@ -112,8 +119,10 @@ export async function verify() {
     );
     await verifyResume(second, secondUrl, (sql) => query(second, sql));
     await verifyGaps(second, secondUrl, (sql) => query(second, sql));
-    assert.ok(readFileSync(second.adminSecret, "utf8").trim() === "0000");
-    const session = await login(firstUrl, "0000");
+    const password = readFileSync(first.adminSecret, "utf8").trim();
+    const other = readFileSync(second.adminSecret, "utf8").trim();
+    assert.ok(password.length >= 16 && other.length >= 16 && password !== other);
+    const session = await login(firstUrl, password);
     assert.equal(session.status, 200);
     const cookie = session.headers.get("set-cookie")?.split(";")[0]?.split("=")[1];
     assert.ok(cookie);

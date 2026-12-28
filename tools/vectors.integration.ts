@@ -121,7 +121,8 @@ try {
         },
         candidateIds: store.candidateIds,
         candidates: store.candidates,
-        scores: (space, query, ids) => index.vectorScores(base, space, query, ids),
+        scores: (space, query, ids, deadline) =>
+          index.vectorScores(base, space, query, ids, deadline),
       },
       {
         scope: { selection: [{ guildId: place.guildId, nodeId: place.channelId }] },
@@ -135,6 +136,25 @@ try {
   const ranked = await results("conversation");
   assert.equal(ranked.length, 4);
   assert.equal(ranked.at(-1)?.id, unrelated.id);
+  const best = ranked[0];
+  assert(best);
+  const split = await index.vectorScores(
+    base,
+    talk,
+    [1, 0, 0],
+    [best.id, ...Array.from({ length: 499 }, () => crypto.randomUUID()), unrelated.id],
+    Date.now() + 30000,
+  );
+  assert.equal(split.size, 2);
+  assert.equal(split.get(best.id), best.score);
+  assert.equal(split.get(unrelated.id), ranked.at(-1)?.score);
+  const related = await store.candidates(
+    place,
+    talk,
+    ranked.map((r) => r.id),
+    [a.id],
+  );
+  assert.equal(related.length, 2);
   assert.deepEqual(
     (await results("conversation")).map((h) => h.id),
     ranked.map((h) => h.id),

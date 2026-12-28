@@ -116,7 +116,12 @@ Then("同じ投稿の画像は独立した結果になり拡張子で対象の�
       (r) => r.attachmentId,
     ),
   ).toEqual(["a"]);
-  expect(sent).toEqual(["image:海", "image:海"]);
+  expect(
+    (await hits({ kind: "image", condition: { type: "attachmentName", value: "b.jpg" } })).map(
+      (r) => r.attachmentId,
+    ),
+  ).toEqual(["b"]);
+  expect(sent).toEqual(["image:海", "image:海", "image:海"]);
 });
 Then(
   "採点中に消えた会話を除いて補い、無効な場所なら生成せず、索引障害を該当なしにしない",
@@ -135,6 +140,12 @@ Then(
       ]);
     };
     expect((await hits({ limit: 1 })).map((r) => r.id)).toEqual(["B"]);
+    ports.scores = async () => new Map();
+    expect(await run()).toMatchObject({ ok: false, code: "unavailable" });
+    ports.scores = async () => {
+      throw new DOMException("timeout", "TimeoutError");
+    };
+    expect(await run()).toMatchObject({ ok: false, code: "timeout" });
     ports.scores = async () => {
       throw Error("offline");
     };
@@ -168,4 +179,29 @@ Then("先頭500件が消去済みでも後続から補い、補完した発言�
   expect(rows[1]?.posts.map((p) => p.id)).toEqual(range(1, 16).map(String));
   expect(Math.max(...sizes)).toBeLessThanOrEqual(500);
   expect(await run({ limit: 101 })).toMatchObject({ ok: false, code: "invalid_query" });
+});
+
+Then("画像の採用枠が埋まれば次の本文取得は不要で、会話では条件外の末尾を取り込まない", async () => {
+  const { ports, hits } = setup(
+    range(1, 501).map((i) => ({ id: String(i), refs: [ref(i, "image", "a")] })),
+  );
+  const read = ports.candidates;
+  ports.candidates = async (p, s, ids) => {
+    if (ids?.includes("501")) throw Error("不要な後続ページの取得");
+    return read(p, s, ids);
+  };
+  expect((await hits({ kind: "image", limit: 1 })).map((h) => h.id)).toEqual(["1"]);
+  const talks = setup([
+    talk("A", range(1)),
+    ...range(0, 499).map((i) => talk(String(i), range(20 + i * 10))),
+    talk("Z", range(2)),
+  ]);
+  expect((await talks.hits({ limit: 1 }))[0]?.posts.map((p) => p.id)).toEqual(
+    range(1, 11).map(String),
+  );
+  expect(
+    (await talks.hits({ limit: 1, condition: { type: "messageId", value: "1" } }))[0]?.posts.map(
+      (p) => p.id,
+    ),
+  ).toEqual(range(1).map(String));
 });

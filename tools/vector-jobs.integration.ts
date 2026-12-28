@@ -166,11 +166,36 @@ try {
   assert(onlyPhotos?.targets[0]?.reasons.includes("conversation.unconfigured"));
   assert.equal(attempts.caption, 6);
   const { image: _image, ...noImage } = isolated;
+  const priorCalls = attempts.conversation;
   const noPictures = await partialRun(noImage);
+  assert.equal(attempts.conversation - priorCalls, 1, "説明を加えた会話だけを更新する");
   assert(noPictures?.targets[0]?.reasons.includes("image.unconfigured"));
   const beforeRepair = { ...attempts };
   assert.equal((await partialRun(isolated))?.state, "completed");
   assert.deepEqual(attempts, beforeRepair);
+  const allOff = await partialRun({});
+  assert.equal(allOff?.reason, "unconfigured");
+  const unavailable = await request();
+  let failedImages = 0,
+    failedTalks = 0;
+  await runVectorJob(jobs, store, disk, base, () => ({
+    ...generation({
+      ...isolated,
+      image: { ...model, version: "broken" },
+      conversation: { ...model, version: "broken" },
+    }),
+    async image() {
+      failedImages++;
+      throw new GenerationError("unavailable");
+    },
+    async conversations() {
+      failedTalks++;
+      throw new GenerationError("timeout");
+    },
+  }));
+  const reasons = (await progress(unavailable))?.targets[0]?.reasons;
+  assert(reasons?.includes("image.unavailable") && reasons.includes("conversation.timeout"));
+  assert.deepEqual([failedImages, failedTalks], [1, 1]);
   const first = await request();
   await run();
   assert.equal((await progress(first))?.state, "partial");
@@ -295,6 +320,23 @@ try {
     u.refs.some((r) => r.messageId === "9556"),
   );
   assert(pair);
+  let reads = 0;
+  const report = await request(1);
+  await runVectorJob(
+    jobs,
+    store,
+    {
+      ...disk,
+      read: async (key) => {
+        reads++;
+        return disk.read(key);
+      },
+    },
+    base,
+    () => generation(noCaption),
+  );
+  assert((await progress(report))?.targets[0]?.reasons.includes("caption.unconfigured"));
+  assert.equal(reads, 0, "設定だけが不足する場合は画像本体を読み直さない");
   await partialRun(noCaption);
   assert.equal((await store.ready(place, photoTalk, [pair.id])).length, 1);
   console.log("OK: manual vector jobs, partial repair, index loss, leases and erasure");

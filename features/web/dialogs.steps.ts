@@ -16,7 +16,7 @@ Then(
     for (const name of ["履歴と添付", "投稿を削除", "添付の保存設定"]) {
       const trigger = button(page, name);
       await trigger.click();
-      const title = modal(page).getByRole("heading");
+      const title = modal(page).getByRole("heading", { level: 2 });
       await expect(title).toBeVisible();
       await title.hover();
       await page.mouse.down();

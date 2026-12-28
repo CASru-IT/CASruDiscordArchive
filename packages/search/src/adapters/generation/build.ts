@@ -225,7 +225,7 @@ async function build<G>(
     );
     if (previous) retained.add(previous);
   }
-  function units() {
+  function units(onSparse?: typeof retainSparse) {
     return vectorUnits(
       target,
       posts.map((post) => ({
@@ -235,7 +235,7 @@ async function build<G>(
           .map((f) => ({ ...f, caption: captions.get(key(post.id, f.id)) ?? "" })),
       })),
       undefined,
-      captionProfile ? undefined : retainSparse,
+      onSparse,
     );
   }
   const source = (id: string) => {
@@ -249,9 +249,6 @@ async function build<G>(
       ...c.replies.map((id) => ({ source: source(id), role: "reply" as const })),
     ];
     if (!talk) return;
-    const reusable = !captionProfile
-      ? prior.get(hash(refs.map((r) => [r.role, r.source.id])))
-      : undefined;
     // A text-only window does not depend on the caption service. Accept the
     // previous hash format as well so existing archives do not need a rebuild.
     const inputs = refs.map((r) => [r.role, r.source.fingerprint]);
@@ -260,6 +257,11 @@ async function build<G>(
     const usesCaption = refs.some(({ source: p }) =>
       p.attachments.some((f) => captions.has(key(p.id, f.id))),
     );
+    // Keep a current conversation until the new caption provider supplies context.
+    const reusable =
+      !usesCaption && refs.some(({ source: p }) => p.attachments.some(mime))
+        ? prior.get(hash(refs.map((r) => [r.role, r.source.id])))
+        : undefined;
     const inputHash = reusable ?? (usesCaption || existing.has(original) ? original : digest());
     return { ...talk, refs, inputHash };
   }
@@ -407,7 +409,7 @@ async function build<G>(
     if (plan && !imageFailure && !built(plan)) await embed(plan, () => model.image(photo));
   }
   complete();
-  const final = units();
+  const final = units(retainSparse);
   const wanted = new Set([
     ...retained,
     ...files.flatMap((f) => (f.plan ? [f.plan.inputHash] : [])),

@@ -1,5 +1,5 @@
 import type { Transaction } from "@casru/db";
-import { and, desc, eq, gt, lte, max, or } from "drizzle-orm";
+import { and, desc, eq, gt, lte, max, or, sql } from "drizzle-orm";
 import type { IncomingFile, Transfer } from "../../application/transfer.js";
 import type { Observation } from "../../domain/observation.js";
 import { reserveFiles } from "./files.js";
@@ -56,6 +56,18 @@ async function carryForward(tx: Transaction, id: string, at: Date, content: stri
     body = body && next.body;
     files = files && next.files;
     if (!body && !files) break;
+    if (body || files)
+      await tx
+        .update(messages)
+        .set({ inputAt: sql`clock_timestamp()` })
+        .where(
+          and(
+            eq(messages.id, id),
+            eq(messages.current, next.revision),
+            sql`((${body} and exists(select 1 from message_revisions where message_id=${id} and revision=${next.revision} and content is distinct from ${content})) or
+      (${files} and array(select ${links.fileId} from ${links} where ${links.messageId}=${id} and ${links.revision}=${next.revision} order by ${links.fileId}) is distinct from array(select jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb) order by 1)))`,
+          ),
+        );
     if (body)
       await tx
         .update(revisions)
@@ -126,6 +138,9 @@ export async function appendVersion(
   await attach(tx, id, revision, ids);
   if (last?.at && at < last.at) await carryForward(tx, id, at, content, ids);
   if (last?.at && at >= last.at)
-    await tx.update(messages).set({ current: revision }).where(eq(messages.id, id));
+    await tx
+      .update(messages)
+      .set({ current: revision, inputAt: sql`clock_timestamp()` })
+      .where(eq(messages.id, id));
   return initial ? "new" : "revision";
 }

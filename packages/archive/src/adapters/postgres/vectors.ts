@@ -34,6 +34,7 @@ async function sources(db: Database | Transaction, place: Place, ids?: string[])
     .select({
       id: messages.id,
       generation: messages.generation,
+      inputAt: messages.inputAt,
       guildId: messages.guildId,
       channelId: messages.channelId,
       createdAt: messages.createdAt,
@@ -75,10 +76,11 @@ async function sources(db: Database | Transaction, place: Place, ids?: string[])
   }
   return Array.from(grouped.values(), (post) => {
     // Discord deletion changes display state, not the saved embedding input.
-    const { deletedAt, ...input } = post;
+    const { deletedAt, inputAt, ...input } = post;
     return {
       ...input,
       deletedAt,
+      inputAt,
       fingerprint: createHash("sha256").update(JSON.stringify(input)).digest("hex"),
     };
   });

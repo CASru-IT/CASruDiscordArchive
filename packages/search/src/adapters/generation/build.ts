@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
-import type { Storage } from "@casru/archive";
+import type { AutoScan, AutoUnit, Storage } from "@casru/archive";
 import type { WindowPost } from "../../application/windows.js";
 import { type Conversation, vectorUnits } from "../../application/windows.js";
 import { indexedVectors, writeVector } from "../opensearch/vectors.js";
 import { type Generation, GenerationError, maxImageBytes, type Photo } from "./client.js";
+import { schedule } from "./schedule.js";
 
 type Place = { guildId: string; channelId: string };
 type Target = Place & {
+  auto?: AutoScan;
   upper: string;
   selected?: string[];
   done: boolean;
@@ -23,6 +25,7 @@ type Lease<G> = {
 };
 type Jobs<G> = { claim(): Promise<Lease<G> | undefined>; allowed(): boolean };
 type VectorSource = Omit<WindowPost, "images"> & {
+  inputAt: Date;
   deletedAt: Date | null;
   generation: string;
   fingerprint: string;
@@ -250,22 +253,53 @@ async function build<G>(
     await lease.save();
   }
   const selected = new Set(target.selected);
+  const scan = target.auto ? schedule(target.auto, source) : undefined;
+  let active: AutoUnit | undefined;
+  async function start(unit: AutoUnit | undefined) {
+    if (unit && scan) {
+      if (!scan.due(unit)) return false;
+      unit.state = "running";
+      active = unit;
+      await lease.save();
+    }
+    return true;
+  }
+  function complete() {
+    if (active?.state === "running") active.state = "done";
+    active = undefined;
+  }
   const includes = (id: string) => !target.selected || selected.has(source(id).generation);
   target.missing = 0;
   target.reasons = [];
   function missing(reason: string) {
+    if (active) {
+      active.state = "manual";
+      active.reason = reason;
+    }
     target.missing++;
     if (!target.reasons.includes(reason)) target.reasons.push(reason);
   }
-  async function generate<T>(call: () => Promise<T>) {
+  async function generate<T>(purpose: string, call: () => Promise<T>) {
+    const failure = scan?.blocked.get(purpose);
+    if (failure) {
+      missing(failure);
+      return;
+    }
     check();
     await lease.renew();
     try {
       return await call();
     } catch (error) {
+      if (scan && error instanceof GenerationError) {
+        const code = purpose + "." + error.code;
+        if (error.code === "unavailable") scan.blocked.set(purpose, code);
+        missing(code);
+        return;
+      }
       if (
         !(error instanceof GenerationError) ||
         error.code === "unavailable" ||
+        error.code === "timeout" ||
         error.code === "unconfigured"
       )
         throw error;
@@ -273,7 +307,7 @@ async function build<G>(
     }
   }
   async function embed(plan: VectorPlan, call: () => Promise<number[]>) {
-    const vector = await generate(call);
+    const vector = await generate(plan.kind, call);
     if (!vector) return;
     check();
     const unit = await store.stage(plan, lease.guard);
@@ -285,8 +319,22 @@ async function build<G>(
     await lease.save();
     return true;
   }
-  for (const { post, file, plan } of files) {
-    if (!includes(post.id)) continue;
+  const scheduled = files.map(({ post, file, plan }) =>
+    scan?.image(
+      post.id,
+      file.id,
+      existing.has(plan.inputHash) && captions.has(key(post.id, file.id)),
+    ),
+  );
+  if (scan) {
+    for (const c of initial.conversations)
+      scan.conversation(c, existing.has(conversation(c).inputHash));
+    scan.commit();
+    await lease.save();
+  }
+  for (const [position, { post, file, plan }] of files.entries()) {
+    complete();
+    if (!includes(post.id) || !(await start(scheduled[position]))) continue;
     const id = key(post.id, file.id);
     if (existing.has(plan.inputHash) && captions.has(id)) continue;
     if (file.status !== "saved") {
@@ -299,7 +347,7 @@ async function build<G>(
       continue;
     }
     if (!captions.has(id)) {
-      const caption = await generate(() => model.caption(photo));
+      const caption = await generate("caption", () => model.caption(photo));
       if (caption) {
         check();
         if (!(await store.saveCaption(post, file.id, captionProfile, caption, lease.guard)))
@@ -311,19 +359,24 @@ async function build<G>(
     }
     if (!existing.has(plan.inputHash)) await embed(plan, () => model.image(photo));
   }
+  complete();
   const final = units();
   const wanted = new Set(files.map((f) => f.plan.inputHash));
   for (const c of final.conversations) {
     const plan = conversation(c);
     wanted.add(plan.inputHash);
+    const unit = scan?.conversation(c, existing.has(plan.inputHash));
+    scan?.commit();
     if (existing.has(plan.inputHash)) continue;
     const replaced =
       [...c.primary, ...c.replies].some(includes) &&
+      (await start(unit)) &&
       (await embed(plan, async () => {
         const [vector] = await model.conversations([c.text]);
         if (!vector) throw new GenerationError("invalid");
         return vector;
       }));
+    complete();
     if (!replaced) {
       const previous = prior.get(hash(plan.refs.map((r) => [r.role, r.source.id])));
       if (previous) wanted.add(previous);

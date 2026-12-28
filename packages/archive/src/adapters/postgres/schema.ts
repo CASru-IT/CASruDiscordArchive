@@ -22,6 +22,9 @@ export const messages = pgTable(
   {
     id: text().primaryKey(),
     generation: uuid("generation").notNull().defaultRandom(),
+    inputAt: timestamp("input_at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
     guildId: text("guild_id").notNull(),
     channelId: text("channel_id").notNull(),
     author: text().notNull(),
@@ -254,6 +257,7 @@ export const vectorRemovals = pgTable(
 );
 
 export type BuildTarget = {
+  auto?: import("../../application/vector-updates.js").AutoScan;
   guildId: string;
   channelId: string;
   upper: string;
@@ -263,6 +267,25 @@ export type BuildTarget = {
   missing: number;
   reasons: string[];
 };
+export const vectorUpdates = pgTable(
+  "vector_updates",
+  {
+    guildId: text("guild_id").notNull(),
+    channelId: text("channel_id").primaryKey(),
+    enabledAt: timestamp("enabled_at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    next: timestamp("next_scan", { withTimezone: true }).notNull().defaultNow(),
+    state: jsonb()
+      .$type<import("../../application/vector-updates.js").AutoScan["units"]>()
+      .notNull()
+      .default([]),
+    reason: text(),
+    token: uuid(),
+    expires: timestamp({ withTimezone: true }),
+  },
+  (t) => [index("vector_scan").on(t.next)],
+);
 export const vectorJobsTable = pgTable(
   "vector_jobs",
   {

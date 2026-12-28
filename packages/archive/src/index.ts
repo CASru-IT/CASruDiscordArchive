@@ -27,3 +27,4 @@ export {
   type ExportSearch,
   exportArchive,
 } from "./application/export.js";
+export type { AutoScan, AutoUnit } from "./application/vector-updates.js";

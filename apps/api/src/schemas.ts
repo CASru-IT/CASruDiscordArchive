@@ -32,6 +32,22 @@ export const exportRequest = t.Union([
   t.Object({ mode: t.Literal("hierarchy"), ...exportScope }, { additionalProperties: false }),
 ]);
 const count = t.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
+export const updateRequest = t.Object(
+  { selection: jobRequest.properties.selection, enabled: t.Boolean() },
+  { additionalProperties: false },
+);
+export const updateStatus = t.Array(
+  t.Object({
+    guildId: id,
+    channelId: id,
+    enabledAt: t.String(),
+    waiting: count,
+    manual: count,
+    running: count,
+    reason: nullable,
+    reasons: t.Array(t.Object({ code: t.String(), count })),
+  }),
+);
 export const jobProgress = t.Array(
   t.Object({
     id: jobId,

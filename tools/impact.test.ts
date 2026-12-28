@@ -328,3 +328,11 @@ it("画面も読み込む共有パッケージの変更は、画面のシナリ�
   const file = "packages/scope/src/domain/selection.ts";
   expect(impact([file], false, undefined, runtime(file, []))).toMatchObject({ ui: "all" });
 });
+
+it("API をテスト内で起動する仕組みの変更は、それを使う feature だけを実行する", () => {
+  expect(impact(["features/server-fixtures.ts"])).toMatchObject({
+    ui: ["features/workflow/health.feature"],
+    integration: ["features/api/session.feature"],
+    verify: false,
+  });
+});

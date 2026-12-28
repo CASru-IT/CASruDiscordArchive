@@ -2,24 +2,16 @@
   padding: 0 8px;
   gap: 4px;
 }
-.management-mode[data-vectors] {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+.settings .management-mode {
   margin-right: 0;
 }
-.management-mode[data-vectors]::before {
-  width: calc((100% - 6px) / 4);
-}
-.management-mode[data-vectors="true"]::before {
-  transform: translateX(200%);
-}
-.management-mode[data-export="true"]::before {
-  transform: translateX(300%);
-}
-.management-mode[data-vectors] button {
-  font-size: var(--caption-size);
-  white-space: nowrap;
+.settings .management-mode button {
   padding: 0;
-  letter-spacing: -0.03em;
+  white-space: nowrap;
+  font-size: var(--caption-size);
+}
+.settings > .fold {
+  flex-shrink: 0;
 }
 .vectors {
   display: flex;
@@ -64,22 +56,6 @@
 .vector-mode[data-auto="false"]::after {
   transform: translateX(100%);
 }
-.vector-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: 14px;
-}
-.vector-actions .primary {
-  margin-top: 0;
-}
-.vector-actions .subtle {
-  border: 1px solid var(--line);
-  font-size: var(--label-size);
-}
-.vector-note {
-  min-height: 3.5em;
-}
 .vector-report {
   display: grid;
   gap: 7px;
@@ -93,4 +69,8 @@
 }
 .vectors .fold > div {
   min-width: 0;
+}
+
+.vectors .scroll > .fold:first-child section {
+  padding: 22px 19px;
 }

@@ -1,11 +1,130 @@
+import type { Channel, Guild } from "@casru/api-client";
 import { Layers, RotateCw } from "lucide-react";
 import { useState } from "react";
 import type { VectorJob } from "../../client";
 import { CrossfadeText } from "../../components/CrossfadeText";
 import { RadioChoice } from "../../components/RadioChoice";
+import { Switch } from "../../components/switch";
 import { TextField } from "../../components/TextField";
+import { ChannelIcon } from "../ChannelIcon";
 import { useBackfill } from "./Backfill";
 import { location, Report, stamp } from "./Reports";
+
+type Place = { guild: Guild; node: Channel };
+function Automatic({ guild, node }: Place) {
+  const { vectors: v } = useBackfill();
+  const guildId = guild.id;
+  const policy = v.policies.find((p) => p.guildId === guildId);
+  const previous = new Set(v.updates.filter((t) => t.guildId === guildId).map((t) => t.channelId));
+  const enabled = policy?.enabled ?? !!previous.size;
+  const parent = guild.nodes.find((n) => n.id === node.parentId);
+  const owner = node.kind === "thread" ? parent : node;
+  const rules = new Map(policy?.overrides.map((r) => [r.nodeId, r.rule]));
+  const rule =
+    rules.get(node.id) ??
+    (!policy && enabled && node.kind === "channel" && !previous.has(node.id)
+      ? "exclude"
+      : "inherit");
+  const excluded =
+    !policy && node.kind !== "category"
+      ? !previous.has(node.id)
+      : (rules.get(node.id) ?? rules.get(owner?.id ?? "") ?? rules.get(owner?.parentId ?? "")) ===
+        "exclude";
+  const busy = !!v.busy || !v.ready || v.problem;
+  const choices = [
+    ["inherit", "上位に従う", parent ? "親の設定を引き継ぎます" : "既定では全件を更新します"],
+    ["exclude", "除外する", "自動更新しません"],
+    ["include", "例外として更新", "上位の除外より優先します"],
+  ] as const;
+  return (
+    <>
+      <section>
+        <h3>サーバー</h3>
+        <div className="setting-line">
+          <strong>自動更新</strong>
+          <Switch
+            checked={enabled}
+            aria-label="自動更新"
+            disabled={busy}
+            onCheckedChange={(enabled) => void v.configure({ guildId, enabled })}
+          />
+        </div>
+        <p>
+          <CrossfadeText>
+            {guild.name + " の投稿を最後の変更から約1時間後に更新します。"}
+          </CrossfadeText>
+        </p>
+      </section>
+      <section>
+        <h3>
+          <CrossfadeText>
+            {{ channel: "チャンネル", category: "カテゴリ", thread: "スレッド" }[node.kind]}
+          </CrossfadeText>
+        </h3>
+        <div className="setting-line">
+          <ChannelIcon kind={node.kind} size={16} />
+          <strong className="truncate">
+            <CrossfadeText>{node.name}</CrossfadeText>
+          </strong>
+        </div>
+        <div className="fold" inert={node.kind === "thread"} aria-hidden={node.kind === "thread"}>
+          <div>
+            <fieldset disabled={busy || node.kind === "thread"}>
+              <legend className="sr-only">自動更新ルール</legend>
+              {choices.map(([value, name, description]) => (
+                <RadioChoice
+                  key={value}
+                  group="vector-rule"
+                  value={value}
+                  name={name}
+                  checked={rule === value}
+                  change={() => void v.configure({ guildId, nodeId: node.id, rule: value })}
+                >
+                  <CrossfadeText>{description}</CrossfadeText>
+                </RadioChoice>
+              ))}
+            </fieldset>
+          </div>
+        </div>
+        <div className="fold" aria-hidden={node.kind !== "thread"}>
+          <div>
+            <p>
+              <CrossfadeText>
+                {rules.has(node.id) ||
+                (!policy && previous.has(node.id) !== previous.has(node.parentId ?? ""))
+                  ? "以前の個別設定が残っています。上位のルールを変更すると解除されます。"
+                  : "親チャンネル「" + (parent?.name ?? "") + "」の設定に従います。"}
+              </CrossfadeText>
+            </p>
+          </div>
+        </div>
+        <div className="effective">
+          現在の判定
+          <span
+            className={
+              "capture-status " + (!enabled ? "disabled" : excluded ? "excluded" : "included")
+            }
+          >
+            <i />
+            <CrossfadeText>
+              {v.problem
+                ? "接続を再確認しています"
+                : !policy && !v.ready
+                  ? "確認中…"
+                  : !enabled
+                    ? "更新停止中"
+                    : !policy && node.kind === "category"
+                      ? "場所ごとに設定"
+                      : excluded
+                        ? "更新対象外"
+                        : "更新対象"}
+            </CrossfadeText>
+          </span>
+        </div>
+      </section>
+    </>
+  );
+}
 
 const state = {
   queued: "待機中",
@@ -115,75 +234,45 @@ function History({ job, first }: { job: VectorJob; first: boolean }) {
     </Report>
   );
 }
-export function VectorPanel() {
+export function VectorPanel(place: Place) {
   const { vectors: v } = useBackfill();
   const [visited, setVisited] = useState(false);
   if (v.active && !visited) setVisited(true);
   return (
     <div className="management-pane vectors" aria-hidden={!v.active} inert={!v.active}>
-      {visited && <VectorControls />}
+      {visited && <VectorControls {...place} />}
     </div>
   );
 }
-function VectorControls() {
+function VectorControls(place: Place) {
   const { vectors: v, guilds } = useBackfill();
   const auto = v.automatic;
+  const updates = v.updates.filter((t) => t.guildId === place.guild.id);
   const disabled = !!v.busy || !v.total;
   const build = v.busy === "build" ? "送信中…" : v.retry === "build" ? "再送する" : "構築を開始";
   const last = v.jobs.find((j) => j.state === "completed");
   return (
     <>
-      <div className="vector-mode" data-auto={auto}>
-        <button type="button" aria-pressed={auto} onClick={() => v.setAutomatic(true)}>
-          自動更新
-        </button>
-        <button type="button" aria-pressed={!auto} onClick={() => v.setAutomatic(false)}>
-          手動構築
-        </button>
-      </div>
       <div className="scroll">
-        <section>
-          <div className="target-summary">
-            <strong>
-              <CrossfadeText>
-                {v.total ? `${v.total}か所を選択` : "左の一覧で場所を選択"}
-              </CrossfadeText>
-            </strong>
-            <button type="button" className="subtle" onClick={v.clear} disabled={disabled}>
-              選択解除
-            </button>
+        <div className="fold" aria-hidden={!auto} inert={!auto}>
+          <div>
+            <Automatic {...place} />
           </div>
-          <p className="vector-note">
-            <CrossfadeText>
-              {auto
-                ? "変更から約1時間後に更新します。以前の投稿は手動で構築してください。"
-                : "保存済みの会話と画像から不足分を作ります。Discordから再取得しません。"}
-            </CrossfadeText>
-          </p>
-          <div className="fold" aria-hidden={!auto} inert={!auto}>
-            <div>
-              <div className="vector-actions">
-                <button
-                  type="button"
-                  className="primary"
-                  disabled={disabled}
-                  onClick={() => void v.run("enable")}
-                >
-                  <CrossfadeText>{v.busy === "enable" ? "保存中…" : "有効にする"}</CrossfadeText>
-                </button>
-                <button
-                  type="button"
-                  className="subtle"
-                  disabled={disabled}
-                  onClick={() => void v.run("disable")}
-                >
-                  <CrossfadeText>{v.busy === "disable" ? "保存中…" : "無効にする"}</CrossfadeText>
+        </div>
+        <div className="fold" aria-hidden={auto} inert={auto}>
+          <div>
+            <section>
+              <div className="target-summary">
+                <strong>
+                  <CrossfadeText>
+                    {v.total ? `${v.total}か所を選択` : "構築対象を選択"}
+                  </CrossfadeText>
+                </strong>
+                <button type="button" className="subtle" onClick={v.clear} disabled={disabled}>
+                  選択解除
                 </button>
               </div>
-            </div>
-          </div>
-          <div className="fold" aria-hidden={auto} inert={auto}>
-            <div>
+              <p>保存済みの会話と画像を使います。Discordから再取得しません。</p>
               <fieldset disabled={!!v.busy}>
                 <legend className="sr-only">構築する範囲</legend>
                 <RadioChoice
@@ -229,9 +318,9 @@ function VectorControls() {
                 <Layers size={15} />
                 <CrossfadeText>{build}</CrossfadeText>
               </button>
-            </div>
+            </section>
           </div>
-        </section>
+        </div>
         <section className="reports">
           <div className="report-heading">
             <h3>
@@ -241,7 +330,7 @@ function VectorControls() {
                   : !v.ready
                     ? "確認中…"
                     : auto
-                      ? `自動更新中 · ${v.updates.length}か所`
+                      ? `自動更新中 · ${updates.length}か所`
                       : `構築履歴 · ${v.jobs.length}件`}
               </CrossfadeText>
             </h3>
@@ -256,7 +345,7 @@ function VectorControls() {
           </div>
           <div className="fold" inert={!auto} aria-hidden={!auto}>
             <div>
-              {v.updates.map((t) => (
+              {updates.map((t) => (
                 <div key={t.channelId} className="report enter">
                   {location(guilds, t)}
                   <small>
@@ -276,10 +365,10 @@ function VectorControls() {
               ))}
               <p>
                 <CrossfadeText>
-                  {v.updates.some((t) => t.manual)
+                  {updates.some((t) => t.manual)
                     ? "要補完の場所を手動構築で選んでください。"
-                    : !v.updates.length && v.ready
-                      ? "有効な場所がここに表示されます。"
+                    : !updates.length && v.ready
+                      ? "過去の投稿は手動構築で補えます。"
                       : ""}
                 </CrossfadeText>
               </p>

@@ -1,5 +1,6 @@
 import type { Channel, Guild } from "@casru/api-client";
 import { X } from "lucide-react";
+import { useState } from "react";
 import { CrossfadeText } from "../components/CrossfadeText";
 import { RadioChoice } from "../components/RadioChoice";
 import { Switch } from "../components/switch";
@@ -31,45 +32,40 @@ type Props = {
 export function Settings({ guild, node, open, busy, fail, close, enable, change }: Props) {
   const { manual, setManual, vectors, showVectors } = useBackfill();
   const { exportMode, setExportMode, exporter, startExport } = useExport();
+  // Keep the outgoing labels and underline in place while the second row collapses.
+  const [tabs, setTabs] = useState({ vectors: false, auto: true });
+  const automatic = vectors.active ? vectors.automatic : !manual;
+  if (!exportMode && (tabs.vectors !== vectors.active || tabs.auto !== automatic))
+    setTabs({ vectors: vectors.active, auto: automatic });
   const parent = guild.nodes.find((n) => n.id === node.parentId);
   return (
     <aside className="settings" inert={!open} aria-label="保存設定">
       <header>
-        <div
-          className="management-mode"
-          data-manual={manual}
-          data-export={exportMode}
-          data-vectors={vectors.active}
-        >
+        <div className="management-mode" data-vectors={vectors.active} data-export={exportMode}>
           <button
             type="button"
-            aria-pressed={!manual && !exportMode && !vectors.active}
+            aria-pressed={!vectors.active && !exportMode}
             onClick={() => {
-              setExportMode(false);
-              setManual(false);
+              if (vectors.active || exportMode) {
+                setExportMode(false);
+                setManual(false);
+              }
             }}
           >
-            保存設定
-          </button>
-          <button
-            type="button"
-            aria-pressed={manual}
-            onClick={() => {
-              setExportMode(false);
-              setManual(true);
-            }}
-          >
-            手動取得
+            バックアップ
           </button>
           <button
             type="button"
             aria-pressed={vectors.active}
             onClick={() => {
-              setExportMode(false);
-              showVectors();
+              if (!vectors.active) {
+                setExportMode(false);
+                showVectors();
+                vectors.setAutomatic(true);
+              }
             }}
           >
-            検索構築
+            ベクトル化
           </button>
           <button type="button" aria-pressed={exportMode} onClick={() => setExportMode(true)}>
             書き出し
@@ -79,6 +75,33 @@ export function Settings({ guild, node, open, busy, fail, close, enable, change 
           <X size={17} />
         </button>
       </header>
+
+      <div className="fold" aria-hidden={exportMode} inert={exportMode}>
+        <div>
+          <div className="vector-mode" data-auto={tabs.auto}>
+            {[true, false].map((auto) => {
+              const label = tabs.vectors
+                ? auto
+                  ? "自動更新"
+                  : "手動構築"
+                : auto
+                  ? "保存設定"
+                  : "手動取得";
+              return (
+                <button
+                  key={String(auto)}
+                  type="button"
+                  aria-label={label}
+                  aria-pressed={auto === tabs.auto}
+                  onClick={() => (vectors.active ? vectors.setAutomatic(auto) : setManual(!auto))}
+                >
+                  <CrossfadeText>{label}</CrossfadeText>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
       <div
         className="management-content"
         data-mode={
@@ -162,7 +185,7 @@ export function Settings({ guild, node, open, busy, fail, close, enable, change 
           <AttachmentSettings fail={fail} />
         </div>
         <ManualPanel />
-        <VectorPanel />
+        <VectorPanel guild={guild} node={node} />
         <ExportPanel
           view={exporter.snapshot()}
           start={() => void startExport()}

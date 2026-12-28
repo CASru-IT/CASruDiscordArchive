@@ -1,13 +1,20 @@
 import type { Guild, JobRequest } from "@casru/api-client";
 import { coverage } from "@casru/backfill";
 import { useEffect, useRef, useState } from "react";
-import { ApiError, api, type VectorJob, type VectorUpdate } from "../../client";
+import {
+  ApiError,
+  api,
+  type PolicyChange,
+  type VectorJob,
+  type VectorPolicy,
+  type VectorUpdate,
+} from "../../client";
 import { decimalInteger } from "../../components/numericInput";
 import { useToast } from "../../components/Toast";
 import { createRequestScope } from "../../requestScope";
 
 type Selection = JobRequest["selection"];
-type Operation = "enable" | "disable" | "build" | "resume" | "repair";
+type Operation = "build" | "resume" | "repair";
 export function useVectors(
   guilds: Guild[],
   active: boolean,
@@ -15,7 +22,7 @@ export function useVectors(
   fail: (e: unknown) => void,
 ) {
   const [automatic, setAutomatic] = useState(true);
-  const [auto, setAuto] = useState<Selection>([]);
+  const [policies, setPolicies] = useState<VectorPolicy[]>([]);
   const [manual, setManual] = useState<Selection>([]);
   const [limited, setLimited] = useState(false);
   const [count, setCount] = useState("100");
@@ -47,10 +54,15 @@ export function useVectors(
     async function poll() {
       let interval = 5000;
       try {
-        const [list, settings] = await Promise.all([api.vectorJobs(), api.vectorUpdates()]);
+        const [list, settings, policy] = await Promise.all([
+          api.vectorJobs(),
+          api.vectorUpdates(),
+          api.vectorPolicies(),
+        ]);
         if (!current()) return;
         setJobs(list);
         setUpdates(settings);
+        setPolicies(policy);
         setProblem(false);
         setReady(true);
         if (list.some((j) => j.state === "queued" || j.state === "running")) interval = 1000;
@@ -71,7 +83,7 @@ export function useVectors(
     };
   }, [visible, fail, scope]);
 
-  const selection = automatic ? auto : manual;
+  const selection = manual;
   const tree = new Map<string, NonNullable<ReturnType<typeof coverage>>>();
   let total = 0;
   for (const g of guilds) {
@@ -86,11 +98,8 @@ export function useVectors(
   }
   function select(items: Selection) {
     if (lock.current) return;
-    if (automatic) setAuto(items);
-    else {
-      setManual(items);
-      setRetry(undefined);
-    }
+    setManual(items);
+    setRetry(undefined);
   }
   function toggle(guildId: string, nodeId: string | null) {
     const keep = selection.filter((s) => s.guildId !== guildId || s.nodeId !== nodeId);
@@ -101,10 +110,30 @@ export function useVectors(
     limited && (!limit || !Number.isSafeInteger(limit) || limit < 1)
       ? "1以上の整数を入力してください。"
       : "";
+  async function configure(change: PolicyChange) {
+    if (lock.current || !ready || problem) return;
+    lock.current = true;
+    setBusy("policy");
+    scope.invalidate();
+    try {
+      await api.configureVectors(change);
+      if (alive.current) setReady(false);
+    } catch (e) {
+      if (!alive.current) return;
+      if (e instanceof ApiError && e.status === 401) fail(e);
+      else notify("自動更新の設定を保存できませんでした");
+    } finally {
+      lock.current = false;
+      if (alive.current) {
+        setBusy(undefined);
+        refresh();
+      }
+    }
+  }
   async function run(action: Operation, job?: VectorJob) {
     if (lock.current || (!job && (!total || (!automatic && error)))) return;
     const key = job?.id ?? action;
-    const configure = action === "enable" || action === "disable";
+
     const input =
       retry?.key === key
         ? retry.input
@@ -120,22 +149,14 @@ export function useVectors(
     lock.current = true;
     setBusy(key);
     try {
-      if (configure) await api.configureVectors(selection, action === "enable");
-      else if (action === "resume" && job) await api.resumeVectors(job.id);
+      if (action === "resume" && job) await api.resumeVectors(job.id);
       else await api.buildVectors(input);
       if (!alive.current) return;
-      if (configure) setAuto([]);
-      else if (action !== "resume") {
+      if (action !== "resume") {
         setRetry(undefined);
         if (!job) setManual([]);
       }
-      notify(
-        configure
-          ? "自動更新の設定を保存しました"
-          : action === "resume"
-            ? "構築を再開しました"
-            : "構築を受け付けました",
-      );
+      notify(action === "resume" ? "構築を再開しました" : "構築を受け付けました");
     } catch (e) {
       if (!alive.current) return;
       if (e instanceof ApiError && e.status === 401) {
@@ -145,7 +166,7 @@ export function useVectors(
       if (e instanceof ApiError && e.status === 503) notify("容量に余裕ができてからお試しください");
       else if (e instanceof ApiError && e.status === 409)
         notify("状態が変わりました。履歴を確認してください");
-      else if (!configure && action !== "resume" && (!(e instanceof ApiError) || e.status >= 500)) {
+      else if (action !== "resume" && (!(e instanceof ApiError) || e.status >= 500)) {
         setRetry({ key, input });
         notify("応答がありません。同じ依頼を再送できます");
       } else notify("操作を完了できませんでした。対象と接続を確認してください");
@@ -160,6 +181,8 @@ export function useVectors(
   return {
     active,
     automatic,
+    policies,
+    configure,
     setAutomatic,
     tree,
     total,

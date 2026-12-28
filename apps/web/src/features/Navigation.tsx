@@ -146,8 +146,8 @@ function TargetCheck({
     const v = manual.vectors;
     return (
       <ControlledTargetCheck
-        label={`${node?.name ?? guild.name + "全体"}を${v.automatic ? "自動更新" : "構築"}`}
-        visible={open}
+        label={`${node?.name ?? guild.name + "全体"}を構築`}
+        visible={open && !v.automatic}
         inherited={inherited}
         checked={inherited || !!tree?.selected.has(id)}
         disabled={inherited || !!v.busy}

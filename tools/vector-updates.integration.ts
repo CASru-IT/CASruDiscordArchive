@@ -134,6 +134,17 @@ try {
   await tick();
   assert.equal(photos, 0);
   await age(16);
+  await sql`update vector_updates set next_scan=now() where channel_id='9711'`;
+  const beforePhoto = calls.length;
+  await runVectorJob(jobs, store, disk, "http://search:9200", () => ({
+    ...provider(),
+    ...generation({ common: { url: "http://localhost/v1" }, image: model, conversation: model }),
+    image: provider().image,
+    conversations: provider().conversations,
+  }));
+  assert.equal(photos, 1);
+  assert(calls.length > beforePhoto);
+  assert((await status())?.reasons.some((r) => r.code === "caption.unconfigured"));
   await tick();
   assert.equal(photos, 1);
   const busy = await jobs.request({ requestId: crypto.randomUUID(), selection, limit: 1 });

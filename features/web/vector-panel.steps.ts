@@ -25,9 +25,11 @@ When("手動取得の選択を残したまま運営を除外して議事録を�
   await settings(page).getByText("例外として更新", { exact: true }).click();
   await expect(page.getByRole("radio", { name: /例外として更新/ })).toBeChecked();
   const active = async () =>
-    ((await (await page.request.get("/api/vector-updates")).json()) as { channelId: string }[]).map(
-      (t) => t.channelId,
-    );
+    (
+      (await (await page.request.get(new URL("/api/vector-updates", page.url()).href)).json()) as {
+        channelId: string;
+      }[]
+    ).map((t) => t.channelId);
   const ids = await active();
   expect(ids).toContain("111");
   expect(ids).not.toContain("114");

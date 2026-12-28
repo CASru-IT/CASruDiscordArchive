@@ -30,6 +30,7 @@ export {
   findEmoji,
   reactionQueue,
 } from "./reactions.js";
+export { type VectorPlan, type VectorSource, vectorStore } from "./vectors.js";
 
 type Input = Observation<IncomingFile>;
 

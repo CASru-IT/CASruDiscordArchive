@@ -4,6 +4,7 @@ import type { Storage } from "../../application/transfer.js";
 import { lock } from "./access.js";
 import { forgetUsers, reactionUserIds } from "./reactions.js";
 import { blocked, cleanup, erasures, files, messages, outbox } from "./schema.js";
+import { eraseVectors } from "./vectors.js";
 
 type Remove = Pick<Storage, "remove">;
 export async function pendingRemovals(db: Database) {
@@ -98,6 +99,7 @@ export async function erase(
     if (tasks.length) await tx.insert(cleanup).values(tasks).onConflictDoNothing();
     const keys = tasks.map((task) => task.key);
     const reacted = await reactionUserIds(tx, id);
+    await eraseVectors(tx, id);
     await tx.delete(messages).where(eq(messages.id, id));
     await forgetUsers(tx, reacted);
     await tx.insert(outbox).values({ id });

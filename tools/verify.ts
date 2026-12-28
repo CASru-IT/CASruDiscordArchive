@@ -40,6 +40,7 @@ export async function verify() {
       search(first, "http://localhost:9200/_cat/plugins?h=component"),
       /analysis-kuromoji/,
     );
+    assert.match(search(first, "http://localhost:9200/_cat/plugins?h=component"), /opensearch-knn/);
     const migrations = query(first, "SELECT count(*) FROM drizzle.__drizzle_migrations");
     assert.ok(Number(migrations) > 0);
     first.compose("stop", "bot");
@@ -49,6 +50,7 @@ export async function verify() {
       "storage",
       "files",
       "erasure",
+      "vectors",
       "search",
       "export",
     ])

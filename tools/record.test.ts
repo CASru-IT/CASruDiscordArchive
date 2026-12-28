@@ -141,3 +141,44 @@ it("担当の記録が一つでも欠けていれば、欠けた担当を示す"
   expect(absent(all.map((name) => `${name}.json`))).toEqual([]);
   expect(absent(all.slice(1).map((name) => `${name}.json`))).toEqual(["ui-1/3"]);
 });
+
+it("モジュール直下の処理しかないファイルも、読み込んだ記録を残す", () => {
+  // The compiled file ends with a comment that maps nowhere, so the module's end has no position.
+  const url = "file:///app/apps/api/dist/y.js";
+  const lines = ["run();", "//# sourceMappingURL=y.js.map"];
+  const raw = folder({
+    "by/web__live/coverage-1-0.json": JSON.stringify({
+      result: [
+        {
+          url,
+          functions: [
+            {
+              functionName: "",
+              ranges: [{ startOffset: 0, endOffset: lines.join("\n").length, count: 1 }],
+            },
+          ],
+        },
+      ],
+      "source-map-cache": {
+        [url]: {
+          lineLengths: lines.map((line) => line.length),
+          data: {
+            version: 3,
+            sources: ["file:///app/apps/api/src/y.ts"],
+            names: [],
+            mappings: "AAAA",
+          },
+        },
+      },
+    }),
+  });
+  try {
+    expect(collect(raw, ["/app"], () => "run();\n").files["apps/api/src/y.ts"]).toEqual({
+      hash: digest("run();\n"),
+      loaded: ["features/web/live.feature"],
+      functions: [],
+    });
+  } finally {
+    rmSync(raw, { recursive: true, force: true });
+  }
+});

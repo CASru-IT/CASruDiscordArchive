@@ -18,6 +18,7 @@ type Operation = "build" | "resume" | "repair";
 export function useVectors(guilds: Guild[], active: boolean, fail: (e: unknown) => void) {
   const [automatic, setAutomatic] = useState(true);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const needsSettings = useRef(true);
   const [policies, setPolicies] = useState<VectorPolicy[]>([]);
   const [manual, setManual] = useState<Selection>([]);
   const [limited, setLimited] = useState(false);
@@ -46,12 +47,14 @@ export function useVectors(guilds: Guild[], active: boolean, fail: (e: unknown) 
   useEffect(() => {
     const current = scope.track();
     if (!visible) {
+      if (!needsSettings.current) return;
       // The channel list also shows automatic updates outside the settings panel.
       void Promise.all([api.vectorUpdates(), api.vectorPolicies()]).then(
         ([settings, policy]) => {
           if (!current()) return;
           setUpdates(settings);
           setPolicies(policy);
+          needsSettings.current = false;
           setSettingsLoaded(true);
         },
         (error) => {
@@ -75,6 +78,7 @@ export function useVectors(guilds: Guild[], active: boolean, fail: (e: unknown) 
         setJobs(list);
         setUpdates(settings);
         setPolicies(policy);
+        needsSettings.current = false;
         setSettingsLoaded(true);
         setProblem(false);
         setReady(true);
@@ -130,6 +134,7 @@ export function useVectors(guilds: Guild[], active: boolean, fail: (e: unknown) 
     scope.invalidate();
     try {
       await api.configureVectors(change);
+      needsSettings.current = true;
       if (alive.current) setReady(false);
     } catch (e) {
       if (!alive.current) return;

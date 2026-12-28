@@ -57,10 +57,18 @@ it("存在しないIssue、PR番号との混同、親Issueへの直接紐付け�
   expect(evaluate(change, { ...issue, title: "[Epic] まとめ" }).errors.length).toBeGreaterThan(0);
 });
 it("アプリ単独は影響先、共通設定や未知のパスは全体を検査する", () => {
-  expect(impact(["apps/web/src/a.tsx", "docs/web.md"])).toEqual(["apps/web"]);
-  expect(impact(["packages/archive/src/index.ts"])).toEqual(
-    expect.arrayContaining(["packages/archive", "apps/bot", "apps/web", "apps/api"]),
-  );
+  expect(impact(["apps/web/src/a.tsx", "docs/web.md"])).toMatchObject({
+    check: ["apps/web"],
+    ui: "all",
+    integration: [],
+    verify: false,
+  });
+  // A shared package reaches every screen, scenario and the disposable verification.
+  expect(impact(["packages/archive/src/index.ts"])).toMatchObject({
+    ui: "all",
+    integration: "all",
+    verify: true,
+  });
   for (const files of [
     [],
     ["apps/web/package.json"],
@@ -115,7 +123,7 @@ it("利用側を含む計画でWebだけのときだけ保存系を省き、欠�
   const web = ["check", "ui-1/3", "ui-2/3", "ui-3/3"];
   for (const root of ["apps/web", "packages/api-client"]) {
     const selection = impact([root + "/src/index.ts", "README.md"]);
-    expect(selection).toContain("apps/web");
+    expect(selection).toMatchObject({ check: expect.arrayContaining(["apps/web"]) });
     expect(planned(selection)).toEqual(web);
     const jobs = web.map((s) => ({ name: "validate (" + s + ")", conclusion: "success" }));
     expect(complete(selection, jobs)).toBe(true);

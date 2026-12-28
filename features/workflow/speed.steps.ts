@@ -132,3 +132,90 @@ Then("資料だけは共通検査、混在・削除・改名は追加検査が�
     rmSync(cwd, { recursive: true, force: true });
   }
 });
+
+const manifest = () => JSON.parse(readFileSync("package.json", "utf8"));
+/** The base side of package.json, as if the change under test had not been made yet. */
+function before(edit: (pkg: ReturnType<typeof manifest>) => void) {
+  const pkg = manifest();
+  edit(pkg);
+  return (path: string) => (path === "package.json" ? JSON.stringify(pkg) : undefined);
+}
+async function plan(files: string[], base?: (path: string) => string | undefined) {
+  const { impact } = await import("../../tools/policy.ts");
+  return planned(impact(files, false, base));
+}
+const added = () => before((pkg) => delete pkg.scripts["preview:live"]);
+
+Then("開発コマンドの追加と開発専用ツールの変更は通常検査だけを計画する", async () => {
+  expect(await plan(["package.json", "tools/live-preview.mjs"], added())).toEqual(["check"]);
+  expect(await plan(["compose.trial.yaml", "tools/trial.ts", "tools/trial.test.ts"])).toEqual([
+    "check",
+  ]);
+});
+Then("既存コマンドの変更や依存の追加が混ざる差分は全体を検査する", async () => {
+  for (const edit of [
+    (pkg: ReturnType<typeof manifest>) => {
+      pkg.scripts["test:bdd"] = "true";
+    },
+    (pkg: ReturnType<typeof manifest>) => delete pkg.devDependencies.yaml,
+    // A script named pre... hooks into the command it prefixes.
+    (pkg: ReturnType<typeof manifest>) => delete pkg.scripts.precheck,
+  ]) {
+    const base = before(edit);
+    const head = manifest();
+    const original = JSON.parse(base("package.json") ?? "");
+    if (JSON.stringify(head) === JSON.stringify(original)) continue;
+    expect(await plan(["package.json"], base)).toEqual(planned("all"));
+  }
+  expect(await plan(["package.json"])).toEqual(planned("all"));
+});
+Then("画面やAPIのソースにも及ぶ差分は必要な担当を足す", async () => {
+  const tool = "tools/live-preview.mjs";
+  expect(await plan([tool, "apps/web/src/main.tsx"])).toEqual([
+    "check",
+    "ui-1/3",
+    "ui-2/3",
+    "ui-3/3",
+  ]);
+  expect(await plan([tool, "apps/api/src/app.ts"])).toEqual(planned("all"));
+});
+Then("変えたシナリオ、手順の定義、補助ツールを使う担当だけを計画する", async () => {
+  expect(await plan(["features/web/live.feature"])).toEqual(["check", "ui-1/3"]);
+  expect(await plan(["features/web/search.steps.ts"])).toEqual(["check", "ui-2/3"]);
+  expect(await plan(["features/archive/versions.steps.ts"])).toEqual(["check", "integration-1/2"]);
+  expect(await plan(["tools/icons.integration.ts"])).toEqual(["check", "integration-1/2"]);
+  // Only the disposable verification starts this one, through a file name it builds.
+  expect(await plan(["tools/vectors.integration.ts"])).toEqual(["check", "dev-verify"]);
+  expect(await plan(["features/web/interaction.ts"])).toEqual([
+    "check",
+    "ui-1/3",
+    "ui-2/3",
+    "ui-3/3",
+  ]);
+  expect(await plan(["features/workflow/speed.steps.ts"])).toEqual(["check"]);
+});
+Then("呼び出し元を特定できない変更と判定の仕組みの変更は全体を検査する", async () => {
+  for (const file of [
+    "tools/unknown.ts",
+    "features/fixtures.ts",
+    "tools/environment.ts",
+    "tools/policy.ts",
+    "tools/suite.ts",
+    ".github/workflows/pr.yml",
+    "compose.yaml",
+    "Dockerfile",
+  ]) {
+    const suites = await plan([file]);
+    expect(suites, file).toEqual(expect.arrayContaining(["ui-3/3", "integration-1/2"]));
+    if (file !== "features/fixtures.ts") expect(suites, file).toEqual(planned("all"));
+  }
+});
+Then("画面や試験だけの変更では記録を取り直さない", async () => {
+  const { impact } = await import("../../tools/policy.ts");
+  const { measured } = await import("../../tools/suite.ts");
+  expect(measured("all")).toBe(true);
+  expect(measured(impact(["apps/api/src/app.ts"]))).toBe(true);
+  expect(measured(impact(["apps/web/src/main.tsx"]))).toBe(false);
+  expect(measured(impact(["features/web/live.feature"]))).toBe(false);
+  expect(coverage.if).toContain('"coverage":true');
+});

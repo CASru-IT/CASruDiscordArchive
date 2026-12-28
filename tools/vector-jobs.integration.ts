@@ -143,6 +143,25 @@ try {
   await run();
   assert.equal((await progress(interrupted))?.state, "completed");
   assert.equal((await store.ready(place, talk)).length, 1);
+  const early = await request();
+  capacity = false;
+  await run();
+  assert.equal((await progress(early))?.reason, "capacity");
+  capacity = true;
+  await save(22);
+  await request();
+  await run();
+  const latest = (await store.ready(place, talk)).find((u) =>
+    u.refs.some((r) => r.messageId === "9552"),
+  );
+  assert(latest);
+  assert.deepEqual(await jobs.resume(early), { id: early });
+  await run();
+  assert.equal(
+    (await store.ready(place, talk, [latest.id])).length,
+    1,
+    "古い依頼の再開で上限後の生成物を取り下げない",
+  );
   await archive.erase(db, disk, place.guildId, place.channelId, "9531", true);
   assert.equal(
     (await sql`select count(*)::int as n from vector_captions where message_id='9531'`)[0]?.n,

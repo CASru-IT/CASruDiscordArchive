@@ -58,7 +58,9 @@ function setup(units: ReturnType<typeof talk>[]) {
         return [1, 0];
       },
     },
-    candidates: async () => units.filter((u) => !removed.has(u.id)),
+    candidateIds: async () => units.map((u) => u.id),
+    candidates: async (_place: search.SearchPlace, _space: unknown, ids?: string[]) =>
+      units.filter((u) => (!ids || ids.includes(u.id)) && !removed.has(u.id)),
     scores: async () => new Map(units.map((u, i) => [u.id, 1 / (i + 1)])),
   };
   const run = (params: Partial<search.VectorCriteria> = {}) =>
@@ -137,5 +139,33 @@ Then(
       throw Error("offline");
     };
     expect(await run()).toMatchObject({ ok: false, code: "unavailable" });
+    ports.model.query = async () => {
+      throw Error("offline");
+    };
+    expect(await run()).toMatchObject({ ok: false, code: "unavailable" });
   },
 );
+
+Then("先頭500件が消去済みでも後続から補い、補完した発言から別の会話へ連鎖しない", async () => {
+  const { hits, ports, removed, run } = setup([
+    ...range(0, 500).map((i) => talk(String(i), range(50 + i * 10))),
+    talk("A", range(3)),
+    talk("B", [1, 13]),
+    talk("left", range(1)),
+    talk("right", range(7)),
+    talk("next", range(11)),
+    talk("short", [1, 2, 3]),
+  ]);
+  const read = ports.candidates;
+  const sizes: number[] = [];
+  ports.candidates = async (place, space, ids) => {
+    sizes.push(ids?.length ?? Infinity);
+    return read(place, space, ids);
+  };
+  for (const i of range(0, 500)) removed.add(String(i));
+  const rows = await hits({ order: "newest", limit: 100 });
+  expect(rows.map((r) => r.id)).toEqual(["next", "A", "B", "short"]);
+  expect(rows[1]?.posts.map((p) => p.id)).toEqual(range(1, 16).map(String));
+  expect(Math.max(...sizes)).toBeLessThanOrEqual(500);
+  expect(await run({ limit: 101 })).toMatchObject({ ok: false, code: "invalid_query" });
+});

@@ -119,6 +119,7 @@ try {
           dimensions: () => dimensions,
           query: async () => [1, 0, 0],
         },
+        candidateIds: store.candidateIds,
         candidates: store.candidates,
         scores: (space, query, ids) => index.vectorScores(base, space, query, ids),
       },

@@ -104,9 +104,7 @@ export function collect(raw: string, roots: string[], read: (path: string) => st
           const [range] = ranges;
           if (!range) continue;
           const first = position(range.startOffset);
-          const last = position(Math.max(range.endOffset - 1, 0));
-          if (!first.source?.startsWith("file:") || first.line === null || last.line === null)
-            continue;
+          if (!first.source?.startsWith("file:") || first.line === null) continue;
           const full = fileURLToPath(first.source, { windows: false });
           const root = roots.find((r) => full.startsWith(`${r}/`));
           const path = root && full.slice(root.length + 1);
@@ -114,6 +112,8 @@ export function collect(raw: string, roots: string[], read: (path: string) => st
           files[path] ??= { hash: digest(read(path)), loaded: [feature], functions: [] };
           // The unnamed range from the start is the module itself.
           if (range.startOffset === 0 && !functionName) continue;
+          const last = position(Math.max(range.endOffset - 1, 0));
+          if (last.line === null) continue;
           files[path].functions.push([first.line, last.line, range.count ? [feature] : []]);
         }
       }

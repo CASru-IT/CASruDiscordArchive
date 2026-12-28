@@ -174,6 +174,7 @@ async function build<G>(
   const image = space(model, "image"),
     talk = space(model, "conversation");
   const existing = new Map<string, string>();
+  const indexed: string[][] = [];
   // Only currently valid, indexed units with the exact same ordered sources can be retained.
   const prior = new Map<string, string>();
   const inventory = await store.inventory(target);
@@ -187,8 +188,15 @@ async function build<G>(
     for (const u of ready)
       if (u.inputHash && present.has(u.id)) {
         existing.set(u.inputHash, u.id);
-        if (spec.kind === "conversation")
+        if (spec.kind === "conversation") {
+          if (target.auto)
+            indexed.push(
+              u.refs
+                .filter((r) => r.role === "primary")
+                .flatMap((r) => byId.get(r.messageId)?.generation ?? []),
+            );
           prior.set(hash(u.refs.map((r) => [r.role, r.messageId])), u.inputHash);
+        }
       }
   }
   function units() {
@@ -253,7 +261,9 @@ async function build<G>(
     await lease.save();
   }
   const selected = new Set(target.selected);
-  const scan = target.auto ? schedule(target.auto, source) : undefined;
+  const scan = target.auto
+    ? schedule(target.auto, source, indexed, initial.conversations)
+    : undefined;
   let active: AutoUnit | undefined;
   async function start(unit: AutoUnit | undefined) {
     if (unit && scan) {
@@ -292,7 +302,8 @@ async function build<G>(
     } catch (error) {
       if (scan && error instanceof GenerationError) {
         const code = purpose + "." + error.code;
-        if (error.code === "unavailable") scan.blocked.set(purpose, code);
+        if (error.code === "unavailable" || error.code === "unconfigured")
+          scan.blocked.set(purpose, code);
         missing(code);
         return;
       }
@@ -362,11 +373,14 @@ async function build<G>(
   complete();
   const final = units();
   const wanted = new Set(files.map((f) => f.plan.inputHash));
-  for (const c of final.conversations) {
+  scan?.resetConversations();
+  const plans = final.conversations.map((c) => {
     const plan = conversation(c);
+    return { c, plan, unit: scan?.conversation(c, existing.has(plan.inputHash)) };
+  });
+  scan?.commit();
+  for (const { c, plan, unit } of plans) {
     wanted.add(plan.inputHash);
-    const unit = scan?.conversation(c, existing.has(plan.inputHash));
-    scan?.commit();
     if (existing.has(plan.inputHash)) continue;
     const replaced =
       [...c.primary, ...c.replies].some(includes) &&

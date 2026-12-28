@@ -56,18 +56,17 @@ async function carryForward(tx: Transaction, id: string, at: Date, content: stri
     body = body && next.body;
     files = files && next.files;
     if (!body && !files) break;
-    if (body || files)
-      await tx
-        .update(messages)
-        .set({ inputAt: sql`clock_timestamp()` })
-        .where(
-          and(
-            eq(messages.id, id),
-            eq(messages.current, next.revision),
-            sql`((${body} and exists(select 1 from message_revisions where message_id=${id} and revision=${next.revision} and content is distinct from ${content})) or
+    await tx
+      .update(messages)
+      .set({ inputAt: sql`clock_timestamp()` })
+      .where(
+        and(
+          eq(messages.id, id),
+          eq(messages.current, next.revision),
+          sql`((${body} and exists(select 1 from message_revisions where message_id=${id} and revision=${next.revision} and content is distinct from ${content})) or
       (${files} and array(select ${links.fileId} from ${links} where ${links.messageId}=${id} and ${links.revision}=${next.revision} order by ${links.fileId}) is distinct from array(select jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb) order by 1)))`,
-          ),
-        );
+        ),
+      );
     if (body)
       await tx
         .update(revisions)

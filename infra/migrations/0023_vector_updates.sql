@@ -9,5 +9,7 @@ CREATE TABLE "vector_updates" (
 	"expires" timestamp with time zone
 );
 --> statement-breakpoint
-ALTER TABLE "messages" ADD COLUMN "input_at" timestamp with time zone DEFAULT clock_timestamp() NOT NULL;--> statement-breakpoint
+-- Existing records share one baseline. Avoid a volatile default during ADD COLUMN.
+ALTER TABLE "messages" ADD COLUMN "input_at" timestamp with time zone DEFAULT now() NOT NULL;--> statement-breakpoint
+ALTER TABLE "messages" ALTER COLUMN "input_at" SET DEFAULT clock_timestamp();--> statement-breakpoint
 CREATE INDEX "vector_scan" ON "vector_updates" USING btree ("next_scan");

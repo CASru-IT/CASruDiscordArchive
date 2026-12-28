@@ -22,8 +22,7 @@ async function send(url: URL, method: string, body?: unknown) {
 async function ensure(base: string, name: string, dimension: number) {
   const url = new URL("/" + name, base);
   const method = { name: "hnsw", engine: "faiss", space_type: "cosinesimil" };
-  const mapping = new URL("/" + name + "/_mapping", base);
-  let response = await send(mapping, "GET");
+  let response = await send(url, "GET");
   if (response.status === 404) {
     await response.body?.cancel();
     const created = await send(url, "PUT", {
@@ -38,23 +37,32 @@ async function ensure(base: string, name: string, dimension: number) {
     });
     // Another writer may have created this index. Verify the actual mapping in either case.
     await created.body?.cancel();
-    response = await send(mapping, "GET");
+    response = await send(url, "GET");
   }
   if (!response.ok) {
     await response.body?.cancel();
     throw Error("ベクトル索引がありません");
   }
-  const definition = (
+  const index = (
     (await response.json()) as Record<
       string,
       {
+        settings?: { index?: { knn?: string } };
         mappings?: {
-          properties?: { vector?: { type: string; dimension: number; method?: typeof method } };
+          dynamic?: string;
+          properties?: {
+            erased?: { type: string };
+            vector?: { type: string; dimension: number; method?: typeof method };
+          };
         };
       }
     >
-  )[name]?.mappings?.properties?.vector;
+  )[name];
+  const definition = index?.mappings?.properties?.vector;
   if (
+    index?.settings?.index?.knn !== "true" ||
+    index.mappings?.dynamic !== "strict" ||
+    index.mappings.properties?.erased?.type !== "boolean" ||
     definition?.type !== "knn_vector" ||
     definition.dimension !== dimension ||
     definition.method?.engine !== method.engine ||

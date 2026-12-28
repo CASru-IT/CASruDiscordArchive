@@ -101,11 +101,15 @@ if (searchUrl) void removeOld(searchUrl);
 async function removeVectors(url: string) {
   let delay = 5000;
   try {
-    const count = await vectorStore(db).flush((row) => writeVector(url, row, null));
-    if (count === 50) delay = 0;
-  } catch {
-    delay = 30000;
-    console.error("ベクトルの消去を再試行します");
+    const count = await vectorStore(db).flush((row) => writeVector(url, row, null), 30);
+    if (count === 4) delay = 0;
+  } catch (error) {
+    delay = 1000;
+    console.error(
+      error instanceof Error && /^ベクトル消去の再試行が必要です \(\d+\/\d+\)$/.test(error.message)
+        ? error.message
+        : "ベクトル消去のキュー処理に失敗しました",
+    );
   }
   if (!stopping) setTimeout(() => removeVectors(url), delay).unref();
 }

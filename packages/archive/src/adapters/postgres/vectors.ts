@@ -249,27 +249,29 @@ export function vectorStore(db: Database) {
         isolationLevel: "repeatable read",
         accessMode: "read only",
       }),
-    async flush(remove: (row: Target) => Promise<void>) {
+    async flush(remove: (row: Target) => Promise<void>, retrySeconds = 0) {
       const batch = await db
         .select()
         .from(vectorRemovals)
         .where(sql`${vectorRemovals.next}<=now()`)
         .orderBy(vectorRemovals.next)
-        .limit(50);
-      let failed = false;
-      for (const row of batch) {
+        .limit(retrySeconds ? 4 : 50);
+      let failed = 0;
+      async function processRow(row: Target) {
         try {
           await remove(row);
           await db.delete(vectorRemovals).where(eq(vectorRemovals.id, row.id));
         } catch {
-          failed = true;
+          failed++;
           await db
             .update(vectorRemovals)
-            .set({ next: sql`clock_timestamp()` })
+            .set({ next: sql`clock_timestamp() + ${retrySeconds} * interval '1 second'` })
             .where(eq(vectorRemovals.id, row.id));
         }
       }
-      if (failed) throw Error("ベクトル消去の再試行が必要です");
+      for (let offset = 0; offset < batch.length; offset += 4)
+        await Promise.all(batch.slice(offset, offset + 4).map(processRow));
+      if (failed) throw Error(`ベクトル消去の再試行が必要です (${failed}/${batch.length})`);
       return batch.length;
     },
   };

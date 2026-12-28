@@ -6,6 +6,7 @@ import { verificationTargets } from "./cycle.ts";
 import { command } from "./environment.ts";
 import { readHistory as history } from "./history.ts";
 import { evaluate, impact, linked } from "./policy.ts";
+import { changesSince, fetchRecords } from "./record.ts";
 import { editOnly, previousSuccess } from "./reuse.ts";
 import { measured, parseSelection, planned, type Selection, suite, work } from "./suite.ts";
 
@@ -63,11 +64,16 @@ function inspect(): Selection {
     )
       return "same";
   }
+  const show = (path: string) => command("git", "show", `${base.sha}:${path}`);
+  const records = files.some((file) => /^(apps\/(api|bot)|packages\/[^/]+)\/src\//.test(file))
+    ? fetchRecords(command, repository, base.sha, resolve(".local/records"))
+    : undefined;
   return impact(
     files,
     commits.some((c) => c.parents.length !== 1 || c.removed.length > 0) ||
       command("git", "merge-base", base.sha, head.sha) !== base.sha,
-    (path) => command("git", "show", `${base.sha}:${path}`),
+    show,
+    records && { records, change: changesSince(base.sha) },
   );
 }
 function passed(repository: string, pr: number, base: string, sha: string) {
@@ -107,9 +113,11 @@ if (selection === "same") {
   console.log("同じコミットの検査に成功しているため、記述だけを確かめました");
   process.exit(0);
 }
-// Only the review reads these records. A push to main has no changed lines to show.
+// Main records what each feature ran, for later pull requests to choose from. The review reads
+// the lines no scenario reached, which only a pull request has.
+const pullRequest = process.env.GITHUB_EVENT_NAME === "pull_request";
 const coverage =
-  process.env.GITHUB_EVENT_NAME === "pull_request" && measured(selection)
+  (pullRequest || process.env.GITHUB_EVENT_NAME === "push") && measured(selection)
     ? resolve("coverage/raw")
     : undefined;
 const plan = typeof selection === "string" ? undefined : selection;
@@ -145,7 +153,7 @@ if (run.check) {
     if (roots.some((dir) => dir === "apps/api" || dir.startsWith("packages/"))) pnpm("api:verify");
   }
 }
-if (run.check && coverage) {
+if (run.check && coverage && pullRequest) {
   // Repeat after the checks passed: measuring must never change their result.
   const finished = attempt(coverage, () => {
     pnpm("build:maps");

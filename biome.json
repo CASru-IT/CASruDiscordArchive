@@ -30,7 +30,7 @@
   },
   "overrides": [
     {
-      "includes": ["features/fixtures.ts"],
+      "includes": ["features/fixtures.ts", "features/server-fixtures.ts"],
       "linter": {
         "rules": {
           "correctness": {

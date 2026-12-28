@@ -6,7 +6,7 @@ if (process.env.GHERKIN_COVERAGE) process.env.NODE_V8_COVERAGE = process.env.GHE
 
 const testDir = defineBddConfig({
   features: "features/**/*.feature",
-  steps: ["features/fixtures.ts", "features/**/*.steps.ts"],
+  steps: ["features/fixtures.ts", "features/server-fixtures.ts", "features/**/*.steps.ts"],
   missingSteps: "fail-on-gen",
 });
 export default defineConfig({

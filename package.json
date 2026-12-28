@@ -25,6 +25,7 @@
     "trial:down": "node tools/local.ts trial-down",
     "trial:forget": "node tools/local.ts trial-forget",
     "preview:pr": "node tools/local.ts preview",
+    "preview:live": "node tools/live-preview.mjs",
     "preview:stop": "node tools/local.ts stop",
     "test:tools": "vitest run --testTimeout=120000 --dir tools",
     "bdd:gen": "bddgen",

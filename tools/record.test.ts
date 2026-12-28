@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { digest } from "./reach.ts";
+import { digest, type Records } from "./reach.ts";
 import { collect, merge } from "./record.ts";
 
 const source =
@@ -71,11 +71,11 @@ it("feature ごとの記録を、実行した関数と読み込んだファイ�
 });
 
 it("担当ごとの記録を合わせ、版が食い違うファイルは使わない", () => {
-  const part = (feature: string, hash: string) => ({
+  const part = (feature: string, hash: string): Records => ({
     features: [feature],
     incomplete: [],
     files: {
-      "apps/api/src/x.ts": { hash, loaded: [feature], functions: [[2, 4, [feature]]] as [] },
+      "apps/api/src/x.ts": { hash, loaded: [feature], functions: [[2, 4, [feature]]] },
     },
   });
   expect(merge([part("a", "1"), part("b", "1")]).files["apps/api/src/x.ts"]).toEqual({
@@ -84,4 +84,16 @@ it("担当ごとの記録を合わせ、版が食い違うファイルは使わ�
     functions: [[2, 4, ["a", "b"]]],
   });
   expect(merge([part("a", "1"), part("b", "2")]).files["apps/api/src/x.ts"]).toBeUndefined();
+});
+
+it("製品コードを node で動かすサービスはすべて記録する", () => {
+  // A function only an unrecorded service runs would look like one nothing runs.
+  const product = [
+    ...readFileSync("compose.yaml", "utf8").matchAll(/^ {2}([\w-]+):\n((?: {4}.*\n)+)/gm),
+  ]
+    .filter(([, , body = ""]) => /command: \[node, (apps|packages)\//.test(body))
+    .map(([, name]) => name);
+  const recorded = readFileSync("compose.coverage.yaml", "utf8");
+  expect(product.length).toBeGreaterThan(0);
+  expect(product.filter((name) => !new RegExp(`^  ${name}:`, "m").test(recorded))).toEqual([]);
 });

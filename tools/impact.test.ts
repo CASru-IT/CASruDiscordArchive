@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { dirname, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, it, vi } from "vitest";
-import { declaresHooks, impact, onlyAddsScripts, stepUsers } from "./impact.ts";
+import { declaresHooks, impact, loaders, onlyAddsScripts, stepUsers } from "./impact.ts";
 import { digest, type Records } from "./reach.ts";
 import { complete, parseSelection, planned, work } from "./suite.ts";
 
@@ -278,7 +278,7 @@ it("実行記録があれば、サーバー側の変更も使うシナリオと�
     ui: ["features/web/live.feature"],
     integration: [],
     verify: true,
-    coverage: false,
+    coverage: true,
   });
   expect(impact([file, "infra/migrations/x.sql"], false, undefined, given)).toBe("all");
   // Screens are not recorded, so their change still runs every screen scenario.
@@ -298,11 +298,18 @@ it("記録にないシナリオは実行する", () => {
   });
 });
 
-it("手順が直接読み込む製品コードは、記録になくてもその結合シナリオを実行する", () => {
+it("分離環境で動かす道具が読み込む製品コードは、記録どおりに絞る", () => {
+  // tools/reactions.integration.ts runs inside the Bot's container, where it is recorded.
   const file = "packages/archive/src/adapters/postgres/reactions.ts";
   expect(planned(impact([file], false, undefined, runtime(file, [])))).toEqual([
     "check",
-    "integration-1/2",
     "dev-verify",
   ]);
+});
+
+it("手順がテストの中で直接読み込む製品コードは、その手順を使う feature をたどる", () => {
+  const tracked = execFileSync("git", ["ls-files"], { encoding: "utf8" }).trim().split("\n");
+  expect(loaders(tracked, ["apps/api/src/export-service.ts"]).features).toContain(
+    "features/api/export.feature",
+  );
 });

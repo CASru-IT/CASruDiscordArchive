@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { digest, hunks, type Records, reach } from "./reach.ts";
+import { type Change, digest, hunks, type Records, reach } from "./reach.ts";
 
 const path = "apps/api/src/example.ts";
 const lines = [
@@ -42,7 +42,7 @@ const records: Records = {
 };
 const all = ["erase", "live", "save", "search"];
 // Replaces `length` lines starting at line `start` with the given ones. Length 0 inserts after it.
-function change(start: number, length: number, ...added: string[]) {
+function change(start: number, length: number, ...added: string[]): Change {
   const next = [...lines];
   const at = length ? start - 1 : start;
   next.splice(at, length, ...added);
@@ -53,7 +53,7 @@ function change(start: number, length: number, ...added: string[]) {
     hunks: [{ base: [start, length] as [number, number], head }],
   };
 }
-const found = (edit: ReturnType<typeof change>, from = records) => reach(from, path, edit);
+const found = (edit: Change, from = records) => reach(from, path, edit);
 
 it("関数の中の変更は、その関数を実行した feature だけを選ぶ", () => {
   expect(found(change(5, 1, "  return x - limit;"))).toEqual(["save"]);

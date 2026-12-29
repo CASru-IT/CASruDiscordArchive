@@ -225,18 +225,60 @@ export function parseSearchInput(input: string): ParsedInput {
 }
 
 function terms(input: string) {
-  return input.match(/(?:[^\s"()]+|"(?:\\.|[^"\\])*")+|[()]/g) ?? [];
+  const parts: string[] = [];
+  let token = "",
+    quoted = false,
+    escaped = false;
+  for (const c of input) {
+    if (!quoted && /[\s()]/.test(c)) {
+      if (token) parts.push(token);
+      token = "";
+      if (c === "(" || c === ")") parts.push(c);
+      continue;
+    }
+    token += c;
+    if (escaped) escaped = false;
+    else if (quoted && c === "\\") escaped = true;
+    else if (c === '"') quoted = !quoted;
+  }
+  if (token) parts.push(token);
+  return parts;
+}
+export function methodControls(input: string) {
+  const parts = terms(input).map((token) => {
+    try {
+      return tokensOf(token)[0] ?? token;
+    } catch {
+      return token;
+    }
+  });
+  return {
+    limit: parts.find((p) => /^limit:/i.test(p))?.slice(6) ?? "20",
+    order: parts.find((p) => /^sort:/i.test(p))?.slice(5) ?? "relevance",
+  };
 }
 export function methodOf(input: string): Method {
   const token = terms(input).find((t) => /^(image|semantic):/i.test(t));
   return !token ? "plain" : /^image:/i.test(token) ? "image" : "semantic";
 }
 export function setMethod(input: string, method: Method) {
+  try {
+    tokensOf(input);
+  } catch {
+    return input;
+  }
   const parts = terms(input);
   const ix = parts.findIndex((t) => /^(image|semantic):/i.test(t));
   if (ix >= 0) {
     const text = parts[ix]!.slice(parts[ix]!.indexOf(":") + 1);
-    parts[ix] = method === "plain" ? (text === '""' ? "" : text) : method + ":" + text;
+    parts[ix] =
+      method === "plain"
+        ? !text || text === '""'
+          ? ""
+          : text.startsWith('"')
+            ? text
+            : JSON.stringify(text)
+        : method + ":" + text;
     return parts
       .filter((t) => method !== "plain" || !/^(limit|sort):/i.test(t))
       .join(" ")

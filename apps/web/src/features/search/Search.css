@@ -526,3 +526,29 @@
   border-radius: 6px;
   background: #121214;
 }
+.method-collapse {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows var(--motion),
+    opacity var(--motion);
+}
+.method-collapse[aria-hidden="true"] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+.method-collapse .method-options {
+  min-height: 0;
+  overflow: hidden;
+  padding-block: 0;
+}
+.method-options label {
+  padding-block: 6px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .method-collapse,
+  .method-row button {
+    transition: none;
+  }
+}

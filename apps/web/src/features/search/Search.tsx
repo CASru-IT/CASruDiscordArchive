@@ -20,7 +20,14 @@ import { useExport } from "../export/ExportContext";
 import { Avatar, PostIdentity } from "../PostIdentity";
 import { buildSearchCriteria, searchAuthors, searchGateway } from "./gateway";
 import { createSearchNavigation, describePlace } from "./navigation";
-import { methodOf, parseSearchInput, searchIncludesThreads, setMethod, setOption } from "./query";
+import {
+  methodControls,
+  methodOf,
+  parseSearchInput,
+  searchIncludesThreads,
+  setMethod,
+  setOption,
+} from "./query";
 import "./Search.css";
 
 function Snippet({ text, term }: { text: string; term: string }) {
@@ -84,6 +91,7 @@ export function Search({
   const [candidateError, setCandidateError] = useState("");
   const list = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
+  const memberFocus = useRef<string | undefined>(undefined);
   const pendingRestore = useRef<{ scrollTop: number; focusedHitId: string | null } | null>(null);
   const refresh = () => setView(nav.snapshot());
   useEffect(() => {
@@ -169,7 +177,12 @@ export function Search({
     const target = list.current.querySelector<HTMLButtonElement>(
       `[data-hit="${CSS.escape(position.focusedHitId ?? "")}"]`,
     );
-    (target ?? searchInput.current)?.focus({ preventScroll: true });
+    const member = memberFocus.current
+      ? target
+          ?.closest("article")
+          ?.querySelector<HTMLButtonElement>(`[data-message="${CSS.escape(memberFocus.current)}"]`)
+      : null;
+    (member ?? target ?? searchInput.current)?.focus({ preventScroll: true });
   }, [view.mode]);
   const back = () =>
     switchView("search", () => {
@@ -214,8 +227,7 @@ export function Search({
       : "";
   const input = view.draft.query;
   const method = methodOf(input);
-  const settings = parseSearchInput(input);
-  const vector = settings.ok ? settings.vector : undefined;
+  const controls = methodControls(input);
   const change = (query: string) => {
     nav.updateDraft({ query });
     nav.closeCandidates();
@@ -223,6 +235,7 @@ export function Search({
   };
   const visit = (hit: { id: string; guildId: string }, memberId?: string) =>
     switchView(hit.guildId === guild.id ? "channel" : "server", () => {
+      memberFocus.current = memberId;
       const target = nav.openHit(hit.id, list.current?.scrollTop ?? 0, memberId);
       if (target) {
         const g = guilds.find((g) => g.id === target.guildId);
@@ -374,7 +387,10 @@ export function Search({
           <section
             id="search-scopes"
             className="search-scopes"
-            aria-label="検索範囲"
+            aria-label="検索設定"
+            onKeyDown={(event) => {
+              if (event.key === "Escape") searchInput.current?.focus();
+            }}
             inert={!showScopes}
             aria-hidden={!showScopes}
           >
@@ -404,8 +420,12 @@ export function Search({
                   </button>
                 ))}
               </div>
-              {method !== "plain" && (
-                <div className="method-options enter">
+              <div
+                className="method-collapse"
+                inert={method === "plain"}
+                aria-hidden={method === "plain"}
+              >
+                <div className="method-options">
                   <label>
                     上位{" "}
                     <input
@@ -413,14 +433,14 @@ export function Search({
                       type="number"
                       min="1"
                       max="100"
-                      value={/\blimit:(\d*)/i.exec(input)?.[1] ?? 20}
+                      value={controls.limit}
                       onChange={(e) => change(setOption(input, "limit", e.target.value))}
                     />{" "}
                     件
                   </label>
                   <select
                     aria-label="表示順"
-                    value={vector?.order ?? "relevance"}
+                    value={controls.order}
                     onChange={(e) => change(setOption(input, "sort", e.target.value))}
                   >
                     <option value="relevance">関連度順</option>
@@ -429,38 +449,40 @@ export function Search({
                   </select>
                   <small>最新版のみ</small>
                 </div>
-              )}
-              <strong>検索範囲</strong>
-              {activeRoots.length === 0 && (
-                <p>検索欄にチャンネル名を入力して候補から選択してください。</p>
-              )}
-              {activeRoots.map((root) => {
-                const g = guilds.find((item) => item.id === root.guildId);
-                const nodeName = g?.nodes.find((item) => item.id === root.nodeId)?.name;
-                const label =
-                  (root.nodeId && describePlace(guilds, root.guildId, root.nodeId)?.breadcrumb) ??
-                  `${g?.name ?? root.guildId} / ${nodeName ?? root.nodeId ?? "全体"}`;
-                return (
-                  <button
-                    key={`${root.guildId}/${root.nodeId}`}
-                    type="button"
-                    aria-label={`${label}を範囲から外す`}
-                    title="範囲から外す"
-                    onKeyDown={(event) => {
-                      if (event.key === "Escape") searchInput.current?.focus();
-                    }}
-                    onClick={() => {
-                      nav.updateDraft({ roots: activeRoots.filter((item) => item !== root) });
-                      refresh();
-                      setShowScopes(false);
-                      searchInput.current?.focus({ preventScroll: true });
-                    }}
-                  >
-                    <span>{label}</span>
-                    <X size={15} />
-                  </button>
-                );
-              })}
+              </div>
+              <section aria-label="検索範囲">
+                <strong>検索範囲</strong>
+                {activeRoots.length === 0 && (
+                  <p>検索欄にチャンネル名を入力して候補から選択してください。</p>
+                )}
+                {activeRoots.map((root) => {
+                  const g = guilds.find((item) => item.id === root.guildId);
+                  const nodeName = g?.nodes.find((item) => item.id === root.nodeId)?.name;
+                  const label =
+                    (root.nodeId && describePlace(guilds, root.guildId, root.nodeId)?.breadcrumb) ??
+                    `${g?.name ?? root.guildId} / ${nodeName ?? root.nodeId ?? "全体"}`;
+                  return (
+                    <button
+                      key={`${root.guildId}/${root.nodeId}`}
+                      type="button"
+                      aria-label={`${label}を範囲から外す`}
+                      title="範囲から外す"
+                      onKeyDown={(event) => {
+                        if (event.key === "Escape") searchInput.current?.focus();
+                      }}
+                      onClick={() => {
+                        nav.updateDraft({ roots: activeRoots.filter((item) => item !== root) });
+                        refresh();
+                        setShowScopes(false);
+                        searchInput.current?.focus({ preventScroll: true });
+                      }}
+                    >
+                      <span>{label}</span>
+                      <X size={15} />
+                    </button>
+                  );
+                })}
+              </section>
             </SmoothHeight>
           </section>
         </div>

@@ -101,12 +101,21 @@ it.each(["invalid", "empty", "no-selection", "db", "pending", "timeout"] as cons
       exportArchive: runtime,
     } as unknown as Parameters<typeof api.buildApp>[0]);
     try {
-      const response = await app.inject({
-        method: "POST",
+      const options = {
+        method: "POST" as const,
         url: "/api/exports",
         headers: { host: "127.0.0.1:8123", "x-casru": "1" },
         cookies: { casru_session_8123: "synthetic" },
         payload: request,
+      };
+      const denied = await app.inject({
+        ...options,
+        headers: { ...options.headers, "x-casru-export": "0" },
+      });
+      expect(denied.statusCode).toBe(400);
+      const response = await app.inject({
+        ...options,
+        headers: { ...options.headers, "x-casru-export": "1" },
       });
       expect(response.statusCode).toBe(
         failure === "timeout" ? 504 : failure === "db" || failure === "pending" ? 503 : 422,

@@ -65,3 +65,7 @@ devcontainer exec --workspace-folder . pnpm dev:up
 ## ローカル環境
 
 [起動・永続化試験・PRごとの確認手順](docs/operations/local.md) を参照してください。
+
+## AI エージェントからの管理
+
+導入した版のタグで [管理用 SKILL.md](.agents/skills/casru-archive-admin/SKILL.md) を開き、Raw から取得できます。リポジトリのクローンは不要です。同じ版の [OpenAPI](packages/api-client/openapi.json) と使ってください。外部 AI の利用前に、送信先と扱える情報を導入団体に確認してください。

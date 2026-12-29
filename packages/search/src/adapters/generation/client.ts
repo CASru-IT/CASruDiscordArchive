@@ -149,17 +149,45 @@ export function generation(
   };
 }
 
+export function localUrls() {
+  return [
+    ...new Set(
+      (process.env.GENERATION_LOCAL_URLS ?? "")
+        .split(",")
+        .map((s) => s.trim().replace(/\/+$/, ""))
+        .filter(Boolean),
+    ),
+  ];
+}
+
+export function fileConfig(path: string | undefined, local = localUrls()): GenerationConfig {
+  if (!path) return {};
+  try {
+    const config: GenerationConfig & { confirmedExternalUrls?: unknown } = JSON.parse(
+      readFileSync(path, "utf8"),
+    );
+    const confirmed = config.confirmedExternalUrls;
+    for (const purpose of ["conversation", "image", "caption"] as const) {
+      try {
+        const { base } = resolve(config, purpose);
+        if (
+          !local.includes(base) &&
+          !(base.startsWith("https://") && Array.isArray(confirmed) && confirmed.includes(base))
+        )
+          delete config[purpose];
+      } catch {
+        delete config[purpose];
+      }
+    }
+    return config;
+  } catch {
+    return {};
+  }
+}
+
 export function configuredGeneration(
   path: string | undefined = process.env.GENERATION_CONFIG_FILE,
   request: typeof fetch = fetch,
 ) {
-  let config: GenerationConfig = {};
-  if (path) {
-    try {
-      config = JSON.parse(readFileSync(path, "utf8"));
-    } catch {
-      /* A missing optional secret disables generation only. */
-    }
-  }
-  return generation(config, request);
+  return generation(fileConfig(path), request);
 }

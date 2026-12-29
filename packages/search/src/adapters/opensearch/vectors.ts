@@ -85,10 +85,11 @@ export async function vectorScores(
 ) {
   const name = vectorIndexName(space);
   const scores = new Map<string, number>();
-  for (let start = 0; start < ids.length; start += 500) {
+  const batchSize = 4000;
+  for (let start = 0; start < ids.length; start += batchSize) {
     signal?.throwIfAborted();
     if (Date.now() > deadline) throw new DOMException("検索時間を超えました", "TimeoutError");
-    const values = ids.slice(start, start + 500);
+    const values = ids.slice(start, start + batchSize);
     const response = await send(
       new URL("/" + name + "/_search", base),
       "POST",

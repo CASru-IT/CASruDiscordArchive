@@ -66,8 +66,9 @@ async function sources(db: Database | Transaction, place: Place, ids?: string[])
     .where(
       and(
         visible(db, place.guildId, place.channelId),
+        // Expand the ID list once, even before PostgreSQL has statistics for a bulk import.
         ids
-          ? sql`${messages.id} in (select jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb))`
+          ? sql`${messages.id} = any(array(select jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb)))`
           : undefined,
       ),
     )
@@ -243,12 +244,12 @@ async function ready(
     .where(
       and(
         published(place, space),
-        ids ? sql`${vectorUnits.id} in (${unitIds(ids)})` : undefined,
+        ids ? sql`${vectorUnits.id} = any(array(${unitIds(ids)}))` : undefined,
         primary
-          ? sql`${vectorUnits.id} in (
+          ? sql`${vectorUnits.id} = any(array(
           select unit_id from vector_refs where role='primary'
-          and message_id in (select jsonb_array_elements_text(${JSON.stringify(primary)}::jsonb))
-        )`
+          and message_id = any(array(select jsonb_array_elements_text(${JSON.stringify(primary)}::jsonb)))
+        ))`
           : undefined,
       ),
     );
@@ -257,7 +258,7 @@ async function ready(
   for (const row of await tx
     .select()
     .from(vectorRefs)
-    .where(sql`${vectorRefs.unitId} in (${unitIds(units.map((x) => x.id))})`)
+    .where(sql`${vectorRefs.unitId} = any(array(${unitIds(units.map((x) => x.id))}))`)
     .orderBy(asc(vectorRefs.position))) {
     const list = refs.get(row.unitId) ?? [];
     list.push(row);

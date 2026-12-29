@@ -15,12 +15,13 @@ let finishWaiting: (() => void) | undefined;
 
 // Let fast reads settle before the browser captures the new scroll position.
 // Slow reads still show the loading status without freezing navigation.
-function waitForConversation() {
-  const pane = document.querySelector('[data-loading-conversation="true"]');
+function waitForPane(attribute: string) {
+  const selector = "[" + attribute + '="true"]';
+  const pane = document.querySelector(selector);
   if (!pane) return;
   return new Promise<void>((resolve) => {
     const observer = new MutationObserver(() => {
-      if (!pane.matches('[data-loading-conversation="true"]')) done();
+      if (!pane.matches(selector)) done();
     });
     function done() {
       observer.disconnect();
@@ -30,7 +31,7 @@ function waitForConversation() {
     }
     const timer = window.setTimeout(done, 120);
     finishWaiting = done;
-    observer.observe(pane, { attributeFilter: ["data-loading-conversation"] });
+    observer.observe(pane, { attributeFilter: [attribute] });
   });
 }
 
@@ -44,7 +45,7 @@ export function stopSwitch() {
   delete document.documentElement.dataset.switchView;
 }
 
-export function switchView(kind: "server" | "channel" | "search", update: () => void) {
+export function switchView(kind: "server" | "channel" | "search" | "results", update: () => void) {
   stopSwitch();
   if (
     !document.startViewTransition ||
@@ -71,21 +72,25 @@ export function switchView(kind: "server" | "channel" | "search", update: () => 
     if (active !== transition) return;
     flushSync(update);
     releaseControls();
-    if (kind !== "search") await waitForConversation();
+    if (kind === "results") await waitForPane("data-search-pending");
+    else if (kind !== "search") await waitForPane("data-loading-conversation");
     if (active !== transition) return;
     // Capture the destination as one settled panel, including animated text labels.
     const target =
       kind === "server"
         ? ".channels, .timeline, .settings-body"
-        : kind === "search"
-          ? ".timeline"
-          : ".timeline, .settings-body";
+        : kind === "results"
+          ? ".search-results"
+          : kind === "search"
+            ? ".timeline"
+            : ".timeline, .settings-body";
     for (const panel of document.querySelectorAll(target)) {
       for (const animation of panel.getAnimations({ subtree: true })) {
         const effect = animation.effect;
         if (!(effect instanceof KeyframeEffect) || effect.getComputedTiming().endTime === Infinity)
           continue;
-        if (effect.target?.matches(".tab-page, .management-pane")) continue;
+        if (effect.target?.matches(".tab-page, .management-pane, .attachments .media img"))
+          continue;
         animation.finish();
       }
     }

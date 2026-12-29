@@ -1,5 +1,6 @@
 import { searchScope } from "../../../../../packages/scope/src/index.js";
-import { parseSearchInput } from "./query.js";
+import { completionAt, parseSearchInput, searchSettings } from "./query.js";
+import { scopeToken, textRoots } from "./scope.js";
 import type {
   Candidate,
   PlaceInfo,
@@ -37,10 +38,21 @@ export function describePlace(
       .join(" / "),
   };
 }
+const methods = [
+  ["semantic:", '意味検索　例　semantic:"予算" from:佐藤'],
+  ["image:", '画像検索　例　image:"海"'],
+] as const;
+const options = [
+  ["limit:", "上位の件数（1〜100）"],
+  ["sort:relevance", "並び順・関連度順"],
+  ["sort:newest", "並び順・新しい順"],
+  ["sort:oldest", "並び順・古い順"],
+] as const;
 const filters = [
-  ["from:", "投稿者"],
-  ["after:", "開始日時"],
-  ["before:", "終了日時"],
+  ["in:", "場所・検索範囲・サーバー・チャンネル・スレッド"],
+  ["from:", "投稿者・送信者"],
+  ["after:", "期間の開始日付"],
+  ["before:", "期間の終了日付"],
   ["has:attachment", "添付あり"],
   ["ext:", "添付の拡張子"],
   ["file:", "添付ファイル名"],
@@ -54,10 +66,44 @@ const filters = [
   ["OR", "いずれかに一致"],
   ["NOT", "条件を除外"],
 ] as const;
-const lastFragment = (input: string) => input.match(/[^\s()]*$/)?.[0] ?? "";
+const values = [
+  ["ext:png", "PNG画像"],
+  ["ext:jpg", "JPEG画像"],
+  ["ext:webp", "WebP画像"],
+  ["ext:gif", "GIF画像"],
+  ["ext:pdf", "PDF文書"],
+  ["ext:mp4", "動画"],
+  ["ext:zip", "圧縮ファイル"],
+  ["limit:5", "上位5件"],
+  ["limit:10", "上位10件"],
+  ["limit:20", "上位20件（既定）"],
+  ["limit:50", "上位50件"],
+  ["limit:100", "上位100件"],
+  ["threads:true", "スレッドを含める"],
+  ["history:false", "最新版のみ"],
+] as const;
+function dateChoices(fragment: string) {
+  const field = /^(after|before):/i.exec(fragment)?.[0].toLowerCase();
+  if (!field) return [];
+  const now = new Date();
+  const midnight = (day: number) => new Date(now.getFullYear(), now.getMonth(), day).toISOString();
+  const day = now.getDate();
+  const choices = new Map<string, string>();
+  for (const [offset, label] of [
+    [day, "今日"],
+    [day - 1, "昨日"],
+    [day - 7, "7日前"],
+    [1, "今月初日"],
+    [day - 30, "30日前"],
+  ] as const) {
+    const key = field + midnight(offset);
+    if (!choices.has(key)) choices.set(key, label + " 0時（現地時間）");
+  }
+  return [...choices.entries()];
+}
 export function suggestCandidates(guilds: SearchGuild[], input: string): Candidate[] {
   return guilds.flatMap((g) => {
-    const guild: Candidate[] = g.name.includes(input)
+    const guild: Candidate[] = g.name.toLowerCase().includes(input.toLowerCase())
       ? [
           {
             kind: "place",
@@ -70,7 +116,11 @@ export function suggestCandidates(guilds: SearchGuild[], input: string): Candida
         ]
       : [];
     const nodes: Candidate[] = g.nodes
-      .filter((n) => n.name.includes(input))
+      .filter((n) =>
+        (input.includes("/") ? g.name + "/" + n.name : n.name)
+          .toLowerCase()
+          .includes(input.toLowerCase()),
+      )
       .map((n) => {
         const parent = g.nodes.find((p) => p.id === n.parentId);
         const category =
@@ -114,16 +164,26 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
     exportScope: null,
   };
   let authors: { name: string; guildIds: string[] }[] = [];
+  let range = completionAt("");
   let listed: string | undefined;
   const removedIds = new Set<string>();
   let sequence = 0;
   let request: SearchRequest | null = null;
   let submittedDraft: SearchDraft | null = null;
-  const updateDraft = (patch: Partial<SearchDraft>) => {
+  const updateDraft = (patch: Partial<SearchDraft>, locationChanged = false) => {
+    const previous = state.draft.query;
     state.draft = { ...state.draft, ...patch };
     if (patch.query !== undefined) {
       const parsed = patch.query ? parseSearchInput(patch.query) : null;
       state.validationError = parsed && !parsed.ok ? parsed.message : null;
+      if (patch.roots === undefined && (locationChanged || patch.query !== previous)) {
+        try {
+          state.draft.roots = textRoots(guilds, patch.query, current.guildId);
+        } catch (error) {
+          state.draft.roots = [];
+          state.validationError = error instanceof Error ? error.message : "範囲を確認してください";
+        }
+      }
     }
   };
   const reset = (endSession = false) => {
@@ -169,7 +229,11 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
       const seen = new Set(previous.map((hit) => hit.id));
       if (append && outcome.nextCursor === next.cursor) return false;
       for (const hit of outcome.hits)
-        if (!removedIds.has(hit.id) && !seen.has(hit.id)) {
+        if (
+          !removedIds.has(hit.id) &&
+          !hit.group?.members.some((p) => removedIds.has(p.id)) &&
+          !seen.has(hit.id)
+        ) {
           seen.add(hit.id);
           hits.push({ ...hit, place: describePlace(guilds, hit.guildId, hit.channelId) });
         }
@@ -209,8 +273,10 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
         }));
     },
     setCurrentLocation: (guildId, nodeId) => {
-      if (guildId !== current.guildId || nodeId !== current.nodeId) state.mode = "conversation";
+      if (guildId === current.guildId && nodeId === current.nodeId) return;
+      state.mode = "conversation";
       current = { guildId, nodeId };
+      updateDraft({ query: state.draft.query }, true);
     },
     updateDraft,
     setAuthors: (values) => {
@@ -218,20 +284,43 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
         typeof value === "string" ? { name: value, guildIds: [] } : value,
       );
     },
-    openCandidates: (input) => {
+    openCandidates: (input, caret = input.length) => {
       // Rebuilding the list for the same input must not move the reader's choice.
       const { open, items, activeIndex } = state.candidates;
       const chosen = open && input === listed ? items[activeIndex]?.key : undefined;
       listed = input;
-      const fragment = lastFragment(input);
-      const prefix = input.slice(0, input.length - fragment.length);
-      const filterItems = filters
-        .filter(([key]) => key.toLowerCase().startsWith(fragment.toLowerCase()))
-        .map(([key, description]) => ({
+      range = completionAt(input, caret);
+      const { start, end, fragment } = range;
+      const prefix = input.slice(0, start);
+      const used = searchSettings(prefix + input.slice(end));
+      const vector = used.has("image:") || used.has("semantic:");
+      const scope = /^in:/i.test(fragment);
+      const needle = fragment.toLowerCase();
+      const choices = [
+        ...(vector ? options : methods),
+        ...filters,
+        ...values,
+        ...dateChoices(fragment),
+      ];
+      const filterItems = choices
+        .filter(([key, description]) => {
+          if (used.has(key.split(":")[0] + ":")) return false;
+          if (vector && key.startsWith("history:")) return false;
+          if (
+            values.some(([v]) => v === key) &&
+            (!needle.includes(":") || (!vector && key.startsWith("limit:")))
+          )
+            return false;
+          if (scope || (key === needle && key.endsWith(":"))) return false;
+          return (
+            key.toLowerCase().startsWith(needle) || description.split("　")[0]?.includes(fragment)
+          );
+        })
+        .map(([label, description]) => ({
           kind: "filter" as const,
-          key: `filter/${key}`,
-          label: key,
+          label,
           description,
+          key: "filter/" + label,
         }));
       const authorItems = fragment.toLowerCase().startsWith("from:")
         ? authors
@@ -246,8 +335,12 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
               ].join(" / "),
             }))
         : [];
-      const places = fragment.includes(":") ? [] : suggestCandidates(guilds, fragment);
-      state.draft.query = prefix + fragment;
+      const places = scope
+        ? suggestCandidates(guilds, fragment.slice(3).replace(/^"/, ""))
+        : fragment.includes(":") || !fragment
+          ? []
+          : suggestCandidates(guilds, fragment);
+      state.draft.query = input;
       state.candidates = {
         open: true,
         items: [...authorItems, ...places, ...filterItems],
@@ -260,30 +353,47 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
       const c = state.candidates;
       if (c.items.length) c.activeIndex = (c.activeIndex + delta + c.items.length) % c.items.length;
     },
-    selectCandidate: () => {
-      const c = state.candidates.items[state.candidates.activeIndex];
+    selectCandidate: (index = state.candidates.activeIndex) => {
+      const c = state.candidates.items[index];
+      const { start, end, fragment } = range;
+      const prefix = state.draft.query.slice(0, start);
+      const suffix = state.draft.query.slice(end);
+      let caret = start;
+      const insert = (value: string, inside = false) => {
+        const next = prefix + value;
+        const space = next.endsWith(" ") && suffix.startsWith(" ");
+        updateDraft({ query: next + (space ? suffix.slice(1) : suffix) });
+        caret = next.length - (inside ? 1 : 0);
+      };
       if (c?.kind === "place") {
-        const fragment = lastFragment(state.draft.query);
-        updateDraft({
-          query: state.draft.query.slice(0, state.draft.query.length - fragment.length),
-        });
-        const roots = state.draft.roots ?? [{ guildId: current.guildId, nodeId: current.nodeId }];
-        state.draft.roots = roots.some(
-          (r) => r.guildId === c.selection.guildId && r.nodeId === c.selection.nodeId,
+        const before = prefix + suffix;
+        let existing: ReturnType<typeof textRoots>;
+        try {
+          existing = textRoots(guilds, before, current.guildId);
+        } catch {
+          return;
+        }
+        const roots =
+          existing ??
+          (/^in:/i.test(fragment) ? [] : [{ guildId: current.guildId, nodeId: current.nodeId }]);
+        const added = existing ? [] : [...roots];
+        if (
+          !roots.some((r) => r.guildId === c.selection.guildId && r.nodeId === c.selection.nodeId)
         )
-          ? roots
-          : [...roots, c.selection];
+          added.push(c.selection);
+        insert(added.map((r) => scopeToken(guilds, r) + " ").join(""));
       }
       if (c?.kind === "filter" || c?.kind === "author") {
-        const fragment = lastFragment(state.draft.query);
-        const prefix = state.draft.query.slice(0, state.draft.query.length - fragment.length);
         const value =
           c.kind === "author"
             ? `from:${/[\s()"\\]/.test(c.label) ? JSON.stringify(c.label) : c.label} `
-            : `${c.label}${c.label.endsWith(":") ? "" : " "}`;
-        updateDraft({ query: prefix + value });
+            : methods.some(([key]) => key === c.label)
+              ? c.label + '""'
+              : `${c.label}${c.label.endsWith(":") ? "" : " "}`;
+        insert(value, value.endsWith('""'));
       }
       state.candidates.open = false;
+      return caret;
     },
     closeCandidates: () => {
       state.candidates.open = false;
@@ -295,6 +405,13 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
       state.exportScope = null;
       state.result = { kind: "idle" };
       const draft = structuredClone(state.draft);
+      try {
+        const roots = textRoots(guilds, draft.query, current.guildId);
+        if (roots) draft.roots = roots;
+      } catch (error) {
+        state.validationError = error instanceof Error ? error.message : "範囲を確認してください";
+        return false;
+      }
       const parsed = draft.query ? parseSearchInput(draft.query) : null;
       if (parsed && !parsed.ok) {
         state.validationError = parsed.message;
@@ -331,13 +448,24 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
     loadMore: async () => {
       if (!request || state.result.kind !== "ok" || !state.result.nextCursor || state.loading)
         return false;
-      return execute({ ...request, cursor: state.result.nextCursor }, true);
+      const last = state.result.hits.at(-1);
+      const anchorId = last?.group?.members.at(-1)?.id ?? last?.id;
+      return execute(
+        { ...request, cursor: state.result.nextCursor, ...(anchorId ? { anchorId } : {}) },
+        true,
+      );
     },
-    openHit: (hitId, scrollTop) => {
+    openHit: (hitId, scrollTop, memberId) => {
       if (state.result.kind !== "ok") return null;
       const hit = state.result.hits.find((h) => h.id === hitId);
       if (!hit) return null;
-      const target = { guildId: hit.guildId, channelId: hit.channelId, messageId: hit.id };
+      const messageId = hit.group
+        ? hit.group.members.find((p) =>
+            memberId ? p.id === memberId : hit.group?.matchedIds.includes(p.id),
+          )?.id
+        : hit.id;
+      if (!messageId) return null;
+      const target = { guildId: hit.guildId, channelId: hit.channelId, messageId };
       state.mode = "conversation";
       state.highlighted = target;
       state.scrollTop = scrollTop;
@@ -366,13 +494,16 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
       );
       if (state.highlighted?.messageId === id) state.highlighted = null;
       if (state.result.kind === "ok") {
-        const hits = state.result.hits.filter((h) => h.id !== id);
+        const hits = state.result.hits.filter(
+          (h) => h.id !== id && !h.group?.members.some((p) => p.id === id),
+        );
         state.result = {
           ...state.result,
           hits,
           empty: !hits.length && state.result.nextCursor === null && !state.result.indexLag,
         };
-        if (state.focusedHitId === id) state.focusedHitId = hits[0]?.id ?? null;
+        if (state.focusedHitId && !hits.some((h) => h.id === state.focusedHitId))
+          state.focusedHitId = hits[0]?.id ?? null;
       }
     },
     closeSearch: () => reset(),

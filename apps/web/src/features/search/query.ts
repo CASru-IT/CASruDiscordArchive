@@ -8,8 +8,21 @@ export type InputCondition =
     }
   | { type: "createdAt"; from?: string; to?: string }
   | { type: "hasAttachment" | "edited" | "deleted"; value: boolean };
+
+export type VectorOptions = {
+  kind: "conversation" | "image";
+  text: string;
+  limit: number;
+  order: "relevance" | "oldest" | "newest";
+};
 export type ParsedInput =
-  | { ok: true; condition: InputCondition; history: boolean; includeThreads: boolean }
+  | {
+      ok: true;
+      condition: InputCondition | null;
+      vector?: VectorOptions;
+      history: boolean;
+      includeThreads: boolean;
+    }
   | { ok: false; message: string };
 
 function tokensOf(input: string): string[] {
@@ -66,6 +79,29 @@ function parseOptions(input: string) {
   const tokens = rawTokens.filter((token, index) => {
     if (token === "(") depth++;
     if (token === ")") depth--;
+    if (/^in:/i.test(token)) {
+      if (!token.slice(3).trim()) throw Error("in: の後に検索範囲を入力してください。");
+      if (
+        depth ||
+        ["AND", "OR", "NOT"].includes(rawTokens[index - 1] ?? "") ||
+        ["AND", "OR"].includes(rawTokens[index + 1] ?? "")
+      )
+        throw Error("検索範囲は論理式の外で指定してください。");
+      return false;
+    }
+    const setting = /^(semantic|image|limit|sort):(.*)$/i.exec(token);
+    if (setting) {
+      const key = setting[1]!.toLowerCase();
+      if (
+        depth ||
+        flags.has(key) ||
+        ["AND", "OR", "NOT"].includes(rawTokens[index - 1] ?? "") ||
+        ["AND", "OR"].includes(rawTokens[index + 1] ?? "")
+      )
+        throw Error("検索方法・件数・順序は式の外で一度だけ指定してください。");
+      flags.set(key, setting[2] ?? "");
+      return false;
+    }
     const match = /^(history|threads):(true|false)$/i.exec(token);
     if (!match) return true;
     const name = match[1]?.toLowerCase() ?? "";
@@ -82,7 +118,27 @@ function parseOptions(input: string) {
     else includeThreads = value === "true";
     return false;
   });
-  return { tokens, history, includeThreads };
+  if (flags.has("image") && flags.has("semantic")) throw Error("検索方法を1つ選んでください。");
+  const text = flags.get("image") ?? flags.get("semantic");
+  if (text === undefined) {
+    if (flags.has("limit") || flags.has("sort"))
+      throw Error("件数と順序は意味検索・画像検索で使えます。");
+    return { tokens, history, includeThreads };
+  }
+  if (!text.trim() || Array.from(text).length > 4096)
+    throw Error("検索語を1〜4096文字で入力してください。");
+  const size = flags.get("limit") ?? "20",
+    order = flags.get("sort") ?? "relevance";
+  if (!/^(?:[1-9][0-9]?|100)$/.test(size)) throw Error("件数は1〜100で指定してください。");
+  if (order !== "relevance" && order !== "newest" && order !== "oldest")
+    throw Error("順序は relevance・newest・oldest から選んでください。");
+  const vector: VectorOptions = {
+    kind: flags.has("image") ? "image" : "conversation",
+    text,
+    limit: Number(size),
+    order,
+  };
+  return { tokens, history: false, includeThreads, vector };
 }
 
 export function searchIncludesThreads(input: string): boolean {
@@ -95,7 +151,9 @@ export function searchIncludesThreads(input: string): boolean {
 
 export function parseSearchInput(input: string): ParsedInput {
   try {
-    const { tokens, history, includeThreads } = parseOptions(input);
+    const { tokens, history, includeThreads, vector } = parseOptions(input);
+    if (!tokens.length && vector)
+      return { ok: true, condition: null, history, includeThreads, vector };
     let pos = 0;
     const leaf = (token: string): InputCondition => {
       if (token.startsWith("\0")) return { type: "text", value: token.slice(1) };
@@ -167,11 +225,45 @@ export function parseSearchInput(input: string): ParsedInput {
     if (!validation.ok)
       throw Error(validation.issues[0]?.message ?? "検索条件を確認してください。");
     checkRanges(condition);
-    return { ok: true, condition, history, includeThreads };
+    return { ok: true, condition, history, includeThreads, ...(vector ? { vector } : {}) };
   } catch (error) {
     return {
       ok: false,
       message: error instanceof Error ? error.message : "検索条件を確認してください。",
     };
   }
+}
+
+export function scopeNames(input: string) {
+  return tokensOf(input)
+    .filter((t) => /^in:/i.test(t))
+    .map((t) => t.slice(3));
+}
+export function completionAt(input: string, caret = input.length) {
+  let start = 0,
+    quoted = false,
+    escaped = false;
+  for (let i = 0; i <= input.length; i++) {
+    const c = input[i] ?? "";
+    if (!quoted && (!c || /[\s()]/.test(c))) {
+      if (i >= caret) return { start, end: i, fragment: input.slice(start, caret) };
+      start = i + 1;
+    }
+    if (escaped) escaped = false;
+    else if (quoted && c === "\\") escaped = true;
+    else if (c === '"') quoted = !quoted;
+  }
+  return { start, end: input.length, fragment: input.slice(start, caret) };
+}
+export function searchSettings(input: string) {
+  const used = new Set<string>();
+  try {
+    for (const token of tokensOf(input)) {
+      const key = /^(semantic|image|limit|sort|history|threads):/i.exec(token)?.[0];
+      if (key) used.add(key.toLowerCase());
+    }
+  } catch {
+    // Keep offering completions while another quoted term is unfinished.
+  }
+  return used;
 }

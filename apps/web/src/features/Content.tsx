@@ -7,14 +7,32 @@ type Context = {
   spoilers: string[];
   // Changes whenever the post is read again.
   stamp: unknown;
+  searchTerm: string | undefined;
 };
 type Rule = [RegExp, (match: RegExpExecArray, context: Context) => ReactNode];
 
-const link = (url: string, label: ReactNode) => (
-  <a href={url} target="_blank" rel="noreferrer noopener">
-    {label}
-  </a>
-);
+function highlight(text: string, context: Context) {
+  const term = context.searchTerm;
+  if (!term) return text;
+  const at = text.indexOf(term);
+  if (at < 0) return text;
+  context.searchTerm = "";
+  return (
+    <>
+      {text.slice(0, at)}
+      <mark>{term}</mark>
+      {text.slice(at + term.length)}
+    </>
+  );
+}
+const link = (url: string, label: ReactNode, context: Context) =>
+  context.searchTerm !== undefined ? (
+    <span className="result-link">{label}</span>
+  ) : (
+    <a href={url} target="_blank" rel="noreferrer noopener">
+      {label}
+    </a>
+  );
 const clock = new Intl.DateTimeFormat("ja-JP", { dateStyle: "medium", timeStyle: "short" });
 
 function Spoiler({ children }: { children: ReactNode }) {
@@ -43,20 +61,33 @@ function Emoji({ id, name, stamp }: { id: string; name: string; stamp: unknown }
 
 // Everything becomes React text or a fixed element, so saved text is never read as HTML.
 const rules: Rule[] = [
-  [/^\uE000(\d+)\uE001/, (m, c) => <Spoiler>{blocks(c.spoilers[Number(m[1])] ?? "", c)}</Spoiler>],
-  [/^```(?:[\w+-]*\n)?([\s\S]*?)\n?```/, (m) => <code className="code-block">{m[1]}</code>],
-  [/^(`+)([\s\S]+?)\1(?!`)/, (m) => <code>{m[2]}</code>],
+  [
+    /^\uE000(\d+)\uE001/,
+    (m, c) =>
+      c.searchTerm !== undefined ? (
+        <span className="spoiler" data-open="false" role="img" aria-label="ネタバレ">
+          ••••••
+        </span>
+      ) : (
+        <Spoiler>{blocks(c.spoilers[Number(m[1])] ?? "", c)}</Spoiler>
+      ),
+  ],
+  [
+    /^```(?:[\w+-]*\n)?([\s\S]*?)\n?```/,
+    (m, c) => <code className="code-block">{highlight(m[1] ?? "", c)}</code>,
+  ],
+  [/^(`+)([\s\S]+?)\1(?!`)/, (m, c) => <code>{highlight(m[2] ?? "", c)}</code>],
   [/^\\([\\`*_~|<>#\-[\]()])/, (m) => m[1]],
   [
     // A label that is itself an address stays as written, so it cannot pose as the destination.
     /^\[((?:(?!https?:\/\/)[^\]\n])+)\]\((https?:\/\/[^\s)]+)\)/,
-    (m, c) => link(m[2] ?? "", inline(m[1] ?? "", c)),
+    (m, c) => link(m[2] ?? "", inline(m[1] ?? "", c), c),
   ],
-  [/^<(https?:\/\/[^\s>]+)>/, (m) => link(m[1] ?? "", m[1])],
+  [/^<(https?:\/\/[^\s>]+)>/, (m, c) => link(m[1] ?? "", highlight(m[1] ?? "", c), c)],
   [
     // Parentheses that pair up belong to the address.
     /^https?:\/\/(?:\([^\s<()]*\)|(?!\]\()[^\s<()\uE000])*(?:\([^\s<()]*\)|[^\s<.,:;"'()\]、。）」\uE000])/,
-    (m) => link(m[0], m[0]),
+    (m, c) => link(m[0], highlight(m[0], c), c),
   ],
   [
     /^<(a?):(\w+):(\d+)>/,
@@ -96,7 +127,14 @@ function inline(text: string, context: Context): ReactNode[] {
   let plain = "";
   let at = 0;
   const flush = () => {
-    if (plain) out.push(plain);
+    if (plain)
+      out.push(
+        context.searchTerm ? (
+          <Fragment key={`plain-${at}`}>{highlight(plain, context)}</Fragment>
+        ) : (
+          plain
+        ),
+      );
     plain = "";
   };
   while (at < text.length) {
@@ -108,12 +146,12 @@ function inline(text: string, context: Context): ReactNode[] {
     for (const [pattern, render] of inWord ? [] : rules) {
       const match = pattern.exec(rest);
       if (!match) continue;
+      flush();
       found = render(match, context);
       length = match[0].length;
       break;
     }
     if (length) {
-      flush();
       // The text never changes after it is split, so the offset identifies the part.
       out.push(<Fragment key={at}>{found}</Fragment>);
       at += length;
@@ -145,7 +183,6 @@ function blocks(text: string, context: Context): ReactNode[] {
     pending = "";
   };
   const block = (kind: string, content: ReactNode, level?: number) => {
-    flush(true);
     out.push(
       <span key={at} className={`md-${kind}`} data-level={level}>
         {content}
@@ -157,11 +194,13 @@ function blocks(text: string, context: Context): ReactNode[] {
     if (at === 0 || text[at - 1] === "\n") {
       const all = /^>>> /.exec(rest);
       if (all) {
+        flush(true);
         block("quote", blocks(rest.slice(all[0].length), context));
         return out;
       }
       const quoted = /^(?:> [^\n]*(?:\n|$))+/.exec(rest)?.[0];
       if (quoted) {
+        flush(true);
         block("quote", blocks(quoted.replace(/\n$/, "").replace(/^> /gm, ""), context));
         at += quoted.length;
         continue;
@@ -169,6 +208,7 @@ function blocks(text: string, context: Context): ReactNode[] {
       const row = /^[^\n]*/.exec(rest)?.[0] ?? "";
       const found = lines.find(([pattern]) => pattern.test(row));
       if (found) {
+        flush(true);
         const [pattern, kind] = found;
         block(kind, inline(row.replace(pattern, ""), context), pattern.exec(row)?.[1]?.length);
         at += row.length + 1;
@@ -231,13 +271,15 @@ export function Content({
   text,
   channels,
   stamp,
+  searchTerm,
 }: {
   text: string;
   channels: ReadonlyMap<string, string>;
   stamp?: unknown;
+  searchTerm?: string;
 }) {
   const { body, spoilers } = setAside(text);
-  return blocks(body, { channels, spoilers, stamp });
+  return blocks(body, { channels, spoilers, stamp, searchTerm });
 }
 
 // The preview of a link written as a spoiler would give it away. Its address may be written

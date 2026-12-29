@@ -246,6 +246,7 @@ export interface paths {
                             order?: "relevance" | "oldest" | "newest";
                         };
                         includeHistory?: boolean;
+                        anchorId?: string;
                         cursor?: string | null;
                     };
                 };
@@ -278,6 +279,7 @@ export interface paths {
                                 createdAt: string;
                                 deletedAt: string | null;
                                 edited: boolean;
+                                neighbors?: string[];
                                 files?: {
                                     id: string;
                                     name: string;

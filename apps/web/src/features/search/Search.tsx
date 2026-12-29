@@ -1,40 +1,32 @@
 import type { Channel, Guild } from "@casru/api-client";
 import {
   ArrowLeft,
-  ArrowRight,
   AtSign,
-  ChevronDown,
+  Ellipsis,
   Hash,
+  ImageIcon,
   ListFilter,
   Search as Magnifier,
+  MessagesSquare,
   X,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ApiError } from "../../client";
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ApiError, api } from "../../client";
 import { CrossfadeText } from "../../components/CrossfadeText";
 import { PageEdge } from "../../components/PageEdge";
 import { SmoothHeight } from "../../components/SmoothHeight";
-import { switchView } from "../../components/switchView";
+import { stopSwitch, switchView } from "../../components/switchView";
 import { TextField } from "../../components/TextField";
+import { AttachmentImage } from "../Attachments";
+import { Content } from "../Content";
 import { useExport } from "../export/ExportContext";
 import { Avatar, PostIdentity } from "../PostIdentity";
 import { buildSearchCriteria, searchAuthors, searchGateway } from "./gateway";
 import { createSearchNavigation, describePlace } from "./navigation";
-import { parseSearchInput, searchIncludesThreads } from "./query";
+import { completionAt, parseSearchInput, searchIncludesThreads } from "./query";
 import "./Search.css";
 
-function Snippet({ text, term }: { text: string; term: string }) {
-  const index = term ? text.indexOf(term) : -1;
-  if (index < 0) return text;
-  return (
-    <>
-      {text.slice(0, index)}
-      <mark>{term}</mark>
-      {text.slice(index + term.length)}
-    </>
-  );
-}
-
+const SearchContent = memo(Content);
 type Props = {
   guilds: Guild[];
   guild: Guild;
@@ -67,33 +59,26 @@ export function Search({
     }),
   );
   const [view, setView] = useState(nav.snapshot);
-  const [showScopes, setShowScopes] = useState(false);
-  const menu = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!showScopes) return;
-    const outside = (e: Event) => {
-      if (e.target instanceof Node && !menu.current?.contains(e.target)) setShowScopes(false);
-    };
-    document.addEventListener("pointerdown", outside, true);
-    document.addEventListener("focusin", outside, true);
-    return () => {
-      document.removeEventListener("pointerdown", outside, true);
-      document.removeEventListener("focusin", outside, true);
-    };
-  }, [showScopes]);
   const [candidateError, setCandidateError] = useState("");
+  const [loadingAuthors, setLoadingAuthors] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const awaitingFirst =
+    opening && view.loading && view.result.kind === "idle" && view.mode === "results";
+  const visible = view.mode === "results" && !awaitingFirst;
+  const authorScope = useRef("");
   const list = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
+  const [cursor, setCursor] = useState(0);
+  const memberFocus = useRef<string | undefined>(undefined);
   const pendingRestore = useRef<{ scrollTop: number; focusedHitId: string | null } | null>(null);
   const refresh = () => setView(nav.snapshot());
   useEffect(() => {
     nav.setGuilds(guilds);
     const current = nav.snapshot();
-    if (current.candidates.open) nav.openCandidates(current.draft.query);
+    if (current.candidates.open) nav.openCandidates(current.draft.query, cursor);
     setView(nav.snapshot());
-  }, [guilds, nav]);
+  }, [guilds, nav, cursor]);
   useEffect(() => {
-    setShowScopes(false);
     nav.setCurrentLocation(guild.id, node.id);
     setView(nav.snapshot());
   }, [nav, guild.id, node.id]);
@@ -107,32 +92,44 @@ export function Search({
   });
   useLayoutEffect(() => {
     const input = view.draft.query;
-    const match = /(?:^|[\s(])from:([^\s()]*)$/i.exec(input);
+    const match = /^from:(.*)$/i.exec(completionAt(input, cursor).fragment);
     if (!view.candidates.open || !match) {
+      authorScope.current = "";
+      setLoadingAuthors(false);
       setCandidateError("");
       return;
     }
     const controller = new AbortController();
-    nav.setAuthors([]);
-    nav.openCandidates(input);
-    setView(nav.snapshot());
+    if (authorScope.current !== scopeKey) {
+      nav.setAuthors([]);
+      nav.openCandidates(input, cursor);
+      setView(nav.snapshot());
+      authorScope.current = scopeKey;
+    }
     setCandidateError("");
     const scope = JSON.parse(scopeKey) as {
       selection: NonNullable<typeof view.draft.roots>;
       includeThreads: boolean;
     };
+    setLoadingAuthors(!!scope.selection.length);
+    if (!scope.selection.length) return;
     const timer = window.setTimeout(() => {
       void searchAuthors(scope.selection, scope.includeThreads, match[1] ?? "", controller.signal)
         .then((authors) => {
           if (controller.signal.aborted) return;
           const current = nav.snapshot();
           if (!current.candidates.open || current.draft.query !== input) return;
+          setLoadingAuthors(false);
           nav.setAuthors(authors);
-          nav.openCandidates(input);
+          nav.openCandidates(input, cursor);
           setView(nav.snapshot());
         })
         .catch((error: unknown) => {
           if (controller.signal.aborted) return;
+          setLoadingAuthors(false);
+          nav.setAuthors([]);
+          nav.openCandidates(input, cursor);
+          setView(nav.snapshot());
           if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
             nav.invalidateSession();
             onUnauthorized();
@@ -145,21 +142,29 @@ export function Search({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [nav, onUnauthorized, scopeKey, view.candidates.open, view.draft.query]);
+  }, [nav, onUnauthorized, scopeKey, view.candidates.open, view.draft.query, cursor]);
   useEffect(() => () => nav.invalidateSession(), [nav]);
   useLayoutEffect(() => {
     if (removedId) {
+      stopSwitch();
       nav.removeMessage(removedId.id);
       setView(nav.snapshot());
     }
   }, [nav, removedId]);
-  const run = async () => {
+  const run = () => {
     pendingRestore.current = null;
     exporter.clearSearch();
+    const first = view.mode !== "results" || awaitingFirst;
+    setOpening(first);
     const task = nav.submit();
-    refresh();
-    await task;
-    refresh();
+    // Superseding the visual transition must never discard a completed search.
+    void task.then(refresh);
+    const show = () => {
+      if (list.current) list.current.scrollTop = 0;
+      refresh();
+    };
+    if (!first) switchView("results", show);
+    else show();
   };
   useLayoutEffect(() => {
     const position = pendingRestore.current;
@@ -169,16 +174,20 @@ export function Search({
     const target = list.current.querySelector<HTMLButtonElement>(
       `[data-hit="${CSS.escape(position.focusedHitId ?? "")}"]`,
     );
-    (target ?? searchInput.current)?.focus({ preventScroll: true });
+    const member = memberFocus.current
+      ? target
+          ?.closest("[data-result]")
+          ?.querySelector<HTMLButtonElement>(`[data-message="${CSS.escape(memberFocus.current)}"]`)
+      : null;
+    (member ?? target ?? searchInput.current)?.focus({ preventScroll: true });
   }, [view.mode]);
   const back = () =>
     switchView("search", () => {
       pendingRestore.current = nav.returnToResults();
-      setShowScopes(false);
       setView(nav.snapshot());
     });
   const searchStatus =
-    view.loading && view.result.kind !== "ok"
+    view.loading && view.result.kind !== "ok" && !awaitingFirst
       ? "検索中…"
       : view.result.kind === "ok"
         ? view.result.indexLag
@@ -196,22 +205,95 @@ export function Search({
     exporter.clearSearch();
     nav.closeSearch();
     clearHighlight();
-    setShowScopes(false);
     searchInput.current?.focus({ preventScroll: true });
     if (view.mode === "results") switchView("search", refresh);
     else refresh();
   };
   const showingCandidates =
-    view.candidates.open && (view.candidates.items.length > 0 || !!candidateError);
+    view.candidates.open &&
+    (view.candidates.items.length > 0 || loadingAuthors || !!candidateError);
+  const [lastFilters, setLastFilters] = useState<typeof view.candidates.items>([]);
+  const items = view.candidates.items;
+  if (
+    showingCandidates &&
+    items.length &&
+    items !== lastFilters &&
+    items.every((item) => item.kind === "filter")
+  )
+    setLastFilters(items);
+  if (
+    lastFilters.length &&
+    showingCandidates &&
+    (!items.length || items.some((item) => item.kind !== "filter"))
+  )
+    setLastFilters([]);
   const canClear = !!view.draft.query || !!view.draft.roots || view.canReturn;
   const submitted = view.exportScope?.draft.query;
   const parsed = submitted && parseSearchInput(submitted);
   const term =
-    parsed && parsed.ok && parsed.condition.type === "text" ? parsed.condition.value : "";
+    parsed && parsed.ok && parsed.condition?.type === "text" ? parsed.condition.value : "";
   const count =
     view.result.kind === "ok"
       ? `${view.result.hits.length}件${view.result.nextCursor || view.result.indexLag ? "を表示" : ""}`
       : "";
+  const input = view.draft.query;
+  const channels = useMemo(
+    () => new Map(guilds.flatMap((g) => g.nodes.map((n) => [n.id, n.name] as const))),
+    [guilds],
+  );
+  const visit = (hit: { id: string; guildId: string }, memberId?: string) =>
+    switchView(hit.guildId === guild.id ? "channel" : "server", () => {
+      memberFocus.current = memberId;
+      const target = nav.openHit(hit.id, list.current?.scrollTop ?? 0, memberId);
+      if (target) {
+        const g = guilds.find((g) => g.id === target.guildId);
+        const n = g?.nodes.find((n) => n.id === target.channelId);
+        if (g && n) {
+          openMessage(target.guildId, target.channelId, target.messageId);
+          select(g, n);
+        }
+      }
+      refresh();
+    });
+  const moved = useRef(false);
+  const suggest = (field: HTMLInputElement) => {
+    const pos = field.selectionStart ?? field.value.length;
+    moved.current = false;
+    setCursor(pos);
+    nav.openCandidates(field.value, pos);
+    refresh();
+  };
+  const completeCandidate = (index?: number) => {
+    const pos = nav.selectCandidate(index);
+    const next = nav.snapshot().draft.query;
+    moved.current = false;
+    if (pos && next[pos - 1] === ":") nav.openCandidates(next, pos);
+    refresh();
+    const field = searchInput.current;
+    field?.focus({ preventScroll: true });
+    if (pos !== undefined) {
+      setCursor(pos);
+      requestAnimationFrame(() => {
+        if (field?.value === next) field.setSelectionRange(pos, pos);
+      });
+    }
+  };
+  useLayoutEffect(() => {
+    if (showingCandidates)
+      document
+        .getElementById("search-candidate-" + view.candidates.activeIndex)
+        ?.scrollIntoView({ block: "nearest" });
+  }, [showingCandidates, view.candidates.activeIndex]);
+  const enterCompletes = () => {
+    if (moved.current) return true;
+    const { fragment } = completionAt(input, cursor);
+    const item = view.candidates.items[view.candidates.activeIndex];
+    if (!fragment || !item) return false;
+    if (item.kind !== "author" && fragment.includes(":") && !view.validationError) return false;
+    if (item.kind === "filter")
+      return /^[a-z]/i.test(fragment) && item.label.toLowerCase() !== fragment.toLowerCase();
+    return item.kind === "author" || /^in:/i.test(fragment);
+  };
   const canReturn = view.canReturn && view.mode === "conversation";
   return (
     <div className="search-panel">
@@ -219,16 +301,22 @@ export function Search({
         onSubmit={(e) => {
           e.preventDefault();
           nav.closeCandidates();
-          void run();
+          run();
         }}
       >
         <TextField
           ref={searchInput}
           label="投稿を検索"
-          placeholder="投稿を検索"
+          aria-description={`検索範囲 ${activeRoots.length}件 ${activeRoots.map((r) => (r.nodeId ? (describePlace(guilds, r.guildId, r.nodeId)?.breadcrumb ?? r.nodeId) : guilds.find((g) => g.id === r.guildId)?.name)).join("、")}`}
+          placeholder="投稿を検索　Ctrl + Space で候補"
+          aria-autocomplete="list"
+          onBlur={() => {
+            nav.closeCandidates();
+            refresh();
+          }}
           autoComplete="off"
           reserveHint
-          error={view.validationError ?? ""}
+          error={showingCandidates ? "" : (view.validationError ?? "")}
           value={view.draft.query}
           role="combobox"
           aria-expanded={showingCandidates}
@@ -238,24 +326,55 @@ export function Search({
               ? `search-candidate-${view.candidates.activeIndex}`
               : undefined
           }
+          onClick={(e) => suggest(e.currentTarget)}
           onChange={(e) => {
-            nav.updateDraft({ query: e.target.value });
-            nav.openCandidates(e.target.value);
-            refresh();
+            nav.updateDraft({ query: e.currentTarget.value });
+            suggest(e.currentTarget);
+          }}
+          onKeyUp={(e) => {
+            if (
+              !e.nativeEvent.isComposing &&
+              ["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)
+            )
+              suggest(e.currentTarget);
           }}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            const field = e.currentTarget;
+            const pos = field.selectionStart;
+            if (
+              pos !== null &&
+              pos === field.selectionEnd &&
+              input[pos] === '"' &&
+              (e.key === '"' || (e.key === "Tab" && !e.shiftKey)) &&
+              /^(semantic|image):"/i.test(completionAt(input, pos).fragment) &&
+              !input.slice(0, pos).endsWith("\\")
+            ) {
+              e.preventDefault();
+              field.setSelectionRange(pos + 1, pos + 1);
+              suggest(field);
+              return;
+            }
+            if (
+              (e.key === "ArrowDown" && !showingCandidates) ||
+              (e.ctrlKey && e.code === "Space")
+            ) {
+              e.preventDefault();
+              suggest(e.currentTarget);
+              return;
+            }
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault();
+              moved.current = true;
               nav.moveCandidate(e.key === "ArrowDown" ? 1 : -1);
               refresh();
             } else if (
-              e.key === "Enter" &&
+              ((e.key === "Enter" && enterCompletes()) || (e.key === "Tab" && !e.shiftKey)) &&
               view.candidates.open &&
               view.candidates.items.length > 0
             ) {
               e.preventDefault();
-              nav.selectCandidate();
-              refresh();
+              completeCandidate();
             } else if (e.key === "Escape" && !e.nativeEvent.isComposing) {
               e.preventDefault();
               if (showingCandidates) {
@@ -276,6 +395,11 @@ export function Search({
         >
           <X size={14} />
         </button>
+        {awaitingFirst && (
+          <span className="search-progress" role="status">
+            <span className="sr-only">検索中…</span>
+          </span>
+        )}
         <button type="submit" aria-label="検索" title="検索">
           <Magnifier size={16} />
         </button>
@@ -284,12 +408,16 @@ export function Search({
           role="listbox"
           aria-label="検索候補"
           className="search-candidates"
+          onTransitionEnd={(e) => {
+            if (e.target === e.currentTarget && !showingCandidates && lastFilters.length)
+              setLastFilters([]);
+          }}
           data-open={showingCandidates}
           inert={!showingCandidates}
           aria-hidden={!showingCandidates}
         >
           <SmoothHeight>
-            {view.candidates.items.map((item, i) => (
+            {(!showingCandidates && !items.length ? lastFilters : items).map((item, i) => (
               <div
                 key={item.key}
                 id={`search-candidate-${i}`}
@@ -300,14 +428,18 @@ export function Search({
               >
                 <button
                   type="button"
-                  onClick={() => {
-                    while (nav.snapshot().candidates.activeIndex !== i) nav.moveCandidate(1);
-                    nav.selectCandidate();
-                    refresh();
-                  }}
+                  tabIndex={-1}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => completeCandidate(i)}
                 >
                   {item.kind === "filter" ? (
-                    <ListFilter size={15} />
+                    item.label === "semantic:" ? (
+                      <MessagesSquare size={15} />
+                    ) : item.label === "image:" ? (
+                      <ImageIcon size={15} />
+                    ) : (
+                      <ListFilter size={15} />
+                    )
                   ) : item.kind === "author" ? (
                     <AtSign size={15} />
                   ) : (
@@ -318,74 +450,30 @@ export function Search({
                 </button>
               </div>
             ))}
+            {loadingAuthors && !view.candidates.items.length && (
+              <p className="candidate-wait enter" role="status">
+                <AtSign size={15} />
+                投稿者を検索中…
+              </p>
+            )}
             <p role="status">
               <CrossfadeText>{candidateError}</CrossfadeText>
             </p>
           </SmoothHeight>
+          <div className="candidate-help" aria-hidden="true">
+            <span>
+              <kbd>↑</kbd> <kbd>↓</kbd> 移動
+            </span>
+            <span>
+              <kbd>Tab</kbd> 補完
+            </span>
+            <span>
+              <kbd>Esc</kbd> 閉じる
+            </span>
+          </div>
         </div>
       </form>
       <div className="search-tools">
-        <div className="scope-menu" ref={menu}>
-          <button
-            className="scope-trigger"
-            type="button"
-            aria-label={`検索範囲を確認 ${activeRoots.length}件`}
-            aria-controls="search-scopes"
-            aria-expanded={showScopes}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") setShowScopes(false);
-            }}
-            onClick={() => {
-              nav.closeCandidates();
-              refresh();
-              setShowScopes(!showScopes);
-            }}
-          >
-            範囲 <CrossfadeText>{`${activeRoots.length}件`}</CrossfadeText>
-            <ChevronDown size={13} />
-          </button>
-          <section
-            id="search-scopes"
-            className="search-scopes"
-            aria-label="検索範囲"
-            inert={!showScopes}
-            aria-hidden={!showScopes}
-          >
-            <SmoothHeight>
-              <strong>検索範囲</strong>
-              {activeRoots.length === 0 && (
-                <p>検索欄にチャンネル名を入力して候補から選択してください。</p>
-              )}
-              {activeRoots.map((root) => {
-                const g = guilds.find((item) => item.id === root.guildId);
-                const nodeName = g?.nodes.find((item) => item.id === root.nodeId)?.name;
-                const label =
-                  (root.nodeId && describePlace(guilds, root.guildId, root.nodeId)?.breadcrumb) ??
-                  `${g?.name ?? root.guildId} / ${nodeName ?? root.nodeId ?? "全体"}`;
-                return (
-                  <button
-                    key={`${root.guildId}/${root.nodeId}`}
-                    type="button"
-                    aria-label={`${label}を範囲から外す`}
-                    title="範囲から外す"
-                    onKeyDown={(event) => {
-                      if (event.key === "Escape") searchInput.current?.focus();
-                    }}
-                    onClick={() => {
-                      nav.updateDraft({ roots: activeRoots.filter((item) => item !== root) });
-                      refresh();
-                      setShowScopes(false);
-                      searchInput.current?.focus({ preventScroll: true });
-                    }}
-                  >
-                    <span>{label}</span>
-                    <X size={15} />
-                  </button>
-                );
-              })}
-            </SmoothHeight>
-          </section>
-        </div>
         <div
           className="search-return"
           data-visible={canReturn}
@@ -405,19 +493,23 @@ export function Search({
         ref={list}
         tabIndex={-1}
         aria-label="検索結果"
-        data-open={view.mode === "results"}
-        inert={view.mode !== "results"}
-        aria-hidden={view.mode !== "results"}
+        data-search-pending={view.loading && view.result.kind === "idle"}
+        data-open={visible}
+        data-opening={opening}
+        onTransitionEnd={(e) => {
+          if (e.currentTarget === e.target && e.propertyName === "opacity" && visible)
+            setOpening(false);
+        }}
+        inert={!visible}
+        aria-hidden={!visible}
       >
         <div className="results-title">
-          <h3>
-            検索結果 <CrossfadeText>{count}</CrossfadeText>
-          </h3>
-          {view.result.kind === "ok" && !view.loading && view.exportScope && (
+          <h3>検索結果 {count && <CrossfadeText>{count}</CrossfadeText>}</h3>
+          {view.result.kind === "ok" && view.exportScope && (
             <button
               type="button"
               className="export-results"
-              disabled={exporter.snapshot().pending}
+              disabled={view.loading || exporter.snapshot().pending}
               onClick={() => {
                 const scope = view.exportScope;
                 if (!scope || view.result.kind !== "ok") return;
@@ -457,41 +549,103 @@ export function Search({
         </p>
         {view.result.kind === "ok" && (
           <>
-            {view.result.hits.map((hit) => (
-              <button
-                className="search-hit enter"
-                data-hit={hit.id}
-                key={hit.id}
-                type="button"
-                onClick={() =>
-                  switchView(hit.guildId === guild.id ? "channel" : "server", () => {
-                    const target = nav.openHit(hit.id, list.current?.scrollTop ?? 0);
-                    if (target) {
-                      const g = guilds.find((g) => g.id === target.guildId);
-                      const n = g?.nodes.find((n) => n.id === target.channelId);
-                      if (g && n) {
-                        openMessage(target.guildId, target.channelId, target.messageId);
-                        select(g, n);
-                      }
-                    }
-                    refresh();
-                  })
-                }
-              >
-                <Avatar author={hit.author} avatar={hit.avatar ?? null} />
-                <span className="hit-content">
-                  <PostIdentity post={hit} />
-                  <span className="hit-snippet">
-                    <Snippet text={hit.snippet} term={term} />
-                  </span>
-                  <small className="hit-path">
-                    <Hash size={12} />
-                    {hit.place?.breadcrumb}
-                  </small>
-                </span>
-                <ArrowRight size={15} className="hit-open" />
-              </button>
-            ))}
+            {view.result.hits.map((hit, index, hits) => {
+              const previous = hits[index - 1];
+              const group = hit.group;
+              const members = group?.members ?? [hit];
+              const last = previous?.group?.members.at(-1) ?? previous;
+              return (
+                <div key={hit.id} data-result={group ? hit.id : undefined} className="result-run">
+                  {members.map((member, i) => {
+                    const before = i === 0 ? last : members[i - 1];
+                    const changedPlace =
+                      !before ||
+                      before.guildId !== member.guildId ||
+                      before.channelId !== member.channelId;
+                    const skipped =
+                      before && before.id !== member.id && !member.neighbors?.includes(before.id);
+                    const path =
+                      member.channelId === hit.channelId
+                        ? hit.place?.breadcrumb
+                        : describePlace(guilds, member.guildId, member.channelId)?.breadcrumb;
+                    const reply = group?.replyIds.includes(member.id);
+                    const matched =
+                      group?.matchedIds.includes(member.id) &&
+                      parsed &&
+                      parsed.ok &&
+                      parsed.condition;
+                    const files = group?.attachmentId
+                      ? member.files?.filter((f) => f.id === group.attachmentId)
+                      : member.files;
+                    return (
+                      <Fragment key={member.id}>
+                        {changedPlace ? (
+                          <div className="result-place">
+                            <Hash size={13} />
+                            {path ?? member.channelId}
+                          </div>
+                        ) : (
+                          skipped && (
+                            <div className="result-gap" role="img" aria-label="途中の投稿を省略">
+                              <Ellipsis size={18} aria-hidden="true" />
+                            </div>
+                          )
+                        )}
+                        <button
+                          type="button"
+                          className="search-hit"
+                          data-hit={i === 0 ? hit.id : undefined}
+                          data-message={member.id}
+                          onClick={() => visit(hit, group ? member.id : undefined)}
+                        >
+                          <Avatar author={member.author} avatar={member.avatar ?? null} />
+                          <span className="post">
+                            <span className="result-meta">
+                              <PostIdentity post={member} />
+                              {reply && <small>返信元</small>}
+                              {matched && <small className="match-label">条件に一致</small>}
+                            </span>
+                            {member.snippet && (
+                              <span className="hit-snippet">
+                                <SearchContent
+                                  text={member.snippet}
+                                  channels={channels}
+                                  searchTerm={term}
+                                />
+                              </span>
+                            )}
+                            {files?.length ? (
+                              <span className="attachments">
+                                {files.map((file) => (
+                                  <span className="result-file" key={file.id} data-file={file.id}>
+                                    {!file.name.startsWith("SPOILER_") &&
+                                      /\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(file.name) && (
+                                        <span className="media">
+                                          <AttachmentImage
+                                            src={api.attachment(
+                                              member.guildId,
+                                              member.channelId,
+                                              member.id,
+                                              file.id,
+                                            )}
+                                            name={file.name}
+                                          />
+                                        </span>
+                                      )}
+                                    <small>{file.name}</small>
+                                  </span>
+                                ))}
+                              </span>
+                            ) : null}
+                            <span className="result-origin">{path}</span>
+                          </span>
+                        </button>
+                      </Fragment>
+                    );
+                  })}
+                </div>
+              );
+            })}
             {view.result.nextCursor && (
               <PageEdge
                 key={view.result.nextCursor}

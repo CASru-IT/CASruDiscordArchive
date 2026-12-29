@@ -113,3 +113,69 @@ it("1MiB未満の検索依頼とnullの続き位置を受け付ける", async ()
     await app.close();
   }
 });
+
+it("検索ページの端をまたぐ連続投稿だけを結び、間にある非該当投稿のIDを返さない", async () => {
+  let problem = "";
+  let erased = 0n;
+  const hits = ["3", "2", "1"].map((id) => ({
+    id,
+    guildId: "1",
+    channelId: "11",
+    author: "合成",
+    content: "海",
+    createdAt: new Date(),
+    edited: false,
+    deletedAt: null,
+  }));
+  const app = await buildApp({
+    db: {
+      select: () => ({
+        from: () => ({ where: async () => [{ expires: new Date(Date.now() + 60000) }] }),
+      }),
+    },
+    searchPosts: async () => ({ ok: true, hits, nextCursor: null, indexPending: false }),
+    erasureCount: async () => erased,
+    searchContext: async () => {
+      if (problem === "消去") erased++;
+      if (problem === "欠落") return new Map();
+      if (problem === "障害") throw Error("合成障害");
+      return new Map([
+        ["4", { previous: "3", files: [] }],
+        ["3", { previous: "非該当", files: [] }],
+        ["2", { previous: "1", files: [{ id: "7", name: "海.png", size: 100 }] }],
+        ["1", { previous: null, files: [] }],
+      ]);
+    },
+  } as unknown as Parameters<typeof buildApp>[0]);
+  try {
+    const request = () =>
+      app.inject({
+        method: "POST",
+        url: "/api/search",
+        headers: { host: "127.0.0.1:8123", "x-casru": "1" },
+        cookies: { casru_session_8123: "synthetic" },
+        payload: {
+          scope: { selection: [{ guildId: "1", nodeId: "11" }] },
+          condition: { type: "text", value: "海" },
+          cursor: "page2",
+          anchorId: "4",
+        },
+      });
+    const reply = await request();
+    expect(reply.statusCode).toBe(200);
+    expect(reply.json().hits.map((hit: { neighbors: string[] }) => hit.neighbors)).toEqual([
+      ["4"],
+      ["1"],
+      ["2"],
+    ]);
+    expect(reply.body).not.toContain("非該当");
+    expect(reply.json().hits[1].files[0].name).toBe("海.png");
+    for (problem of ["消去", "欠落", "障害"]) {
+      const failed = await request();
+      expect(failed.statusCode, problem).toBe(503);
+      expect(failed.json()).not.toHaveProperty("hits");
+    }
+  } finally {
+    await app.close();
+  }
+});

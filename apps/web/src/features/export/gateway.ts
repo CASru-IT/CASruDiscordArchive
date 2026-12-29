@@ -20,6 +20,7 @@ export function createExportGateway({ fetcher = fetch, open, readManifest }: Opt
                 mode: "search",
                 selection: request.selection,
                 condition: request.condition,
+                vector: request.vector,
                 includeThreads: request.includeThreads,
                 includeHistory: request.includeHistory,
               },

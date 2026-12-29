@@ -53,6 +53,14 @@ export type SearchHit = Pick<
 > &
   CapturePlace & {
     snippet: string;
+    neighbors?: string[];
+    files?: { id: string; name: string; size: number }[];
+    group?: {
+      members: SearchHit[];
+      matchedIds: string[];
+      replyIds: string[];
+      attachmentId?: string;
+    };
   };
 
 // Gateway boundary: kept decoupled from #84 HTTP route, pagination wire format, and error schema.
@@ -73,6 +81,7 @@ export type SearchRequest = {
   draft: SearchDraft;
   places: CapturePlace[];
   cursor: string | null;
+  anchorId?: string;
 };
 
 export type SearchResultView =
@@ -111,13 +120,17 @@ export type SearchNavigation = {
   setCurrentLocation: (guildId: string, nodeId: string) => void;
   updateDraft: (patch: Partial<SearchDraft>) => void;
   setAuthors: (authors: (string | { name: string; guildIds: string[] })[]) => void;
-  openCandidates: (input: string) => void;
+  openCandidates: (input: string, caret?: number) => void;
   moveCandidate: (delta: 1 | -1) => void;
-  selectCandidate: () => void;
+  selectCandidate: (index?: number) => number | undefined;
   closeCandidates: () => void;
   submit: () => Promise<boolean>;
   loadMore: () => Promise<boolean>;
-  openHit: (hitId: string, scrollTop: number) => (CapturePlace & { messageId: string }) | null;
+  openHit: (
+    hitId: string,
+    scrollTop: number,
+    memberId?: string,
+  ) => (CapturePlace & { messageId: string }) | null;
   returnToResults: () => { scrollTop: number; focusedHitId: string | null } | null;
   removeMessage: (messageId: string) => void;
   closeSearch: () => void;

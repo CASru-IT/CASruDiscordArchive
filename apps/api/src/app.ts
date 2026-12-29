@@ -84,6 +84,13 @@ type Runtime = {
   };
   capacity: () => Static<typeof capacityStatus>;
   vectors?: import("./vector-search.js").Vectors;
+  erasureCount: () => Promise<bigint>;
+  searchContext?: (
+    ids: string[],
+    anchor?: string,
+  ) => Promise<
+    Map<string, { previous: string | null; files: Pick<ArchivedFile, "id" | "name" | "size">[] }>
+  >;
   searchPosts: import("@casru/search").SearchService["page"];
   searchAuthors: (
     places: { guildId: string; channelId: string }[],
@@ -330,6 +337,7 @@ export async function buildApp(runtime?: Runtime) {
           condition: t.Any(),
           vector: t.Optional(vectorOptions),
           includeHistory: t.Optional(t.Boolean()),
+          anchorId: t.Optional(t.String({ pattern: "^[0-9]{1,20}$" })),
           cursor: t.Optional(t.Union([t.String(), t.Null()])),
         }),
         response: {
@@ -347,6 +355,7 @@ export async function buildApp(runtime?: Runtime) {
                 createdAt: t.String({ format: "date-time" }),
                 deletedAt: t.Union([t.String({ format: "date-time" }), t.Null()]),
                 edited: t.Boolean(),
+                neighbors: t.Optional(t.Array(t.String())),
                 files: t.Optional(
                   t.Array(t.Object({ id: t.String(), name: t.String(), size: t.Number() })),
                 ),
@@ -366,18 +375,47 @@ export async function buildApp(runtime?: Runtime) {
       },
     },
     async (req, reply) => {
-      const { cursor, ...criteria } = req.body;
-      const result = criteria.vector
-        ? await vectorPage(
-            getRuntime().vectors,
-            criteria.scope,
-            criteria.vector,
-            criteria.condition,
-            cursor,
-          )
-        : await getRuntime().searchPosts(criteria, cursor);
-      if (result.ok) return result;
-      return reply.code(searchFailureStatus(result)).send(searchFailureBody(result));
+      const { cursor, anchorId, ...criteria } = req.body;
+      const { searchContext: context, erasureCount } = getRuntime();
+      const unavailable = () => reply.code(503).send({ ok: false, code: "unavailable" });
+      try {
+        const before = context ? await erasureCount() : undefined;
+        const result = criteria.vector
+          ? await vectorPage(
+              getRuntime().vectors,
+              criteria.scope,
+              criteria.vector,
+              criteria.condition,
+              cursor,
+            )
+          : await getRuntime().searchPosts(criteria, cursor);
+        if (!result.ok)
+          return reply.code(searchFailureStatus(result)).send(searchFailureBody(result));
+        if (!context || !result.hits.length) return result;
+        const ids = result.hits.map((hit) => hit.id);
+        const anchor = cursor ? anchorId : undefined;
+        const rows = await context(ids, anchor);
+        if (ids.some((id) => !rows.has(id)) || (await erasureCount()) !== before)
+          return unavailable();
+        const neighbors = new Map<string, string[]>(ids.map((id) => [id, []]));
+        if (anchor) neighbors.set(anchor, []);
+        for (const [id, { previous }] of rows) {
+          if (previous && neighbors.has(previous) && neighbors.has(id)) {
+            neighbors.get(previous)?.push(id);
+            neighbors.get(id)?.push(previous);
+          }
+        }
+        return {
+          ...result,
+          hits: result.hits.map((hit) => ({
+            ...hit,
+            neighbors: neighbors.get(hit.id) ?? [],
+            ...(!criteria.vector ? { files: rows.get(hit.id)?.files ?? [] } : {}),
+          })),
+        };
+      } catch {
+        return unavailable();
+      }
     },
   );
   app.get(

@@ -182,7 +182,7 @@ function selectPlaceByKeyboard(
   guildId: string,
   nodeId: string,
 ) {
-  nav.openCandidates(input);
+  nav.openCandidates(nav.snapshot().draft.query + input);
   const { items } = nav.snapshot().candidates;
   const index = items.findIndex(
     (item) =>
@@ -246,10 +246,11 @@ When(
     state.candidates = selectPlaceByKeyboard(state.nav, "雑談", "1", "11");
     selectPlaceByKeyboard(state.nav, "雑談", "2", "21");
     selectPlaceByKeyboard(state.nav, "受付班", "4", "42");
-    state.nav.openCandidates("雑談");
+    const selected = state.nav.snapshot().draft.query;
+    state.nav.openCandidates(selected + "雑談");
     state.nav.closeCandidates();
     expect(state.nav.snapshot().candidates.open).toBe(false);
-    state.nav.updateDraft({ query: "学祭" });
+    state.nav.updateDraft({ query: selected + "学祭" });
     expect(await state.nav.submit()).toBe(true);
   },
 );

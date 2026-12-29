@@ -355,7 +355,8 @@ i {
 :root[data-switch-view="server"] .channels {
   view-transition-name: channels;
 }
-:root[data-switch-view] .timeline {
+:root[data-switch-view="results"] .search-results,
+:root[data-switch-view]:not([data-switch-view="results"]) .timeline {
   view-transition-name: conversation;
 }
 :root:is([data-switch-view="server"], [data-switch-view="channel"]) .settings-body {

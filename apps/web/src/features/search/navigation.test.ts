@@ -339,7 +339,7 @@ it("サーバー全体を名前から候補として選べる", async () => {
     }),
   );
   nav.selectCandidate();
-  nav.updateDraft({ query: "学祭" });
+  nav.updateDraft({ query: nav.snapshot().draft.query + "学祭" });
   await nav.submit();
   expect(search.mock.calls[0]?.[0].places).toEqual([
     { guildId: "1", channelId: "11" },
@@ -359,7 +359,7 @@ it("検索語の後で場所を追加しても、先に入力した条件を残�
   });
   nav.openCandidates("学祭 雑談");
   nav.selectCandidate();
-  expect(nav.snapshot().draft.query).toBe("学祭 ");
+  expect(nav.snapshot().draft.query).toBe('学祭 in:"サーバーA/雑談" ');
   expect(nav.snapshot().draft.roots).toEqual([{ guildId: "1", nodeId: "11" }]);
 });
 it("保存済み投稿者の同名候補に所属とID不明を示す", async () => {
@@ -498,6 +498,8 @@ it("スレッドの結果へ移って戻っても検索時の既定範囲を維�
   nav.setCurrentLocation("1", "12");
   nav.returnToResults();
   expect(nav.snapshot().draft.roots).toEqual([{ guildId: "1", nodeId: "11" }]);
+  nav.updateDraft({ query: "次の検索" });
+  expect(nav.snapshot().draft.roots).toBeNull();
 });
 it("入力欄の誤りを編集中に示し、訂正したら消す", async () => {
   const { createSearchNavigation } = await loadNavigation();
@@ -822,3 +824,132 @@ it.each([{ query: "id:abc" }, { roots: [] }])(
     expect(await nav.loadMore()).toBe(false);
   },
 );
+
+it("意味検索と画像検索を例から見つけ、入力途中の条件を候補で補える", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: {
+      search: async () => ({ status: "ok", hits: [], nextCursor: null, indexLag: false }),
+    },
+  });
+  nav.openCandidates("");
+  expect(
+    nav
+      .snapshot()
+      .candidates.items.slice(0, 2)
+      .map((c) => c.label),
+  ).toEqual(["semantic:", "image:"]);
+  for (const [typed, label] of [
+    ["sem", "semantic:"],
+    ["意味", "semantic:"],
+    ["im", "image:"],
+    ["画像", "image:"],
+  ] as const) {
+    nav.openCandidates("from:佐藤 " + typed);
+    expect(nav.snapshot().candidates.items[0]).toMatchObject({ kind: "filter", label });
+    nav.selectCandidate();
+    expect(nav.snapshot().draft.query).toBe("from:佐藤 " + label + '""');
+  }
+  nav.openCandidates('image:"海" so');
+  expect(nav.snapshot().candidates.items.map((c) => c.label)).toContain("sort:newest");
+  nav.openCandidates('semantic:"予算" li');
+  expect(nav.snapshot().candidates.items[0]?.label).toBe("limit:");
+  nav.openCandidates('semantic:"予算" im');
+  expect(nav.snapshot().candidates.items.map((c) => c.label)).not.toContain("image:");
+});
+
+it("inの指定だけに限定し削除後は現在地に戻し、不明な範囲は送信しない", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const search = vi
+    .fn()
+    .mockResolvedValue({ status: "ok", hits: [], nextCursor: null, indexLag: false });
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: { search },
+  });
+  nav.updateDraft({ query: 'in:"サーバーB/雑談" image:"海"' });
+  expect(await nav.submit()).toBe(true);
+  expect(search.mock.calls[0]?.[0].places).toEqual([{ guildId: "2", channelId: "21" }]);
+  nav.updateDraft({ query: 'image:"海"' });
+  expect(await nav.submit()).toBe(true);
+  expect(search.mock.calls[1]?.[0].places.map((p: Place) => p.channelId)).toEqual(["11", "12"]);
+  for (const query of ["in: 予算", "in:存在しない 予算", "(in:雑談 OR 海)"]) {
+    nav.updateDraft({ query });
+    expect(await nav.submit()).toBe(false);
+  }
+  expect(search).toHaveBeenCalledTimes(2);
+});
+it("途中の語だけを補完し、引用内の語を候補にしない", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: { search: vi.fn() },
+  });
+  const open = nav.openCandidates as (q: string, caret?: number) => void;
+  open("海 fr ext:png", 4);
+  nav.selectCandidate();
+  expect(nav.snapshot().draft.query).toBe("海 from: ext:png");
+  open('semantic:"hello fr');
+  expect(nav.snapshot().candidates.items).toEqual([]);
+  open("in:雑");
+  expect(nav.snapshot().candidates.items.filter((c) => c.kind === "place")).toHaveLength(2);
+  open("添付");
+  expect(nav.snapshot().candidates.items.map((c) => c.label)).toContain("has:attachment");
+  open("ext:");
+  expect(nav.snapshot().candidates.items.map((c) => c.label)).toContain("ext:png");
+});
+
+it("日本語から日付や場所を補完し、指定済みの並び順を重ねず引用の修正後も検索できる", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const search = vi
+    .fn()
+    .mockResolvedValue({ status: "ok", hits: [], nextCursor: null, indexLag: false });
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: { search },
+  });
+  const labels = (q: string) => {
+    nav.openCandidates(q);
+    return nav.snapshot().candidates.items.map((c) => c.label);
+  };
+  expect(labels("場所")).toContain("in:");
+  expect(labels("期間")).toEqual(["after:", "before:"]);
+  expect(labels("in:サーバーB/雑")).toEqual(["雑談"]);
+  expect(labels('image:"海" sort:newest ')).not.toContain("sort:oldest");
+  expect(labels('image:"海" limit:5 ')).not.toContain("limit:");
+  expect(labels("after:").length).toBeGreaterThan(1);
+  nav.selectCandidate();
+  expect(await nav.submit()).toBe(true);
+  nav.updateDraft({ query: 'semantic:"予' });
+  nav.updateDraft({ query: 'semantic:"予算"' });
+  expect(await nav.submit()).toBe(true);
+});
+
+it("移動後の新規検索は移動先を使い、ID表記に似た名前も選択した場所に限定する", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const search = vi
+    .fn()
+    .mockResolvedValue({ status: "ok", hits: [], nextCursor: null, indexLag: false });
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: { search },
+  });
+  nav.updateDraft({ query: "会議" });
+  await nav.submit();
+  nav.setCurrentLocation("2", "21");
+  expect(nav.snapshot().draft.roots).toBeNull();
+  nav.updateDraft({ query: "予算" });
+  await nav.submit();
+  expect(nav.snapshot().exportScope?.places).toEqual([{ guildId: "2", channelId: "21" }]);
+  nav.setGuilds(guilds.map((g) => (g.id === "2" ? { ...g, name: "#1/11" } : g)));
+  nav.openCandidates("予算 in:#1");
+  nav.selectCandidate();
+  await nav.submit();
+  expect(nav.snapshot().exportScope?.places).toEqual([{ guildId: "2", channelId: "21" }]);
+});

@@ -466,6 +466,10 @@
                   "includeHistory": {
                     "type": "boolean"
                   },
+                  "anchorId": {
+                    "type": "string",
+                    "pattern": "^[0-9]{1,20}$"
+                  },
                   "cursor": {
                     "anyOf": [
                       {
@@ -609,6 +613,12 @@
                           },
                           "edited": {
                             "type": "boolean"
+                          },
+                          "neighbors": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
                           },
                           "files": {
                             "type": "array",

@@ -156,3 +156,16 @@ it("応答から次元を決め、移設時は互換性を保ち全再構築時�
   expect(changed.dimensions("conversation")).toBe(3);
   expect(changed.profile("conversation")).not.toBe(rebuilt.profile("conversation"));
 });
+it("用途を外して再設定しても全再構築前の索引に戻らない", async () => {
+  const { manager } = fixture();
+  const save = async (n: number, purpose: "conversation" | "image", reset = false) => {
+    const result = await manager.test("s", n, [{ ...target, purpose }], reset);
+    expect(await manager.apply("s", result.token, true)).toBe(true);
+    return manager.model("bot");
+  };
+  const before = await save(0, "conversation");
+  await save(1, "conversation", true);
+  await save(2, "image");
+  const after = await save(3, "conversation");
+  expect(after.profile("conversation")).not.toBe(before.profile("conversation"));
+});

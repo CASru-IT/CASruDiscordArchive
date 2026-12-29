@@ -98,17 +98,24 @@ When("実行中のBotが止まり管理画面を開き直す", async ({ page, de
   await manual(page).click();
   await expect(settings(page).getByText("中断・部分完了 1件")).toBeVisible();
 });
-Then("中断した依頼を手動で再開でき、場所ごとに走査数、追加数と理由が分かる", async ({ page }) => {
-  await button(page, "取得履歴").click();
-  await button(page, "再開する").click();
-  await expect(page.getByRole("dialog", { name: "取得履歴" })).toContainText("部分完了");
-  const report = page
-    .getByRole("dialog", { name: "取得履歴" })
-    .getByRole("region", { name: "対象別の進捗" });
-  await expect(report).toContainText(/議事録.*2件走査.*2件追加/s);
-  await expect(report).toContainText(/春の展示会.*1件走査.*1件追加.*終端/s);
-  await expect(report).toContainText(/会計.*権限不足/s);
-});
+Then(
+  "中断した依頼を手動で再開でき、場所ごとに走査数、追加数と理由が分かる",
+  async ({ page, demo }) => {
+    await button(page, "取得履歴").click();
+    await button(page, "再開する").click();
+    await expect(page.getByRole("dialog", { name: "取得履歴" })).toContainText("部分完了");
+    const report = page
+      .getByRole("dialog", { name: "取得履歴" })
+      .getByRole("region", { name: "対象別の進捗" });
+    await expect(report).toContainText(/議事録.*2件走査.*2件追加/s);
+    await expect(report).toContainText(/春の展示会.*1件走査.*1件追加.*終端/s);
+    await expect(report).toContainText(/会計.*権限不足/s);
+    query(
+      demo.env,
+      "insert into attachments(message_id,id,name,size,status) select id,'9988','unavailable.png',42,'failed' from messages limit 1",
+    );
+  },
+);
 Then(
   "取得したスレッドを開いても進捗が消えず、取得モードを閉じて通常の管理に戻れる",
   async ({ page }) => {
@@ -117,6 +124,7 @@ Then(
     await expect(page.getByRole("article")).toHaveCount(1);
     await button(page, "取得履歴").click();
     await expect(page.getByRole("dialog", { name: "取得履歴" })).toContainText("部分完了");
+    await expect(page.getByRole("dialog", { name: "取得履歴" })).toContainText("unavailable.png");
     await page.keyboard.press("Escape");
     await button(page, "自動取得").click();
     await expect(toggle(page)).toBeChecked();

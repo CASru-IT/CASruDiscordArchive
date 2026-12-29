@@ -133,6 +133,7 @@ function toJson(
   const person = (user: { id: string; name: string | null }) => ({ id: user.id, name: user.name });
   return JSON.stringify({
     id: post.id,
+    discordUrl: `https://discord.com/channels/${post.guildId}/${post.channelId}/${post.id}`,
     vectorMark,
     guildId: post.guildId,
     channelId: post.channelId,

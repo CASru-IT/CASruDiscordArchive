@@ -109,6 +109,7 @@ function useManagement({ guilds, fail, refresh }: Props) {
     visible,
     progress,
     guilds,
+    fail,
     summary,
     draft,
     edit,

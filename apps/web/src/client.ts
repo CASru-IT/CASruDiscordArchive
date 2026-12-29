@@ -121,6 +121,10 @@ export const api = {
     if (error) throw new RangeError(error);
     return request<AttachmentPolicy>("attachment-policy", "PUT", policy);
   },
+  failures: (before?: string) =>
+    request<
+      paths["/api/attachment-failures"]["get"]["responses"][200]["content"]["application/json"]
+    >("attachment-failures" + (before ? "?before=" + encodeURIComponent(before) : "")),
   cleanup: () => request<Cleanup>("attachment-cleanup"),
   erase: (guild: string, channel: string, id: string, mode: EraseMode) => {
     const path = messagePath(guild, channel, id);

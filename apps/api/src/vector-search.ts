@@ -11,6 +11,7 @@ import type { Static } from "typebox";
 import type { vectorOptions } from "./schemas.js";
 
 export type Vectors = VectorPorts & {
+  loadModel?: () => Promise<VectorPorts["model"]>;
   pending(places: CapturePlace[], kind: "image" | "conversation"): Promise<boolean>;
 };
 const unavailable: SearchFailure = { ok: false, code: "unavailable" };
@@ -38,7 +39,11 @@ export async function vectorPage(
     signal?.throwIfAborted();
     const indexPending = await ports.pending(places, options.kind);
     const result = await vectorResults(
-      { ...ports, guilds: async () => guilds },
+      {
+        ...ports,
+        model: ports.loadModel ? await ports.loadModel() : ports.model,
+        guilds: async () => guilds,
+      },
       {
         ...options,
         scope,

@@ -15,7 +15,9 @@
   },
   "dependencies": {
     "@casru/archive": "workspace:*",
-    "@casru/scope": "workspace:*"
+    "@casru/scope": "workspace:*",
+    "ipaddr.js": "2.5.0",
+    "undici": "6.29.2"
   },
   "devDependencies": {
     "@casru/tsconfig": "workspace:*",

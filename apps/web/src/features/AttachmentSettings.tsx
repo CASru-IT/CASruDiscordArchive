@@ -6,10 +6,11 @@ import { LoadStatus } from "../components/LoadStatus";
 import { decimalInteger } from "../components/numericInput";
 import { TextField } from "../components/TextField";
 import { useToast } from "../components/Toast";
+import { ModelDialog } from "./ModelDialog";
 import { type Fail, useDialogTask } from "./useDialogTask";
 
 export function AttachmentSettings({ fail }: { fail: Fail }) {
-  const { open, key, action, dismiss } = useDialog<"policy">();
+  const { open, key, action, dismiss } = useDialog<"policy" | "models">();
   return (
     <>
       <button
@@ -22,12 +23,25 @@ export function AttachmentSettings({ fail }: { fail: Fail }) {
         <Settings size={20} />
         <span>共通設定</span>
       </button>
-      {action && <PolicyDialog key={key} dismiss={dismiss} fail={fail} />}
+      {action === "policy" && (
+        <PolicyDialog key={key} dismiss={dismiss} fail={fail} models={() => open("models")} />
+      )}
+      {action === "models" && (
+        <ModelDialog key={key} dismiss={dismiss} fail={fail} back={() => open("policy")} />
+      )}
     </>
   );
 }
 
-function PolicyDialog({ dismiss, fail }: { dismiss: () => void; fail: Fail }) {
+function PolicyDialog({
+  dismiss,
+  fail,
+  models,
+}: {
+  dismiss: () => void;
+  fail: Fail;
+  models: () => void;
+}) {
   const { run, busy, error } = useDialogTask(fail);
   const [size, setSize] = useState("");
   const [extensions, setExtensions] = useState("");
@@ -84,6 +98,9 @@ function PolicyDialog({ dismiss, fail }: { dismiss: () => void; fail: Fail }) {
         </button>
       }
     >
+      <button type="button" className="model-link" disabled={busy} onClick={models}>
+        モデルAPI<span>接続設定・操作履歴　›</span>
+      </button>
       <h3>添付の保存設定</h3>
       <p>
         全サーバーの新着と手動取得に適用します。

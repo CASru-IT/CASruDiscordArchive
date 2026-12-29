@@ -34,6 +34,7 @@ import {
   newToken,
   trustedRequest,
 } from "./auth/session.js";
+import { registerModels } from "./model-settings.js";
 import {
   attachmentPath,
   attachmentPolicy,
@@ -73,6 +74,7 @@ const capacityStatus = t.Object({
   level: t.Union([t.Literal("normal"), t.Literal("warning"), t.Literal("text"), t.Literal("stop")]),
 });
 type Runtime = {
+  models?: import("@casru/search").ModelSettings;
   vectorJobs: {
     policies: () => Promise<Static<typeof vectorPolicies>>;
     changePolicy: (input: Static<typeof vectorPolicyChange>) => Promise<boolean>;
@@ -249,6 +251,7 @@ export async function buildApp(runtime?: Runtime) {
     }
     return reply.code(401).send({ ok: false });
   });
+  registerModels(app, getRuntime);
   app.get(healthRoute, { schema: { hide: true } }, async () => {
     if (runtime) await runtime.db.execute(sql`select 1 from admin_sessions limit 1`);
     return { ok: true };

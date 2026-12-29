@@ -7,6 +7,7 @@
 @import "./features/Navigation.css";
 @import "./features/Timeline.css";
 @import "./features/Settings.css";
+@import "./features/ModelDialog.css";
 @import "./features/Simulation.css";
 @import "./features/Management.css";
 @import "./features/backfill/backfill.css";

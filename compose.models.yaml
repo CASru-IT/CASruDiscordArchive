@@ -1,0 +1,13 @@
+# Opt in only on hosts authorized to send archive data to model providers.
+services:
+  bot:
+    networks: [private, models]
+    environment:
+      GENERATION_LOCAL_URLS: "${GENERATION_LOCAL_URLS:-}"
+      OPENSEARCH_URL: http://search:9200
+  api:
+    networks: [private, models]
+    environment:
+      GENERATION_LOCAL_URLS: "${GENERATION_LOCAL_URLS:-}"
+networks:
+  models: {}

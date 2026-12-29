@@ -1,0 +1,134 @@
+.model-link,
+.model-nav,
+.model-history article > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.model-link {
+  width: 100%;
+  margin-bottom: 20px;
+  padding: 14px;
+  border-radius: 10px;
+  background: #121214;
+  border: 1px solid var(--line);
+  color: #fafafa;
+  transition:
+    background var(--motion),
+    border-color var(--motion);
+}
+.model-link:hover {
+  background: #1a1a1d;
+  border-color: #4a4a50;
+}
+.model-link span,
+.model-history small,
+.model-history > div[role="status"] {
+  font-size: var(--caption-size);
+  color: var(--muted);
+}
+.model-panel {
+  font-size: var(--label-size);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.model-nav {
+  margin: -6px -10px 10px;
+}
+.model-panel section,
+.model-fields,
+.model-review,
+.model-history article {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.model-panel fieldset,
+.model-panel pre,
+.model-history article {
+  min-width: 0;
+  background: #101012;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  padding: 14px;
+}
+.model-panel label {
+  display: block;
+  color: #e3e3e6;
+}
+.model-fields {
+  margin-top: 12px;
+  gap: 10px;
+}
+.model-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.model-panel input:not([type="checkbox"]) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  border-radius: 7px;
+  background: #040405;
+  color: #fff;
+  border: 1px solid #38383d;
+  padding: 8px 10px;
+  margin-top: 4px;
+  transition:
+    border-color var(--motion),
+    opacity var(--motion);
+}
+.model-panel input:focus-visible {
+  outline: 2px solid #a8c8ff;
+  outline-offset: 2px;
+}
+.model-panel input[type="checkbox"] {
+  vertical-align: middle;
+  margin-right: 9px;
+  width: 16px;
+  height: 16px;
+  accent-color: #d5d9f7;
+}
+.model-panel input:disabled {
+  opacity: 0.55;
+}
+.model-panel pre {
+  font: inherit;
+  white-space: pre-wrap;
+  font-size: var(--caption-size);
+}
+.model-history article {
+  gap: 5px;
+}
+.model-history article span,
+.model-review h3 {
+  color: #81dfb8;
+}
+.model-history article span[data-error="true"] {
+  color: #ffaaaa;
+}
+.model-panel section,
+.model-fields,
+.model-history article,
+.model-panel .error {
+  animation: model-enter var(--motion);
+}
+@keyframes model-enter {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .model-panel * {
+    animation: none;
+    transition: none;
+  }
+}

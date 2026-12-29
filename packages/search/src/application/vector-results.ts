@@ -215,8 +215,11 @@ export async function vectorResults(
     ids.sort((a, b) => scoreOf(b) - scoreOf(a) || (a < b ? -1 : a > b ? 1 : 0));
     // Recheck against the archive after scoring. Only the selected groups outlive a batch.
     const before = await ports.erasureCount();
-    for (let start = 0; start < ids.length; start += 500) {
-      const batch = ids.slice(start, start + 500);
+    // Most unfiltered searches fill the page immediately. Only hydrate the small first page.
+    const firstBatch = filter ? 500 : limit * 2;
+    for (let start = 0; start < ids.length; ) {
+      const batch = ids.slice(start, start + (start === 0 ? firstBatch : 500));
+      start += batch.length;
       const rows = new Map<string, Ranked>();
       const groups = new Map<SearchPlace, string[]>();
       for (const id of batch) {

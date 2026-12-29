@@ -6,6 +6,7 @@ import { LoadStatus } from "../../components/LoadStatus";
 import { RadioChoice } from "../../components/RadioChoice";
 import { TextField } from "../../components/TextField";
 import { useBackfill } from "./Backfill";
+import { FailureList } from "./FailureList";
 import { GapReport, JobReport, ReportDialog } from "./Reports";
 
 export function ManualPanel() {
@@ -27,7 +28,7 @@ export function ManualPanel() {
     : ready
       ? jobs.length
         ? `取得履歴 · ${jobs.length}件`
-        : "取得履歴はありません"
+        : "取得履歴・未取得の添付"
       : undefined;
   return (
     <div
@@ -139,15 +140,20 @@ export function ManualPanel() {
             dismiss={dialog.dismiss}
             count={jobs.length}
           >
-            {(limit) =>
-              jobs.length ? (
-                jobs
-                  .slice(0, limit)
-                  .map((job, index) => <JobReport job={job} key={job.id} first={index === 0} />)
-              ) : (
-                <p>{status ?? "進捗を確認中…"}</p>
-              )
-            }
+            {(limit) => (
+              <>
+                <FailureList />
+                {jobs.length ? (
+                  jobs
+                    .slice(0, limit)
+                    .map((job, index) => <JobReport job={job} key={job.id} first={index === 0} />)
+                ) : (
+                  <p>
+                    {ready && !problem ? "手動取得の履歴はありません" : (status ?? "進捗を確認中…")}
+                  </p>
+                )}
+              </>
+            )}
           </ReportDialog>
         )}
       </section>

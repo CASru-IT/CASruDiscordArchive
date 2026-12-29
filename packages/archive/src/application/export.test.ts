@@ -267,6 +267,9 @@ it("本文の独自絵文字の画像も出力する", async () => {
   }
   expect(entries.get("emojis/5.png")?.toString()).toBe("画像");
   const [message] = JSON.parse(entries.get("messages.json")?.toString("utf8") ?? "[]");
+  expect(message.discordUrl).toEqual(
+    `https://discord.com/channels/${message.guildId}/${message.channelId}/${message.id}`,
+  );
   expect(message.emojis).toEqual([{ id: "5", path: "emojis/5.png" }]);
 });
 

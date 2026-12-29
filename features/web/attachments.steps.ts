@@ -41,6 +41,22 @@ Then("画像が表示され、ほかのファイルは受け取れて、失敗�
   const post = page.getByRole("article");
   const image = post.getByRole("img", { name: "photo.PNG" });
   await expect.poll(() => image.evaluate((node: HTMLImageElement) => node.naturalWidth)).toBe(1);
+  const downloads: string[] = [];
+  page.on("download", (d) => downloads.push(d.suggestedFilename()));
+  const id = await post.getAttribute("data-message-id");
+  await expect(post.getByRole("link", { name: "Discordで開く" })).toHaveAttribute(
+    "href",
+    new RegExp("/111/" + id + "$"),
+  );
+  await image.click();
+  const preview = page.getByRole("dialog", { name: "photo.PNG" });
+  await expect(preview.getByRole("link", { name: "ダウンロード" })).toHaveAttribute(
+    "download",
+    "photo.PNG",
+  );
+  await page.keyboard.press("Escape");
+  await expect(preview).toBeHidden();
+  expect(downloads).toEqual([]);
   await expect(post.getByRole("link", { name: /notes\.txt/ })).toHaveAttribute(
     "download",
     "notes.txt",
@@ -55,6 +71,9 @@ Then("画像が表示され、ほかのファイルは受け取れて、失敗�
   await cover.click();
   await expect(spoiler).toHaveCSS("filter", "none");
   await expect(cover).toHaveCount(0);
+  await expect(spoiler.locator("..")).toHaveCSS("pointer-events", "auto");
+  await spoiler.click();
+  await expect(page.getByRole("dialog", { name: "SPOILER_end.png" })).toBeVisible();
 });
 
 Then("画像がまだない間は名前を表示し、次の反映で画像に変わる", async ({ page }) => {

@@ -701,6 +701,35 @@ export async function buildApp(runtime?: Runtime) {
         .send(Readable.from(emoji.bytes, { objectMode: false }));
     },
   );
+  const issue = t.Object({
+    guildId: t.String(),
+    channelId: t.String(),
+    messageId: t.String(),
+    id: t.String(),
+    name: t.String(),
+    status: t.Union([t.Literal("failed"), t.Literal("full"), t.Literal("interrupted")]),
+  });
+  app.get(
+    "/api/attachment-failures",
+    {
+      schema: {
+        querystring: t.Object({
+          before: t.Optional(t.String({ pattern: "^[0-9]{1,20}:[0-9]{1,20}$" })),
+        }),
+        response: { 200: t.Array(issue), ...authErrors },
+      },
+    },
+    async (req) => {
+      const [post, file] = req.query.before?.split(":") ?? [];
+      const cursor = post && file ? sql`and (a.message_id,a.id)<(${post},${file})` : sql``;
+      const rows = await getRuntime().db.execute(sql`
+      select m.guild_id as "guildId", m.channel_id as "channelId", a.message_id as "messageId",a.id,a.name,a.status
+      from attachments a inner join messages m on m.id=a.message_id
+      where a.status in ('failed','full','interrupted') ${cursor}
+      order by a.message_id desc,a.id desc limit 30`);
+      return Array.from(rows) as Static<typeof issue>[];
+    },
+  );
   app.get(
     "/api/attachment-cleanup",
     { schema: { response: { 200: cleanupStatus, ...authErrors } } },

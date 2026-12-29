@@ -148,11 +148,15 @@ it("検索ページの端をまたぐ連続投稿だけを結び、間にある�
     },
   } as unknown as Parameters<typeof buildApp>[0]);
   try {
-    const request = () =>
+    const request = (details = true) =>
       app.inject({
         method: "POST",
         url: "/api/search",
-        headers: { host: "127.0.0.1:8123", "x-casru": "1" },
+        headers: {
+          host: "127.0.0.1:8123",
+          "x-casru": "1",
+          ...(details ? { "x-casru-content": "1" } : {}),
+        },
         cookies: { casru_session_8123: "synthetic" },
         payload: {
           scope: { selection: [{ guildId: "1", nodeId: "11" }] },
@@ -161,6 +165,9 @@ it("検索ページの端をまたぐ連続投稿だけを結び、間にある�
           anchorId: "4",
         },
       });
+    expect((await request(false)).json().hits).toEqual(
+      hits.map(({ id, guildId, channelId }) => ({ id, guildId, channelId })),
+    );
     const reply = await request();
     expect(reply.statusCode).toBe(200);
     expect(reply.json().hits.map((hit: { neighbors: string[] }) => hit.neighbors)).toEqual([

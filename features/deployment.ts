@@ -28,6 +28,10 @@ export function request(demo: Demo, method: string, path: string, body?: unknown
   return fetch(`${demo.url}/api/${path}`, {
     method,
     headers: {
+      ...(path === "search" ? { "x-casru-content": "1" } : {}),
+      ...((method === "DELETE" && path.includes("/messages/")) || path.endsWith("/erasure")
+        ? { "x-casru-execute": "1" }
+        : {}),
       cookie: demo.cookie,
       origin: demo.url,
       "x-casru": "1",

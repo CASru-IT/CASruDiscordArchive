@@ -70,7 +70,10 @@ export async function verifyAuth(url: string, passwordFile: string, expire: () =
   assert.equal((await fetch(remove, { method: "POST", headers: { "x-casru": "1" } })).status, 401);
   assert.equal((await fetch(remove, { method: "POST", headers: { cookie: second } })).status, 403);
   for (let i = 0; i < 2; i++) {
-    const removed = await fetch(remove, { method: "POST", headers });
+    const removed = await fetch(remove, {
+      method: "POST",
+      headers: { ...headers, "x-casru-execute": "1" },
+    });
     assert.equal(removed.status, 200);
     assert.deepEqual(await removed.json(), { blocked: true, pending: 0 });
   }

@@ -130,7 +130,13 @@ it("同じ投稿の画像を別々に数え、全ページの順で再検索しZ
     exportArchive,
   } as unknown as Parameters<typeof buildApp>[0]);
   const send = (url: string, payload: object) =>
-    app.inject({ method: "POST", url, headers, cookies, payload });
+    app.inject({
+      method: "POST",
+      url,
+      headers: { ...headers, "x-casru-content": "1" },
+      cookies,
+      payload,
+    });
   const query = { scope, condition: null, vector };
   const request = { mode: "search", ...scope, condition: null, vector };
   try {
@@ -147,6 +153,15 @@ it("同じ投稿の画像を別々に数え、全ページの順で再検索しZ
     expect(groups.map((g) => g.messageIds)).toEqual(files.map(() => ["9"]));
     expect((await send("/api/exports", request)).statusCode).toBe(200);
     expect(calls).toBe(3);
+    const minimal = await app.inject({
+      method: "POST",
+      url: "/api/search",
+      headers,
+      cookies,
+      payload: query,
+    });
+    expect(minimal.json().hits).toEqual([{ ...place, id: "9" }]);
+    expect(minimal.json()).not.toHaveProperty("groups");
     expect(JSON.parse(entries.get("results.json") ?? "null")).toEqual(groups);
     expect(JSON.parse(entries.get("messages.json") ?? "null")).toHaveLength(1);
     expect(JSON.parse(entries.get("manifest.json") ?? "null")).toMatchObject({

@@ -233,7 +233,7 @@ When(
     demo.messageId = id ?? null;
     expect(ids(archiveOf(page))).toContain(id);
     const response = await page.request.post(`${path(demo, "101")}/messages/${id}/erasure`, {
-      headers,
+      headers: { ...headers, "x-casru-execute": "1" },
     });
     expect(response.status()).toBe(200);
     demo.jobId = ids(archiveOf(page)).join();
@@ -253,7 +253,7 @@ When("書き出し中に投稿が消去され、通信が中断する", async ({
   expect(id).toBeTruthy();
   await eraseDuringExport(page, async () => {
     const response = await page.request.post(`${path(demo, "111")}/messages/${id}/erasure`, {
-      headers,
+      headers: { ...headers, "x-casru-execute": "1" },
     });
     expect(response.status()).toBe(200);
   });

@@ -12,7 +12,11 @@ const stateOf = (key: object) => {
   states.set(key, state);
   return state;
 };
-const route = { method: "POST", url: "/api/search" } as const;
+const route = {
+  method: "POST",
+  headers: { ...adminRequest.headers, "x-casru-content": "1" },
+  url: "/api/search",
+} as const;
 const text = { type: "text", value: "学祭" };
 const payload = { scope: { selection: [{ guildId: "1", nodeId: "11" }] }, condition: text };
 

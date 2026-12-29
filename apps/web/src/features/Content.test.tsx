@@ -108,3 +108,10 @@ it("検索結果は書式と一致箇所を保ち、ネタバレを読ませず�
   expect(result).toContain("<strong><mark>展示</mark>会</strong>");
   expect(result).toContain("#雑談");
 });
+
+it("検索の先頭一致を後の見出しや引用より先に強調する", () => {
+  for (const text of ["海\n# 海", "海\n> 海"]) {
+    const html = renderToStaticMarkup(<Content text={text} channels={new Map()} searchTerm="海" />);
+    expect(html.startsWith("<mark>海</mark>")).toBe(true);
+  }
+});

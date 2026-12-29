@@ -822,3 +822,38 @@ it.each([{ query: "id:abc" }, { roots: [] }])(
     expect(await nav.loadMore()).toBe(false);
   },
 );
+
+it("意味検索と画像検索を例から見つけ、入力途中の条件を候補で補える", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: {
+      search: async () => ({ status: "ok", hits: [], nextCursor: null, indexLag: false }),
+    },
+  });
+  nav.openCandidates("");
+  expect(
+    nav
+      .snapshot()
+      .candidates.items.slice(0, 2)
+      .map((c) => c.label),
+  ).toEqual(["semantic:", "image:"]);
+  for (const [typed, label] of [
+    ["sem", "semantic:"],
+    ["意味", "semantic:"],
+    ["im", "image:"],
+    ["画像", "image:"],
+  ] as const) {
+    nav.openCandidates("from:佐藤 " + typed);
+    expect(nav.snapshot().candidates.items[0]).toMatchObject({ kind: "filter", label });
+    nav.selectCandidate();
+    expect(nav.snapshot().draft.query).toBe("from:佐藤 " + label + '""');
+  }
+  nav.openCandidates('image:"海" so');
+  expect(nav.snapshot().candidates.items.map((c) => c.label)).toContain("sort:newest");
+  nav.openCandidates('semantic:"予算" li');
+  expect(nav.snapshot().candidates.items[0]?.label).toBe("limit:");
+  nav.openCandidates('semantic:"予算" im');
+  expect(nav.snapshot().candidates.items.map((c) => c.label)).not.toContain("image:");
+});

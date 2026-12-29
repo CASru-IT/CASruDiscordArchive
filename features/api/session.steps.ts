@@ -1,3 +1,5 @@
+import { createHash, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { expect } from "@playwright/test";
 import { login } from "../../tools/auth.integration.ts";
 import { type Demo, query, request, signIn } from "../deployment.ts";
@@ -59,4 +61,34 @@ Then("ログアウトした端末のセッションにはサーバー一覧を�
 );
 Then("もう片方の端末では引き続きサーバー一覧を読める", ({ demo, exchange }) =>
   expectReadable(demo, exchange.other),
+);
+Then(
+  "現在のパスワードを確認して変更し、両端末を失効させ、再起動後も新しいパスワードだけを受け付ける",
+  async ({ demo, exchange }) => {
+    const current = readFileSync(demo.env.adminSecret, "utf8").trim();
+    const next = "synthetic-next-password-2026";
+    const change = (password: string) =>
+      request(demo, "POST", "credentials/password", { password, value: next, revision: 0 });
+    expect((await change("incorrect")).status).toBe(422);
+    await expectReadable(demo);
+    expect((await change(current)).status).toBe(200);
+    await expectRefused(demo);
+    await expectRefused(demo, exchange.other);
+    demo.env.compose("restart", "api");
+    demo.env.compose("up", "--wait", "--no-deps", "api");
+    expect((await login(demo.url, current)).status).toBe(401);
+    expect((await login(demo.url, next)).status).toBe(200);
+    const token = "probe." + randomBytes(32).toString("hex");
+    const id =
+      "probe:" +
+      createHash("sha256")
+        .update("/api/guilds:" + token)
+        .digest("hex");
+    query(demo, `insert into admin_sessions values ('${id}',now()+interval '30 seconds')`);
+    const scoped = { ...demo, cookie: `casru_session_${new URL(demo.url).port}=${token}` };
+    expect((await request(scoped, "GET", "credentials")).status).toBe(401);
+    expect((await request(scoped, "PUT", "guilds/1", { enabled: true })).status).toBe(401);
+    await expectReadable(scoped);
+    await expectRefused(scoped);
+  },
 );

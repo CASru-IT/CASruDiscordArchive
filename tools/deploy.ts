@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { type Manifest, manifest, type Service, services } from "./release.ts";
@@ -355,7 +356,7 @@ async function execute(dir: string, tag: string): Promise<Outcome> {
     );
   }
   const check = probe(sql("select guild_id,channel_id,id from messages order by id limit 1"));
-  async function read() {
+  async function read(version: Manifest) {
     const address = live("port", "web", "80");
     assert(/^127\.0\.0\.1:\d+$/.test(address));
     const origin = `http://${address}`;
@@ -369,6 +370,25 @@ async function execute(dir: string, tag: string): Promise<Outcome> {
       });
     const health = await request("/api/health");
     assert(health.ok && ((await health.json()) as { ok: boolean }).ok === true);
+    if (version.compatibility.protocol >= 2) {
+      const token = "probe." + randomBytes(32).toString("hex");
+      const id =
+        "probe:" +
+        createHash("sha256")
+          .update(check.path + ":" + token)
+          .digest("hex");
+      const cookie = `casru_session_${new URL(origin).port}=${token}`;
+      sql(
+        `insert into admin_sessions(digest,expires_at) values ('${id}',clock_timestamp()+interval '30 seconds')`,
+      );
+      try {
+        const reply = await request(check.path, { headers: { cookie } });
+        assert(reply.ok && check.accept(await reply.json()));
+      } finally {
+        sql(`delete from admin_sessions where digest='${id}'`);
+      }
+      return;
+    }
     const signIn = () =>
       request("/api/session", {
         method: "POST",
@@ -428,7 +448,7 @@ async function execute(dir: string, tag: string): Promise<Outcome> {
       assert.deepEqual(active(), current.images);
     },
     async read(v) {
-      await read();
+      await read(v);
       if (v === current && !applied) {
         ready({
           ...s,

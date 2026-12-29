@@ -21,4 +21,5 @@ export function connect() {
   });
   return { sql, db: drizzle(sql) as Database };
 }
+export { credentialStore } from "./access.js";
 export { modelSecret, modelStore } from "./model-store.js";

@@ -6,6 +6,7 @@ import { CrossfadeText } from "./components/CrossfadeText";
 import { stopSwitch, switchView } from "./components/switchView";
 import { ToastRegion } from "./components/Toast";
 import { BackfillProvider } from "./features/backfill/Backfill";
+import { Credentials } from "./features/Credentials";
 import { ExportProvider } from "./features/export/ExportContext";
 import { Login } from "./features/Login";
 import { Channels, Servers } from "./features/Navigation";
@@ -125,6 +126,7 @@ function App() {
           <button type="button" onClick={() => refresh().catch(fail)}>
             再読み込み
           </button>
+          {guilds && <Credentials end={endSession} empty />}
           {guilds && (
             <button type="button" onClick={logout}>
               ログアウト
@@ -154,6 +156,7 @@ function App() {
               selected={node}
               select={(n) => navigate(guild, n)}
               logout={logout}
+              end={endSession}
             />
             <Timeline
               guilds={guilds ?? []}

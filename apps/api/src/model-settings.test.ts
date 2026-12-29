@@ -61,3 +61,35 @@ it("モデルAPI操作は認証セッションを区別し、確認と管理パ�
     await app.close();
   }
 });
+it("Botの更新は現パスワードを再確認し、候補や暗号文を応答に含めない", async () => {
+  const passwordHash = await hash("synthetic");
+  const update = vi.fn(async () => true);
+  const app = await buildApp({
+    discord: true,
+    passwordHash,
+    db: {
+      select: () => ({
+        from: () => ({ where: async () => [{ expires: new Date(Date.now() + 60000) }] }),
+      }),
+    },
+    credentials: { update, current: async () => passwordHash },
+  } as unknown as Parameters<typeof buildApp>[0]);
+  try {
+    const send = (password: string) =>
+      app.inject({
+        method: "POST",
+        url: "/api/credentials/bot",
+        headers: { host: "127.0.0.1:8123", "x-casru": "1" },
+        cookies: { casru_session_8123: "a" },
+        payload: { password, revision: 0, value: "synthetic-credential-not-for-use" },
+      });
+    expect((await send("wrong")).statusCode).toBe(422);
+    expect(update).not.toHaveBeenCalled();
+    const result = await send("synthetic");
+    expect(result.statusCode).toBe(200);
+    expect(result.json()).toEqual({ ok: true });
+    expect(update).toHaveBeenCalledOnce();
+  } finally {
+    await app.close();
+  }
+});

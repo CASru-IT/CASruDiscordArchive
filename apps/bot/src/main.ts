@@ -15,7 +15,7 @@ import {
 } from "@casru/archive/postgres";
 import { capacityReader, volume } from "@casru/archive/volume";
 import { runNext, type Services } from "@casru/backfill/postgres";
-import { connect, modelSecret, modelStore } from "@casru/db";
+import { connect, credentialStore, modelSecret, modelStore } from "@casru/db";
 import {
   addThreads,
   captureCheckpoint,
@@ -179,7 +179,7 @@ const stopIndexing = searchUrl
 async function poll() {
   let busy = false;
   try {
-    busy = await runNext(db, history);
+    if (mode !== "discord" || connection?.connected()) busy = await runNext(db, history);
     // Emojis first seen in live events.
     await saveEmojis();
   } catch {
@@ -196,78 +196,143 @@ const saveLive: Parameters<typeof receive>[0] = async (event) => {
   await history.finish(saved.transfers);
   return saved.status === "new";
 };
-await startInput(
-  mode,
-  process.env.DISCORD_GUILDS,
-  () => readFileSync("/run/secrets/discord_token", "utf8"),
-  async () => {
-    await mockDiscovery();
-    await listenMock(sql, async (guildId, channelId) => {
-      const node = servers.find((s) => s.id === guildId)?.nodes.find((n) => n.id === channelId);
-      if (!node || node.kind === "category") return false;
-      const current = sample(guildId, channelId);
-      const permissions = node.accessible ? PermissionFlagsBits.ViewChannel : 0n;
-      const save: Parameters<typeof receive>[0] = async (event) => {
-        const observed =
-          event.kind === "create" ? { ...event, attachments: [sampleFile(event.id)] } : event;
-        return saveLive(observed);
-      };
-      // The fixture never contacts the CDN. The real transfer and policy still apply.
-      const created = await receive(
-        save,
-        "create",
-        { ...current, content: "打ち合わせ用のメモを共有します。" },
-        permissions,
-        true,
-      );
-      if (!created) return false;
-      await receive(
-        save,
-        "edit",
-        { ...current, editedTimestamp: current.createdTimestamp + 1, attachments: [] },
-        permissions,
-        true,
-      );
-      // Two people react and one takes it back, so there is a record to read.
-      const react = (action: "add" | "remove", userId: string, userName: string) =>
-        saveLive({
-          guildId,
-          channelId,
-          id: current.id,
-          kind: "react",
-          action,
-          emoji: { id: null, name: "👍", animated: false },
-          userId,
-          userName,
-          burst: false,
-        });
-      await react("add", "501", "小林 葵");
-      await react("add", "502", "三浦 透");
-      await react("remove", "502", "三浦 透");
-      if (node.kind === "thread") await receive(save, "delete", current, permissions, true);
-      return true;
-    });
-  },
-  async (allowed, token) => {
-    connection = await connectDiscord(
-      allowed,
-      token,
-      previous,
-      saveLive,
-      (e) => markSource(db, e),
-      (g) => discover(db, g),
-      () => {
-        disconnected = true;
-      },
+async function simulator() {
+  await mockDiscovery();
+  await listenMock(sql, async (guildId, channelId) => {
+    const node = servers.find((s) => s.id === guildId)?.nodes.find((n) => n.id === channelId);
+    if (!node || node.kind === "category") return false;
+    const current = sample(guildId, channelId);
+    const permissions = node.accessible ? PermissionFlagsBits.ViewChannel : 0n;
+    const save: Parameters<typeof receive>[0] = async (event) => {
+      const observed =
+        event.kind === "create" ? { ...event, attachments: [sampleFile(event.id)] } : event;
+      return saveLive(observed);
+    };
+    // The fixture never contacts the CDN. The real transfer and policy still apply.
+    const created = await receive(
+      save,
+      "create",
+      { ...current, content: "打ち合わせ用のメモを共有します。" },
+      permissions,
+      true,
     );
-    history.source = connection.source;
-  },
-);
+    if (!created) return false;
+    await receive(
+      save,
+      "edit",
+      { ...current, editedTimestamp: current.createdTimestamp + 1, attachments: [] },
+      permissions,
+      true,
+    );
+    // Two people react and one takes it back, so there is a record to read.
+    const react = (action: "add" | "remove", userId: string, userName: string) =>
+      saveLive({
+        guildId,
+        channelId,
+        id: current.id,
+        kind: "react",
+        action,
+        emoji: { id: null, name: "👍", animated: false },
+        userId,
+        userName,
+        burst: false,
+      });
+    await react("add", "501", "小林 葵");
+    await react("add", "502", "三浦 透");
+    await react("remove", "502", "三浦 透");
+    if (node.kind === "thread") await receive(save, "delete", current, permissions, true);
+    return true;
+  });
+}
+const access = credentialStore(sql, modelSecret(), "");
+let generation = 0;
+let nextAttempt = 0;
+async function maintain() {
+  try {
+    const row = await access.read();
+    if (connection && !row.candidate) {
+      if (connection.connected()) {
+        if (row.state === "offline") await access.online();
+        nextAttempt = 0;
+        return;
+      }
+      disconnected = true;
+      if (row.state === "connected") await access.offline();
+      if (!nextAttempt) {
+        nextAttempt = Date.now() + 60000;
+        return;
+      }
+    }
+    if (!row.candidate && Date.now() < nextAttempt) return;
+    if (!row.candidate && !row.active && !readFileSync("/run/secrets/discord_token", "utf8").trim())
+      return;
+    const next = generation + 1;
+    try {
+      const ids = process.env.DISCORD_GUILDS;
+      const encrypted = row.candidate ?? row.active;
+      await startInput(
+        "discord",
+        ids,
+        () =>
+          encrypted ? access.open(encrypted) : readFileSync("/run/secrets/discord_token", "utf8"),
+        simulator,
+        async (allowed, token) => {
+          const pending = await connectDiscord(
+            allowed,
+            token,
+            await listGuilds(db),
+            async (event) => generation === next && (await saveLive(event)),
+            async (e) => {
+              if (generation === next) await markSource(db, e);
+            },
+            async (g) => {
+              if (generation === next) await discover(db, g);
+            },
+            () => {
+              if (generation === next) disconnected = true;
+            },
+            async (id) => {
+              if (stopping || !(await access.accept(row, id))) return false;
+              generation = next;
+              const old = connection;
+              connection = undefined;
+              await old?.close().catch(() => {});
+              disconnected = true;
+              return true;
+            },
+            ids === "auto",
+          );
+          if (stopping) {
+            await pending.close();
+            return;
+          }
+          connection = pending;
+          history.source = pending.source;
+          nextAttempt = 0;
+        },
+      );
+    } catch {
+      nextAttempt = Date.now() + 60000;
+      await access.reject(row);
+      console.warn("Discord接続を確認できません。管理画面で認証情報を確認してください");
+    }
+  } catch {
+    console.error("Discord設定の確認を再試行します");
+  } finally {
+    if (!stopping) setTimeout(maintain, 3000).unref();
+  }
+}
+if (mode === "discord") {
+  disconnected = true;
+  await access.offline();
+  void maintain();
+} else await simulator();
 void poll();
 async function monitor(interrupted: boolean) {
   let failed = false;
   try {
-    if (capacity().level === "stop" || (connection && !connection.connected())) disconnected = true;
+    if (capacity().level === "stop" || (mode === "discord" && !connection?.connected()))
+      disconnected = true;
     else {
       const gap = disconnected;
       disconnected = false;
@@ -280,8 +345,8 @@ async function monitor(interrupted: boolean) {
   if (!stopping) setTimeout(() => monitor(failed), 3000).unref();
 }
 await monitor(true);
-writeFileSync("/tmp/bot.ready", connection ? "discord" : "mock");
-console.log(connection ? "Discordに接続しました" : "模擬Gatewayを開始しました");
+writeFileSync("/tmp/bot.ready", mode === "discord" ? "discord" : "mock");
+console.log(mode === "discord" ? "Discord接続の監視を開始しました" : "模擬Gatewayを開始しました");
 process.once("SIGTERM", async () => {
   stopping = true;
   stopIndexing?.();

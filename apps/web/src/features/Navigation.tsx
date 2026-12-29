@@ -20,6 +20,7 @@ import { AttachmentSettings } from "./AttachmentSettings";
 import { useBackfill } from "./backfill/Backfill";
 import { activeTargets, Period, type Target } from "./backfill/Period";
 import { captureNames } from "./CaptureStatus";
+import { Credentials } from "./Credentials";
 import { DiscordImage } from "./DiscordImage";
 import { useExport } from "./export/ExportContext";
 import { TargetCheck as ControlledTargetCheck } from "./TargetCheck";
@@ -202,11 +203,13 @@ export function Channels({
   selected,
   select,
   logout,
+  end = logout,
 }: {
   guild: Guild;
   selected: Channel;
   select: (node: Channel) => void;
   logout: () => void;
+  end?: () => void;
 }) {
   const [closed, setClosed] = useState<string[]>([]);
   const { exportMode, exporter } = useExport();
@@ -319,6 +322,7 @@ export function Channels({
           管理者
           <CapacityNotice />
         </div>
+        <Credentials end={end} />
         <button type="button" onClick={logout} aria-label="ログアウト" title="ログアウト">
           <LogOut size={16} />
         </button>

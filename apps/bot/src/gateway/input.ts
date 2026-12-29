@@ -8,7 +8,7 @@ export async function startInput(
   if (mode === "local" || mode === "verify") return mock();
   if (mode === "discord" && ids) {
     try {
-      const allowed = new Set(ids.split(","));
+      const allowed = new Set(ids === "auto" ? [] : ids.split(","));
       if (
         [...allowed].every(
           (id) => /^[1-9]\d{0,19}$/.test(id) && BigInt(id) <= 18446744073709551615n,

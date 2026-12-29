@@ -16,6 +16,7 @@ type Snapshot = {
 };
 export type Discovery = {
   allowed: ReadonlySet<string>;
+  automatic?: Set<string>;
   discover: (snapshot: Snapshot) => Promise<void>;
   known?: (guildId: string) => string[];
   missed?: () => void;
@@ -129,6 +130,7 @@ export function trackGuilds(
   }
   function refresh(guild: Guild, restore = false) {
     const id = guild.id;
+    options.automatic?.add(id);
     if (!guild.available) {
       lost({ guildId: id, state: "unavailable" });
       return;
@@ -155,6 +157,7 @@ export function trackGuilds(
     disconnected.clear();
     terminal = false;
     release();
+    if (options.automatic) for (const id of client.guilds.cache.keys()) options.automatic.add(id);
     for (const id of allowed) {
       const guild = client.guilds.cache.get(id);
       if (guild) refresh(guild, true);
@@ -208,6 +211,7 @@ export function trackGuilds(
       await (id ? pending.get(id) : Promise.all(pending.values()));
   }
   return {
+    reconnect,
     ready,
     historyReady,
     connected: () => !terminal && disconnected.size === 0 && client.isReady(),

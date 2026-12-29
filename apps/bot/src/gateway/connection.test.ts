@@ -653,3 +653,21 @@ it("再開の直前に再送された投稿を権限再確認後に受信順で�
   events.emit(Events.ShardDisconnect, {}, 0);
   for (let i = 0; i < 3; i++) expect(state.connected()).toBe(false);
 });
+it("自動検出では起動時と新たに参加したサーバーを検出する", async () => {
+  const { client, guild } = fixture();
+  const discover = vi.fn(async () => {});
+  const allowed = new Set<string>();
+  const session = bindGateway(
+    client,
+    async () => true,
+    async () => {},
+    { allowed, discover, automatic: allowed },
+  );
+  client.emit(Events.ClientReady, client as Client<true>);
+  await session.settled();
+  expect(allowed.has("1")).toBe(true);
+  client.emit(Events.GuildCreate, { ...guild, id: "55" } as never);
+  await session.settled();
+  expect(allowed.has("55")).toBe(true);
+  expect(discover).toHaveBeenCalledTimes(2);
+});

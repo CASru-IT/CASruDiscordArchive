@@ -9,8 +9,8 @@ case "$CHANGE" in
   guilds|discord_token) test -f "/settings/live/bot/$CHANGE" ;;
   *) exit 1 ;;
 esac
-guilds= admin= token=
-if [ "$CHANGE" != discord_token ]; then
+guilds=auto admin= token=
+if [ "$CHANGE" = guilds ]; then
 printf 'Discord サーバー ID (複数はカンマ区切り): '
 IFS= read -r guilds
 fi
@@ -19,7 +19,7 @@ if [ -z "$CHANGE" ]; then
 printf '管理パスワード (16〜256文字): '
 IFS= read -r admin
 fi
-if [ "$CHANGE" != guilds ]; then
+if [ "$CHANGE" = discord_token ]; then
 printf '\\nDiscord Bot トークン: '
 IFS= read -r token
 fi
@@ -28,9 +28,9 @@ printf '%s\\n%s\\n%s\\n' "$guilds" "$admin" "$token" | node -e '
 const fs = require("node:fs");
 const [guilds,admin,token] = fs.readFileSync(0,"utf8").split("\\n");
 const change=process.env.CHANGE;
-if ((change!=="discord_token" && !guilds.split(",").every(x=>/^[1-9][0-9]{0,19}$/.test(x) && BigInt(x)<=18446744073709551615n))
+if ((change==="guilds" && !guilds.split(",").every(x=>/^[1-9][0-9]{0,19}$/.test(x) && BigInt(x)<=18446744073709551615n))
     || (!change && (admin.trim()!==admin || admin.length<16 || admin.length>256))
-    || (change!=="guilds" && (!token || /\\s/.test(token)))){
+    || (change==="discord_token" && (!token || /\\s/.test(token)))){
   console.error("入力が不正です。ID、パスワードの長さ、空白を確認してください。"); process.exit(1);
 }
 const root=fs.mkdtempSync("/settings/tmp-");

@@ -80,7 +80,7 @@ export function Search({
       : "";
   const previousVersion = useRef(version);
   const [updated, setUpdated] = useState<{
-    key: string;
+    ids: Set<string>;
     marks: Awaited<ReturnType<typeof api.vectorMarks>>;
   }>();
   useEffect(() => {
@@ -99,10 +99,10 @@ export function Search({
         if (stopped) return;
       }
       previousVersion.current = version;
-      setUpdated({ key, marks });
+      setUpdated({ ids: new Set(ids), marks });
     }
     void update().catch(() => {
-      if (!stopped) setUpdated({ key, marks: {} });
+      if (!stopped) setUpdated({ ids: new Set(key.split(",")), marks: {} });
     });
     return () => {
       stopped = true;
@@ -600,10 +600,9 @@ export function Search({
               return (
                 <div key={hit.id} data-result={group ? hit.id : undefined} className="result-run">
                   {members.map((original, i) => {
-                    const member =
-                      updated?.key === key
-                        ? { ...original, vectorMark: updated.marks[original.id] }
-                        : original;
+                    const member = updated?.ids.has(original.id)
+                      ? { ...original, vectorMark: updated.marks[original.id] }
+                      : original;
                     const before = i === 0 ? last : members[i - 1];
                     const changedPlace =
                       !before ||

@@ -110,7 +110,7 @@ function App() {
   }
   const servers = guilds && (
     <Servers
-      fail={node ? fail : undefined}
+      fail={fail}
       guilds={guilds ?? []}
       active={guild}
       select={(g) => navigate(g, firstChannel(g))}
@@ -119,7 +119,7 @@ function App() {
   if (!guild || !node)
     return (
       <div className="empty-workspace">
-        {servers}
+        <ToastRegion location={selected}>{servers}</ToastRegion>
         <main className="loading">
           {error ||
             (guild ? `${guild.name} にはチャンネルがありません` : "検出済みのサーバーがありません")}

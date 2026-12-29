@@ -1115,6 +1115,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-casru": "1";
+                    "x-casru-content"?: "1";
                 };
                 path?: never;
                 cookie?: never;
@@ -1159,7 +1160,7 @@ export interface paths {
                                 replyIds: string[];
                                 attachmentId?: string;
                             }[];
-                            hits: {
+                            hits: ({
                                 id: string;
                                 guildId: string;
                                 channelId: string;
@@ -1180,7 +1181,12 @@ export interface paths {
                                     name: string;
                                     size: number;
                                 }[];
-                            }[];
+                            } | {
+                                id: string;
+                                guildId: string;
+                                channelId: string;
+                            })[];
+                            count?: number;
                             nextCursor: string | null;
                             indexPending: boolean;
                         };
@@ -2771,6 +2777,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-casru": "1";
+                    "x-casru-execute"?: "1";
                 };
                 path: {
                     guildId: string;
@@ -2790,6 +2797,13 @@ export interface paths {
                         "application/json": {
                             blocked: boolean;
                             pending: number;
+                        } | {
+                            guildId: string;
+                            channelId: string;
+                            messageId: string;
+                            prevent: boolean;
+                            /** @enum {boolean} */
+                            execute: false;
                         };
                     };
                 };
@@ -3154,6 +3168,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-casru": "1";
+                    "x-casru-execute"?: "1";
                 };
                 path: {
                     guildId: string;
@@ -3173,6 +3188,13 @@ export interface paths {
                         "application/json": {
                             blocked: boolean;
                             pending: number;
+                        } | {
+                            guildId: string;
+                            channelId: string;
+                            messageId: string;
+                            prevent: boolean;
+                            /** @enum {boolean} */
+                            execute: false;
                         };
                     };
                 };
@@ -3417,6 +3439,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-casru": "1";
+                    "x-casru-export": "1";
                 };
                 path?: never;
                 cookie?: never;

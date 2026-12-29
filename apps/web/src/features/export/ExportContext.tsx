@@ -1,6 +1,7 @@
 import type { Guild } from "@casru/api-client";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { ApiError } from "../../client";
+import { Dialog } from "../../components/Dialog";
 import { useBackfill } from "../backfill/Backfill";
 import type { ArchiveSink } from "./download";
 import { readManifest } from "./manifest";
@@ -56,7 +57,14 @@ function useController(
       invalidate();
     };
   }, [exporter, register]);
-  async function startExport() {
+  const [confirmation, setConfirmation] = useState<symbol>();
+  function startExport() {
+    const ticket = exporter.beginPicking();
+    if (ticket) setConfirmation(ticket);
+  }
+  async function save(ticket: symbol) {
+    if (!exporter.isPicking(ticket)) return;
+    setConfirmation(undefined);
     const picker = (
       window as unknown as {
         showSaveFilePicker?: (
@@ -65,11 +73,11 @@ function useController(
       }
     ).showSaveFilePicker;
     if (!picker) {
+      exporter.cancelPicking(ticket);
       fail(new Error("このブラウザーでは保存先を選べません"));
       return;
     }
-    const ticket = exporter.beginPicking();
-    if (!ticket) return;
+
     try {
       const handle = await picker.call(window, {
         suggestedName: "archive.zip",
@@ -86,7 +94,7 @@ function useController(
       exporter.cancelPicking(ticket);
     }
   }
-  return { exportMode, setExportMode, exporter, startExport };
+  return { exportMode, setExportMode, exporter, startExport, confirmation, save };
 }
 const Context = createContext<ReturnType<typeof useController> | null>(null);
 export function ExportProvider({
@@ -101,7 +109,33 @@ export function ExportProvider({
   register: (invalidate: (() => void) | null) => void;
 }) {
   const value = useController(guilds, fail, register);
-  return <Context.Provider value={value}>{children}</Context.Provider>;
+  const { exporter, confirmation, save } = value;
+  return (
+    <Context.Provider value={value}>
+      {children}
+      {confirmation && exporter.isPicking(confirmation) && (
+        <Dialog
+          title="ZIPを保存しますか？"
+          dismiss={() => exporter.cancelPicking(confirmation)}
+          cancel="キャンセル"
+          action={
+            <button className="primary" type="button" onClick={() => void save(confirmation)}>
+              保存先を選ぶ
+            </button>
+          }
+        >
+          <p>
+            {exporter.snapshot().source === "search" ? "検索結果の全ページ" : "選択した場所の投稿"}
+            を書き出します。
+          </p>
+          <p>
+            個人情報や削除済みの投稿を含む場合があります。後で記録を消しても ZIP
+            には残ります。許可された人だけが読める場所に保存してください。
+          </p>
+        </Dialog>
+      )}
+    </Context.Provider>
+  );
 }
 export function useExport() {
   const value = useContext(Context);

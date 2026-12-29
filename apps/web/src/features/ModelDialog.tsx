@@ -1,10 +1,11 @@
-import { ArrowLeft, Cpu, History as HistoryIcon, Paperclip } from "lucide-react";
+import { ArrowLeft, Cpu, FileText, History as HistoryIcon, Paperclip } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../client";
 import { CrossfadeText } from "../components/CrossfadeText";
 import { Dialog } from "../components/Dialog";
 import { useToast } from "../components/Toast";
+import { NoticeTemplates } from "./NoticeTemplates";
 import { type Fail, useDialogTask } from "./useDialogTask";
 
 type View = Awaited<ReturnType<typeof api.models>>;
@@ -134,6 +135,7 @@ export function ModelDialog({
   const [page, setPage] = useState("policy");
   const history = page === "history";
   const policy = page === "policy";
+  const notices = page === "notices";
 
   const [historyVersion, setHistoryVersion] = useState(0);
   const [previous, setPrevious] = useState("");
@@ -221,12 +223,12 @@ export function ModelDialog({
       action={
         <div className="pref-actions">
           <div inert={!policy}>{action}</div>
-          <div inert={policy || history}>
+          <div inert={policy || notices || history}>
             <button
               type="button"
               className="primary model-submit"
-              inert={history}
-              aria-hidden={history}
+              inert={history || notices}
+              aria-hidden={history || notices}
               disabled={busy || !view || (review ? !confirmed || !password : !ready)}
               onClick={review ? apply : test}
             >
@@ -251,6 +253,7 @@ export function ModelDialog({
             { id: "policy", name: "添付の保存", icon: Paperclip },
             { id: "models", name: "モデルAPI", icon: Cpu },
             { id: "history", name: "操作履歴", icon: HistoryIcon },
+            { id: "notices", name: "周知のひな形", icon: FileText },
           ].map(({ id, name, icon: Icon }) => (
             <button
               key={id}
@@ -278,11 +281,13 @@ export function ModelDialog({
               <CrossfadeText>
                 {policy
                   ? "添付の保存設定"
-                  : history
-                    ? "モデルAPI の操作履歴"
-                    : review
-                      ? "変更内容の確認"
-                      : "モデルAPI"}
+                  : notices
+                    ? "周知のひな形"
+                    : history
+                      ? "モデルAPI の操作履歴"
+                      : review
+                        ? "変更内容の確認"
+                        : "モデルAPI"}
               </CrossfadeText>
             </h3>
             <button type="button" inert={!review} disabled={busy} className="quiet" onClick={reset}>
@@ -293,6 +298,9 @@ export function ModelDialog({
           <div className="model-stack">
             <div className="model-page scroll pref-policy" inert={!policy}>
               {children}
+            </div>
+            <div className="model-page scroll" inert={!notices}>
+              <NoticeTemplates />
             </div>
             <div className="model-page scroll" inert={!history}>
               <History key={historyVersion} active={history} fail={fail} />
@@ -335,7 +343,7 @@ export function ModelDialog({
                 </label>
               </section>
             </div>
-            <div className="model-page scroll" inert={policy || history || !!review}>
+            <div className="model-page scroll" inert={policy || notices || history || !!review}>
               {view ? (
                 <section>
                   <p>

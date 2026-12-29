@@ -45,6 +45,7 @@ try {
           cookie,
           origin: url,
           "x-casru": "1",
+          ...(route === "/exports" ? { "x-casru-export": "1" } : {}),
           ...(body ? { "content-type": "application/json" } : {}),
         },
         method: route === guild ? "PUT" : body || route.endsWith("/simulate") ? "POST" : "GET",

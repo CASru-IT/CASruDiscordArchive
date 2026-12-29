@@ -450,7 +450,10 @@ export async function buildApp(runtime?: Runtime) {
     {
       bodyLimit: 1048576,
       schema: {
-        headers: writeHeaders,
+        headers: t.Object({
+          ...writeHeaders.properties,
+          "x-casru-content": t.Optional(t.Literal("1")),
+        }),
         body: t.Object({
           scope: t.Object({
             selection: t.Array(
@@ -469,23 +472,27 @@ export async function buildApp(runtime?: Runtime) {
             ok: t.Literal(true),
             groups: t.Optional(t.Array(vectorGroup)),
             hits: t.Array(
-              t.Object({
-                id: t.String(),
-                guildId: t.String(),
-                channelId: t.String(),
-                author: t.String(),
-                avatar: t.Optional(t.Union([t.String(), t.Null()])),
-                content: t.String(),
-                createdAt: t.String({ format: "date-time" }),
-                deletedAt: t.Union([t.String({ format: "date-time" }), t.Null()]),
-                edited: t.Boolean(),
-                vectorMark,
-                neighbors: t.Optional(t.Array(t.String())),
-                files: t.Optional(
-                  t.Array(t.Object({ id: t.String(), name: t.String(), size: t.Number() })),
-                ),
-              }),
+              t.Union([
+                t.Object({
+                  id: t.String(),
+                  guildId: t.String(),
+                  channelId: t.String(),
+                  author: t.String(),
+                  avatar: t.Optional(t.Union([t.String(), t.Null()])),
+                  content: t.String(),
+                  createdAt: t.String({ format: "date-time" }),
+                  deletedAt: t.Union([t.String({ format: "date-time" }), t.Null()]),
+                  edited: t.Boolean(),
+                  vectorMark,
+                  neighbors: t.Optional(t.Array(t.String())),
+                  files: t.Optional(
+                    t.Array(t.Object({ id: t.String(), name: t.String(), size: t.Number() })),
+                  ),
+                }),
+                t.Object({ id: t.String(), guildId: t.String(), channelId: t.String() }),
+              ]),
             ),
+            count: t.Optional(t.Integer()),
             nextCursor: t.Union([t.String(), t.Null()]),
             indexPending: t.Boolean(),
           }),
@@ -516,6 +523,17 @@ export async function buildApp(runtime?: Runtime) {
           : await getRuntime().searchPosts(criteria, cursor);
         if (!result.ok)
           return reply.code(searchFailureStatus(result)).send(searchFailureBody(result));
+        if (req.headers["x-casru-content"] !== "1") {
+          const { nextCursor, indexPending, hits } = result;
+          if (context && (await erasureCount()) !== before) return unavailable();
+          return {
+            ok: true as const,
+            nextCursor,
+            indexPending,
+            count: hits.length,
+            hits: hits.map(({ id, guildId, channelId }) => ({ id, guildId, channelId })),
+          };
+        }
         if (!context || !result.hits.length) return result;
         const ids = result.hits.map((hit) => hit.id);
         const anchor = cursor ? anchorId : undefined;
@@ -835,8 +853,18 @@ export async function buildApp(runtime?: Runtime) {
   );
   const eraseSchema = {
     params: messagePath,
-    headers: writeHeaders,
-    response: { 200: erased, 404: ok, ...authErrors },
+    headers: t.Object({
+      ...writeHeaders.properties,
+      "x-casru-execute": t.Optional(t.Literal("1")),
+    }),
+    response: {
+      200: t.Union([
+        erased,
+        t.Object({ ...messagePath.properties, prevent: t.Boolean(), execute: t.Literal(false) }),
+      ]),
+      404: ok,
+      ...authErrors,
+    },
   };
   const messageRoute = `${nodeRoute}/messages/:messageId`;
   for (const [method, url, prevent] of [
@@ -849,6 +877,8 @@ export async function buildApp(runtime?: Runtime) {
       schema: eraseSchema,
       handler: async (req, reply) => {
         const { guildId, channelId, messageId } = req.params;
+        if (req.headers["x-casru-execute"] !== "1")
+          return { guildId, channelId, messageId, prevent, execute: false as const };
         const result = await getRuntime().erase(guildId, channelId, messageId, prevent);
         if (!result) return reply.code(404).send({ ok: false });
         return result;
@@ -904,7 +934,7 @@ export async function buildApp(runtime?: Runtime) {
     {
       bodyLimit: 1024 * 1024,
       schema: {
-        headers: writeHeaders,
+        headers: t.Object({ ...writeHeaders.properties, "x-casru-export": t.Literal("1") }),
         body: exportRequest,
         response: {
           200: t.Unsafe<Readable>({

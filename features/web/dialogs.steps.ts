@@ -112,9 +112,11 @@ Then("一覧の応答待ちに消えた投稿の履歴を開くと、新着だ�
   const endpoint = `${demo.url}/api/guilds/1/channels/111/messages/${demo.messageId}`;
   try {
     await expect(history(page)).toBeEnabled();
-    expect((await page.request.delete(endpoint, { headers: { "x-casru": "1" } })).status()).toBe(
-      200,
-    );
+    expect(
+      (
+        await page.request.delete(endpoint, { headers: { "x-casru": "1", "x-casru-execute": "1" } })
+      ).status(),
+    ).toBe(200);
     await history(page).click();
     await expect(page.getByRole("article")).toHaveCount(0);
   } finally {

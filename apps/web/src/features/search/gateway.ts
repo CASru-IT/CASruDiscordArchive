@@ -58,7 +58,7 @@ export async function searchGateway(request: SearchRequest): Promise<SearchOutco
   try {
     const response = await fetch("/api/search", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-casru": "1" },
+      headers: { "content-type": "application/json", "x-casru": "1", "x-casru-content": "1" },
       body: JSON.stringify({
         scope: { selection: criteria.selection, includeThreads: criteria.includeThreads },
         condition: criteria.condition,
@@ -91,7 +91,11 @@ export async function searchGateway(request: SearchRequest): Promise<SearchOutco
     if (!response.ok) return { status: "unavailable" };
     const data =
       (await response.json()) as paths["/api/search"]["post"]["responses"][200]["content"]["application/json"];
-    const posts = data.hits.map(({ content, ...hit }) => ({ ...hit, snippet: content }));
+    const posts = data.hits.map((row) => {
+      if (!("content" in row)) throw Error();
+      const { content, ...hit } = row;
+      return { ...hit, snippet: content };
+    });
     const byId = new Map(posts.map((p) => [p.id, p]));
     if (criteria.vector && !data.groups) throw Error();
     const hits =

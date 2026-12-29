@@ -12,7 +12,7 @@ export function createExportGateway({ fetcher = fetch, open, readManifest }: Opt
     try {
       const response = await fetcher("/api/exports", {
         method: "POST",
-        headers: { "content-type": "application/json", "x-casru": "1" },
+        headers: { "content-type": "application/json", "x-casru": "1", "x-casru-export": "1" },
         body: JSON.stringify(
           request.kind === "places"
             ? { mode: "hierarchy", selection: request.selection }

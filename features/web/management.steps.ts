@@ -191,7 +191,7 @@ When("その投稿への返信も表示してから別の管理者が元の投�
   await expect(button(page, "返信元を表示")).toBeVisible();
   const response = await page.request.delete(
     `${demo.url}/api/guilds/1/channels/111/messages/${id}`,
-    { headers: { "x-casru": "1" } },
+    { headers: { "x-casru": "1", "x-casru-execute": "1" } },
   );
   expect(response.status()).toBe(200);
 });

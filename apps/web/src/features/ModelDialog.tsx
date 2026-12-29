@@ -379,7 +379,7 @@ export function ModelDialog({
                   );
                 })}
                 {view.targets.length > 0 && (
-                  <fieldset>
+                  <fieldset disabled={busy}>
                     <label>
                       <input
                         type="checkbox"

@@ -215,7 +215,7 @@ export function managedGeneration(
             purpose,
             url,
             model: t.model.trim(),
-            version: reset ? randomBytes(16).toString("hex") : (old?.version ?? "1"),
+            version: !reset && old ? old.version : randomBytes(16).toString("hex"),
             dimensions: 0,
             key,
           });

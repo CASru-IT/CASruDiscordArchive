@@ -1,4 +1,5 @@
 import { expect } from "@playwright/test";
+import { GenerationError } from "../../packages/search/src/adapters/generation/index.js";
 import * as search from "../../packages/search/src/index.js";
 import { Then } from "../fixtures.ts";
 
@@ -59,6 +60,7 @@ function setup(units: ReturnType<typeof talk>[]) {
       },
     },
     candidateIds: async () => units.map((u) => u.id),
+    erasureCount: async () => BigInt(removed.size),
     candidates: async (_place: search.SearchPlace, _space: unknown, ids?: string[]) =>
       units.filter((u) => (!ids || ids.includes(u.id)) && !removed.has(u.id)),
     scores: async () => new Map(units.map((u, i) => [u.id, 1 / (i + 1)])),
@@ -72,6 +74,22 @@ function setup(units: ReturnType<typeof talk>[]) {
   };
   return { run, hits, ports, sent, removed };
 }
+Then("後続の照合中に先頭の会話を消去すると本文を返さない", async () => {
+  const { ports, run, removed } = setup(range(1, 501).map((i) => talk(String(i), [i])));
+  const read = ports.candidates;
+  ports.candidates = async (p, s, ids) => {
+    if (ids?.includes("501")) removed.add("1");
+    return read(p, s, ids);
+  };
+  expect(await run({ limit: 1 })).toEqual({ ok: false, code: "unavailable" });
+});
+Then("検索語の生成が時間切れなら時間切れを返す", async () => {
+  const { ports, run } = setup([]);
+  ports.model.query = async () => {
+    throw new GenerationError("timeout");
+  };
+  expect(await run()).toEqual({ ok: false, code: "timeout" });
+});
 Then("101位の重なる会話で両端を補い、上位2件だけを日時順にできる", async () => {
   const { hits } = setup([
     talk("A", range(1)),

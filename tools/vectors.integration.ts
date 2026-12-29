@@ -128,6 +128,7 @@ try {
           query: async () => [1, 0, 0],
         },
         candidateIds: store.candidateIds,
+        erasureCount: store.erasureCount,
         candidates: store.candidates,
         scores: (space, query, ids, deadline) =>
           index.vectorScores(base, space, query, ids, deadline),
@@ -172,7 +173,9 @@ try {
   assert((await results("image"))[0]?.posts[0]?.deletedAt);
   assert.equal((await store.ready(place, image))[0]?.caption, "合成画像の説明");
   assert((await store.sources(place))[0]?.deletedAt);
+  const beforeErase = await store.erasureCount();
   await erase(db, disk, place.guildId, place.channelId, a.id, false);
+  assert.equal(await store.erasureCount(), beforeErase + 1n);
   assert.deepEqual(
     (await results("conversation")).map((h) => h.id),
     [unrelated.id],

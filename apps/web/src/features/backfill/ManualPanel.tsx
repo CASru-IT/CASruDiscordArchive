@@ -1,11 +1,12 @@
-import { ArrowDownToLine, RotateCw } from "lucide-react";
-import { useRef } from "react";
+import { ArrowDownToLine, ChevronRight, RotateCw } from "lucide-react";
+import { useRef, useState } from "react";
 import { CrossfadeText } from "../../components/CrossfadeText";
+import { useDialog } from "../../components/Dialog";
 import { LoadStatus } from "../../components/LoadStatus";
 import { RadioChoice } from "../../components/RadioChoice";
 import { TextField } from "../../components/TextField";
 import { useBackfill } from "./Backfill";
-import { GapReport, JobReport } from "./Reports";
+import { GapReport, JobReport, ReportDialog } from "./Reports";
 
 export function ManualPanel() {
   const { manual, summary, draft, edit, busy, canSend, error, run, progress } = useBackfill();
@@ -13,6 +14,12 @@ export function ManualPanel() {
   const { limited, count, retry } = draft;
   const { total, allowed } = summary;
   const { ready, jobs, problem, gaps } = progress;
+  const dialog = useDialog<"取得履歴">();
+  const gapDialog = useDialog<"取得が途切れた可能性">();
+  const [selectedGap, setSelectedGap] = useState(false);
+  const attention = jobs.filter(
+    (job) => job.state === "interrupted" || job.state === "partial",
+  ).length;
   const submitting = busy === "new";
   const label = submitting ? "送信中…" : retry ? "再送する" : "取得を開始";
   const status = problem
@@ -99,9 +106,16 @@ export function ManualPanel() {
       </section>
       <section className="reports">
         <div className="report-heading">
-          <h3>
+          <button
+            type="button"
+            className="vector-disclosure"
+            aria-label="取得履歴"
+            aria-haspopup="dialog"
+            onClick={() => dialog.open("取得履歴")}
+          >
+            <ChevronRight size={15} />
             <LoadStatus loading="進捗を確認中…" result={status} />
-          </h3>
+          </button>
           <button
             type="button"
             className="subtle"
@@ -111,31 +125,81 @@ export function ManualPanel() {
             <RotateCw size={14} />
           </button>
         </div>
-        {jobs.map((job, index) => (
-          <JobReport job={job} key={job.id} first={index === 0} />
-        ))}
+        <div className="fold" aria-hidden={!attention}>
+          <div>
+            <small className="vector-attention">
+              <CrossfadeText>{attention ? "中断・部分完了 " + attention + "件" : ""}</CrossfadeText>
+            </small>
+          </div>
+        </div>
+        {dialog.action && (
+          <ReportDialog
+            key={dialog.key}
+            title="取得履歴"
+            dismiss={dialog.dismiss}
+            count={jobs.length}
+          >
+            {(limit) =>
+              jobs.length ? (
+                jobs
+                  .slice(0, limit)
+                  .map((job, index) => <JobReport job={job} key={job.id} first={index === 0} />)
+              ) : (
+                <p>{status ?? "進捗を確認中…"}</p>
+              )
+            }
+          </ReportDialog>
+        )}
       </section>
       <div className="fold" aria-hidden={!gaps.length} inert={!gaps.length}>
         <div>
           <section className="reports">
-            <h3>取得が途切れた可能性</h3>
-            {gaps.map((gap) => (
-              <GapReport
-                key={gap.from}
-                gap={gap}
-                select={() => {
-                  edit({
-                    selection: gap.places.map((p) => ({ guildId: p.guildId, nodeId: p.channelId })),
-                  });
-                  panel.current?.scrollTo({
-                    top: 0,
-                    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
-                      ? "instant"
-                      : "smooth",
-                  });
-                }}
-              />
-            ))}
+            <button
+              type="button"
+              className="vector-disclosure"
+              aria-haspopup="dialog"
+              aria-label="取得が途切れた可能性"
+              onClick={() => {
+                setSelectedGap(false);
+                gapDialog.open("取得が途切れた可能性");
+              }}
+            >
+              <ChevronRight size={15} />
+              <CrossfadeText>{`取得が途切れた可能性 · ${gaps.length}件`}</CrossfadeText>
+            </button>
+            {gapDialog.action && (
+              <ReportDialog
+                key={gapDialog.key}
+                title={gapDialog.action}
+                dismiss={gapDialog.dismiss}
+                count={gaps.length}
+                done={selectedGap || !gaps.length}
+              >
+                {(limit) =>
+                  gaps.slice(0, limit).map((gap) => (
+                    <GapReport
+                      key={gap.from}
+                      gap={gap}
+                      select={() => {
+                        edit({
+                          selection: gap.places.map((p) => ({
+                            guildId: p.guildId,
+                            nodeId: p.channelId,
+                          })),
+                        });
+                        setSelectedGap(true);
+                        panel.current?.scrollTo({
+                          top: 0,
+                          behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+                            ? "instant"
+                            : "smooth",
+                        });
+                      }}
+                    />
+                  ))
+                }
+              </ReportDialog>
+            )}
           </section>
         </div>
       </div>

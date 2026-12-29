@@ -3,10 +3,7 @@
   border-left: 1px solid var(--line);
   transition: opacity var(--panel);
 }
-.settings[inert] {
-  opacity: 0;
-  pointer-events: none;
-}
+
 .settings section {
   padding: 22px 19px;
   border-bottom: 1px solid var(--line);

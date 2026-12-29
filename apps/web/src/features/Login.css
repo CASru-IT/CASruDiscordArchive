@@ -90,3 +90,66 @@
     transition: none;
   }
 }
+
+.startup {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 16px;
+  pointer-events: none;
+  color: #eee;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.startup span {
+  color: var(--muted);
+  font-weight: 400;
+}
+.startup-track {
+  width: 144px;
+  height: 2px;
+  margin-top: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--line);
+}
+.startup-track::before {
+  content: "";
+  display: block;
+  height: 100%;
+  width: 50%;
+  background: linear-gradient(90deg, transparent, #eee, transparent);
+}
+#root:not(:empty) + .startup {
+  opacity: 0;
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #root:empty + .startup {
+    transition: opacity var(--swap) 120ms;
+    @starting-style {
+      opacity: 0;
+    }
+  }
+  #root:not(:empty) + .startup {
+    transition:
+      opacity var(--swap),
+      visibility 0s linear 160ms;
+  }
+  .startup-track::before {
+    animation: loading-sweep 1.2s ease-in-out infinite;
+  }
+  #root:not(:empty) + .startup .startup-track::before {
+    animation-play-state: paused;
+  }
+  @keyframes loading-sweep {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(200%);
+    }
+  }
+}

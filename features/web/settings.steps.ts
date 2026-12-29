@@ -9,7 +9,12 @@ export const choose = (page: Page, name: string) =>
     .getByRole("navigation", { name: "チャンネル" })
     .getByRole("button", { name, exact: true })
     .click();
-export const settings = (page: Page) => page.getByRole("complementary", { name: "保存設定" });
+export const settings = (page: Page) =>
+  page
+    .getByRole("complementary", { name: "インスペクタ" })
+    .locator(
+      ".tab-page:not([inert]) .management-pane:not([inert]), .management-pane.export:not([inert])",
+    );
 Given("管理者が幅1024pxの画面からログインする", async ({ page, demo }) => {
   await recordNotices(page);
   await open(page, () => page.goto(demo.url));
@@ -19,12 +24,15 @@ Given("管理者が幅1024pxの画面からログインする", async ({ page, d
   expect(page.viewportSize()?.width).toBe(1024);
   await expect(settings(page)).toBeInViewport();
   await expect(toggle(page)).toBeInViewport();
-  await expect(page.getByRole("button", { name: "添付の保存設定" })).toBeInViewport();
+  await expect(page.getByRole("button", { name: "共通設定" })).toBeInViewport();
 });
 Given("4つのサーバーがあり新着保存はまだ無効である", async ({ page }) => {
-  await expect(page.getByRole("navigation", { name: "サーバー" }).getByRole("button")).toHaveCount(
-    4,
-  );
+  await expect(
+    page
+      .getByRole("navigation", { name: "サーバー" })
+      .getByRole("button")
+      .and(page.locator("[aria-current]")),
+  ).toHaveCount(4);
   await expect(toggle(page)).not.toBeChecked();
 });
 When("「運営」を除外して「議事録」だけを例外にする", async ({ page }) => {

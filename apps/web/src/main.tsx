@@ -2,6 +2,8 @@ import type { Channel, Guild } from "@casru/api-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ApiError, api } from "./client";
+import { CrossfadeText } from "./components/CrossfadeText";
+import { stopSwitch, switchView } from "./components/switchView";
 import { ToastRegion } from "./components/Toast";
 import { BackfillProvider } from "./features/backfill/Backfill";
 import { ExportProvider } from "./features/export/ExportContext";
@@ -20,7 +22,6 @@ function App() {
   }, []);
   const [guilds, setGuilds] = useState<Guild[] | null>();
   const [selected, setSelected] = useState(() => location.hash.slice(1));
-  const [open, setOpen] = useState(true);
   const [busy, setBusy] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
@@ -28,6 +29,7 @@ function App() {
   const [session] = useState(createRequestScope);
   const [guildRequests] = useState(createRequestScope);
   const endSession = useCallback(() => {
+    stopSwitch();
     exportInvalidation.current?.();
     session.invalidate();
     setBusy(false);
@@ -78,12 +80,7 @@ function App() {
       if (active()) setBusy(false);
     }
   }
-  if (guilds === undefined && !error)
-    return (
-      <main className="loading" aria-busy="true">
-        読み込み中…
-      </main>
-    );
+  if (guilds === undefined && !error) return null;
   if (guilds === null)
     return (
       <Login
@@ -111,7 +108,12 @@ function App() {
     }
   }
   const servers = guild && (
-    <Servers guilds={guilds ?? []} active={guild} select={(g) => select(g, firstChannel(g))} />
+    <Servers
+      fail={node ? fail : undefined}
+      guilds={guilds ?? []}
+      active={guild}
+      select={(g) => navigate(g, firstChannel(g))}
+    />
   );
   if (!guild || !node)
     return (
@@ -131,23 +133,26 @@ function App() {
         </main>
       </div>
     );
+  function navigate(g: Guild, n: Channel | undefined) {
+    if (guild?.id !== g.id || node?.id !== n?.id)
+      switchView(guild?.id === g.id ? "channel" : "server", () => select(g, n));
+    else stopSwitch();
+  }
   function select(g: Guild, n: Channel | undefined) {
     const path = `${g.id}/${n?.id ?? ""}`;
     history.replaceState(null, "", `#${path}`);
     setSelected(path);
-    if (n?.kind === "category") setOpen(true);
   }
   return (
     <ToastRegion location={selected}>
-      <BackfillProvider guilds={guilds ?? []} open={open} fail={fail} refresh={refresh}>
+      <BackfillProvider guilds={guilds ?? []} fail={fail} refresh={refresh}>
         <ExportProvider guilds={guilds ?? []} fail={fail} register={registerExport}>
-          <div className="workspace enter" data-panel={open}>
+          <div className="workspace enter">
             {servers}
             <Channels
-              open={open}
               guild={guild}
               selected={node}
-              select={(n) => select(guild, n)}
+              select={(n) => navigate(guild, n)}
               logout={logout}
             />
             <Timeline
@@ -156,28 +161,27 @@ function App() {
               onUnauthorized={endSession}
               guild={guild}
               node={node}
-              open={open}
-              toggle={() => setOpen(!open)}
               fail={fail}
             />
             <Settings
-              fail={fail}
               guild={guild}
               node={node}
-              open={open}
               busy={busy}
-              close={() => setOpen(false)}
               enable={(enabled) => apply(() => api.enable(guild.id, enabled))}
               change={(rule) => apply(() => api.rule(guild.id, node.id, rule))}
             />
-            {error && (
-              <div className="toast" role="alert">
-                {error}
-                <button type="button" onClick={() => refresh().catch(fail)}>
-                  再読み込み
-                </button>
-              </div>
-            )}
+            <div
+              className="toast"
+              role={error ? "alert" : undefined}
+              data-leaving={!error}
+              inert={!error}
+              aria-hidden={!error}
+            >
+              <CrossfadeText>{error}</CrossfadeText>
+              <button type="button" onClick={() => refresh().catch(fail)}>
+                再読み込み
+              </button>
+            </div>
           </div>
         </ExportProvider>
       </BackfillProvider>

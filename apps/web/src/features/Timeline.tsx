@@ -1,5 +1,5 @@
 import type { Channel, Erasure, Guild, Message } from "@casru/api-client";
-import { History, PanelRight, Trash2 } from "lucide-react";
+import { History, Trash2 } from "lucide-react";
 import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { CrossfadeText } from "../components/CrossfadeText";
 import { useDialog } from "../components/Dialog";
@@ -24,21 +24,10 @@ type Props = {
   onUnauthorized: () => void;
   guild: Guild;
   node: Channel;
-  open: boolean;
-  toggle: () => void;
   fail: (error: unknown) => void;
 };
 
-export function Timeline({
-  guilds,
-  select,
-  onUnauthorized,
-  guild,
-  node,
-  open,
-  toggle,
-  fail,
-}: Props) {
+export function Timeline({ guilds, select, onUnauthorized, guild, node, fail }: Props) {
   const [showResults, setShowResults] = useState(false);
   const [target, setTarget] = useState<{ guildId: string; channelId: string; id: string }>();
   const highlight =
@@ -112,6 +101,7 @@ export function Timeline({
     restoreFocus.current = false;
     if (rows) conversation.current?.focus({ preventScroll: true });
   }, [rows]);
+  const loading = !rows && !retry && node.kind !== "category";
   const summary =
     node.kind === "category"
       ? "カテゴリの保存設定は、配下のチャンネルに引き継がれます。"
@@ -125,20 +115,8 @@ export function Timeline({
         <h2 className="truncate">
           <CrossfadeText>{node.name}</CrossfadeText>
         </h2>
-        <button
-          type="button"
-          aria-label="保存設定を切り替える"
-          title="保存設定"
-          aria-expanded={open}
-          onClick={toggle}
-        >
-          <PanelRight size={18} />
-        </button>
       </header>
       <Search
-        openExport={() => {
-          if (!open) toggle();
-        }}
         onModeChange={setShowResults}
         clearHighlight={() => setTarget(undefined)}
         guilds={guilds}
@@ -155,6 +133,7 @@ export function Timeline({
         aria-hidden={showResults}
         className="scroll conversation"
         data-loading-hit={!!highlight && !rows}
+        data-loading-conversation={loading}
         aria-label="メッセージ一覧"
         tabIndex={-1}
       >
@@ -170,7 +149,7 @@ export function Timeline({
             <PageRetry viewport={conversation} retry={retry} />
           </div>
         )}
-        <div ref={list} className="message-list" hidden={!!highlight && !rows}>
+        <div ref={list} className="message-list" hidden={loading || (!!highlight && !rows)}>
           <div className="intro">
             <div className="large-icon">
               <ChannelIcon kind={node.kind} size={28} />
@@ -348,7 +327,10 @@ function useMessageList(
     const count = rows?.length;
     const before = previous.current;
     const height = content.offsetHeight;
-    previous.current = height;
+    previous.current = rows ? height : 0;
+    if (!rows) {
+      for (const animation of content.getAnimations()) animation.cancel();
+    }
     const anchor = first.current;
     const row = content.querySelector<HTMLElement>("article");
     first.current = row ? { node: row, offset: row.offsetTop } : null;
@@ -376,8 +358,12 @@ function useMessageList(
     )
       viewport.scrollTop = viewport.scrollHeight;
     previousCount.current = count ?? 0;
-    if (!before || Math.max(before, height) > viewport.clientHeight || before === height) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!rows || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!before) {
+      content.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160 });
+      return;
+    }
+    if (Math.max(before, height) > viewport.clientHeight || before === height) return;
     const transform = getComputedStyle(content).transform;
     const remaining = transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m42;
     content.animate(

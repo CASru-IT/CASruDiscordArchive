@@ -33,6 +33,7 @@ import { ensureIndex, searchIndex } from "@casru/search/opensearch";
 import { openSimulator } from "@casru/simulator";
 import { hash } from "@node-rs/argon2";
 import { buildApp } from "./app.js";
+import { archiveUsage } from "./archive-usage.js";
 import { createExportService } from "./export-service.js";
 
 const discord = process.env.APP_ENV === "discord";
@@ -40,7 +41,7 @@ if (!discord && !["local", "verify"].includes(process.env.APP_ENV ?? ""))
   throw Error("起動環境が不正です");
 const { sql, db } = connect();
 const password = readFileSync("/run/secrets/admin_password", "utf8").trim();
-// Only the local trial of `pnpm trial:up` asks for a password short enough to type by hand.
+// Only local environments load the short-password override.
 if (password.length < (process.env.TRIAL_PASSWORD === "1" ? 4 : 16))
   throw Error("管理用パスワードを生成してください");
 const passwordHash = await hash(password, {
@@ -92,6 +93,10 @@ const exportPort: ExportPort = {
   zipper,
 };
 const capacity = capacityReader(process.env.CAPACITY_LIMITS);
+const usage = archiveUsage(async () => {
+  const [row] = await sql`select pg_database_size(current_database()) as bytes`;
+  return Number(row?.bytes);
+});
 // A restart or a reconnect may have missed changes, so both count as one.
 const boot = randomUUID();
 let changed = 0;
@@ -105,7 +110,7 @@ const app = await buildApp({
     () => listGuilds(db),
     () => capacity().level === "normal",
   ),
-  capacity,
+  capacity: () => ({ ...capacity(), archiveBytes: usage() }),
   changes: () => `${boot}:${changed}`,
   searchPosts: search.page,
   exportArchive: createExportService({ port: exportPort, search }),

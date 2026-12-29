@@ -1,32 +1,44 @@
 import { randomUUID } from "node:crypto";
 import type { Database, Transaction } from "@casru/db";
 import { type Selection, searchScope } from "@casru/scope";
-import { and, eq, getTableColumns, sql } from "drizzle-orm";
-import { type BuildTarget, vectorUpdates as rules } from "./schema.js";
+import { and, eq, getTableColumns, inArray, sql } from "drizzle-orm";
+import { type BuildTarget, vectorPolicies as policies, vectorUpdates as rules } from "./schema.js";
+import { lockPolicies, vectorPolicies } from "./vector-policies.js";
 
 export function vectorSettings(
   db: Database,
   guilds: () => Promise<Parameters<typeof searchScope>[0]>,
 ) {
   return {
+    ...vectorPolicies(db, guilds),
     async configure({ selection, enabled }: { selection: Selection[]; enabled: boolean }) {
       const { unknown, places } = searchScope(await guilds(), selection);
       if (unknown.length || !places.length) return false;
-      if (enabled)
-        await db.transaction(async (tx) => {
-          for (let i = 0; i < places.length; i += 1000)
+      return db.transaction(async (tx) => {
+        await lockPolicies(tx);
+        if (
+          (
             await tx
-              .insert(rules)
-              .values(places.slice(i, i + 1000))
-              .onConflictDoNothing();
-        });
-      else
-        await db
-          .delete(rules)
-          .where(
-            sql`${rules.channelId} in (select jsonb_array_elements_text(${JSON.stringify(places.map((p) => p.channelId))}::jsonb))`,
-          );
-      return true;
+              .select({ id: policies.guildId })
+              .from(policies)
+              .where(inArray(policies.guildId, [...new Set(places.map((p) => p.guildId))]))
+              .limit(1)
+          ).length
+        )
+          return false;
+        for (let i = 0; i < places.length; i += 1000) {
+          const batch = places.slice(i, i + 1000);
+          if (enabled) await tx.insert(rules).values(batch).onConflictDoNothing();
+          else
+            await tx.delete(rules).where(
+              inArray(
+                rules.channelId,
+                batch.map((p) => p.channelId),
+              ),
+            );
+        }
+        return true;
+      });
     },
     async updates() {
       const rows = await db.select().from(rules).orderBy(rules.channelId);

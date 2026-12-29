@@ -269,7 +269,7 @@ img.emoji-mark {
 .spoiler-media img,
 .spoiler-media video,
 .spoiler-media audio {
-  transition: filter 160ms;
+  transition: filter var(--panel);
 }
 .spoiler-media[data-open="false"] img,
 .spoiler-media[data-open="false"] video,
@@ -283,4 +283,25 @@ img.emoji-mark {
   background: #0006;
   color: #fff;
   font-weight: 700;
+}
+
+@supports (interpolate-size: allow-keywords) {
+  .post details::details-content {
+    interpolate-size: allow-keywords;
+    height: 0;
+    overflow: clip;
+    opacity: 0;
+    transition:
+      height var(--panel),
+      opacity var(--motion),
+      content-visibility var(--panel) allow-discrete;
+  }
+  .post details[open]::details-content {
+    height: auto;
+    opacity: 1;
+  }
+}
+.spoiler-media[data-open="true"] > button {
+  opacity: 0;
+  pointer-events: none;
 }

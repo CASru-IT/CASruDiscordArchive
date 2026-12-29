@@ -227,3 +227,19 @@ export const messages = t.Array(
     extra: t.Union([t.Record(t.String(), t.Unknown()), t.Null()]),
   }),
 );
+
+const vectorRule = t.Union([t.Literal("include"), t.Literal("exclude")]);
+export const vectorPolicyChange = t.Union([
+  t.Object({ guildId: id, enabled: t.Boolean() }, { additionalProperties: false }),
+  t.Object(
+    { guildId: id, nodeId: id, rule: t.Union([vectorRule, t.Literal("inherit")]) },
+    { additionalProperties: false },
+  ),
+]);
+export const vectorPolicies = t.Array(
+  t.Object({
+    guildId: id,
+    enabled: t.Boolean(),
+    overrides: t.Array(t.Object({ nodeId: id, rule: vectorRule })),
+  }),
+);

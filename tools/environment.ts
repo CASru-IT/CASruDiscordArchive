@@ -1,9 +1,18 @@
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  renameSync,
+  rmdirSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { resolve } from "node:path";
 import { markIncomplete, noteKill } from "./coverage-record.ts";
 
+export const localAdminPassword = "0000";
 const root = process.cwd();
 const workspace = createHash("sha256").update(root).digest("hex").slice(0, 10);
 export function command(program: string, ...args: string[]) {
@@ -22,21 +31,77 @@ export function environment(id: string) {
   const image = `${project}:local`;
   const secret = resolve(dir, "db_password");
   const adminSecret = resolve(dir, "admin_password");
+  const interactive = id === "dev" || id.startsWith("pr-");
   // Disposable environments only: collect which code the scenarios reach.
   const coverage = id.startsWith("verify-") ? process.env.GHERKIN_COVERAGE : undefined;
   if (coverage) {
     mkdirSync(coverage, { recursive: true });
     chmodSync(coverage, 0o777);
   }
-  const files = ["compose.yaml", ...(coverage ? ["compose.coverage.yaml"] : [])];
+  const files = [
+    "compose.yaml",
+    ...(interactive ? ["compose.trial.yaml"] : []),
+    ...(coverage ? ["compose.coverage.yaml"] : []),
+  ];
+  // Containers keep the folder they were created with and write their record there when they stop.
+  // A scenario names its own, so that each record says which feature ran the code.
+  let records = coverage;
+  const recordInto = (base: string) => {
+    const dir = process.env.GHERKIN_RECORD ?? base;
+    mkdirSync(dir, { recursive: true });
+    chmodSync(dir, 0o777);
+    return dir;
+  };
   let searchUrl = "";
   let activeImage = image;
   // Call this after killing a measured process by any other means than compose kill.
   const lost = () => {
-    if (coverage) noteKill(coverage);
+    if (records) noteKill(records);
+  };
+  // Containers whose missing record is already noted, until they start again.
+  const dead = new Set<string>();
+  const measured = (args: string[]) => {
+    const named = args.filter((arg, i) => !arg.startsWith("-") && args[i - 1] !== "--timeout");
+    return ["api", "bot"].filter((service) => !named.length || named.includes(service));
+  };
+  // A process that does not exit in time is killed and writes no record. Its exit code is
+  // only there while the stopped container is, so stop first and look before going on.
+  const noteTimeout = ([action, ...args]: string[]) => {
+    const stops = ["stop", "restart", "down"].includes(action ?? "");
+    if (!stops && !(action === "rm" && args.includes("--stop"))) return;
+    const services = measured(args).filter((service) => !dead.has(service));
+    if (!services.length) return;
+    const at = args.indexOf("--timeout");
+    try {
+      docker("stop", ...(at < 0 ? [] : args.slice(at, at + 2)), ...services);
+      const states = docker("ps", "-a", "--format", "{{.Service}} {{.ExitCode}}", ...services);
+      for (const service of services)
+        if (states.split("\n").includes(`${service} 137`)) {
+          dead.add(service);
+          lost();
+        }
+    } catch {
+      markIncomplete(records ?? coverage ?? "");
+    }
   };
   const compose = (...args: string[]) => {
-    if (args[0] === "kill" && args.some((arg) => arg === "bot" || arg === "api")) lost();
+    const [action, ...rest] = args;
+    // Containers made now keep this folder until the next start replaces them.
+    if (coverage && action === "up") records = recordInto(coverage);
+    if (coverage) noteTimeout(args);
+    if (action === "kill")
+      for (const service of measured(rest).filter((name) => rest.includes(name))) {
+        dead.add(service);
+        lost();
+      }
+    const result = docker(...args);
+    // Starting brings up dependencies the command does not name.
+    if (action === "up") dead.clear();
+    if (action === "start" || action === "restart")
+      for (const service of measured(rest)) dead.delete(service);
+    return result;
+  };
+  const docker = (...args: string[]) => {
     return execFileSync(
       "docker",
       [
@@ -63,7 +128,7 @@ export function environment(id: string) {
           OPENSEARCH_URL: searchUrl,
           LOCAL_IMAGE: activeImage,
           SECRETS_DIR: dir,
-          ...(coverage ? { COVERAGE_DIR: coverage } : {}),
+          ...(coverage ? { COVERAGE_DIR: recordInto(coverage) } : {}),
         },
       },
     ).trim();
@@ -102,9 +167,19 @@ export function environment(id: string) {
       const withSearch = !services.length || services.includes("search");
       searchUrl = withSearch ? "http://search:9200" : "";
       mkdirSync(dir, { mode: 0o700, recursive: true });
-      for (const file of [secret, adminSecret])
-        if (!existsSync(file))
-          writeFileSync(file, randomBytes(32).toString("base64url"), { flag: "wx", mode: 0o444 });
+      if (!existsSync(secret))
+        writeFileSync(secret, randomBytes(32).toString("base64url"), { flag: "wx", mode: 0o444 });
+      if (interactive) {
+        // Replace the old read-only login file without touching the database credential.
+        const next = `${adminSecret}.${randomBytes(8).toString("hex")}`;
+        writeFileSync(next, localAdminPassword, { flag: "wx", mode: 0o444 });
+        renameSync(next, adminSecret);
+      } else if (!existsSync(adminSecret)) {
+        writeFileSync(adminSecret, randomBytes(32).toString("base64url"), {
+          flag: "wx",
+          mode: 0o444,
+        });
+      }
       if (withSearch) compose("build", "search");
       compose("up", "--no-build", "--wait", "--wait-timeout", "210", ...services);
       const address = compose("port", "web", "80");
@@ -131,7 +206,7 @@ export function environment(id: string) {
           try {
             compose("stop", "web", "api", "bot");
           } catch {
-            markIncomplete(coverage);
+            markIncomplete(records ?? coverage);
             console.warn("通過の記録を書き終える前に環境を破棄します");
           }
         }

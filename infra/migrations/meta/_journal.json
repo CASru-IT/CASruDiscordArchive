@@ -169,6 +169,13 @@
       "when": 1798421461090,
       "tag": "0023_vector_updates",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798432054245,
+      "tag": "0024_vector_policies",
+      "breakpoints": true
     }
   ]
 }

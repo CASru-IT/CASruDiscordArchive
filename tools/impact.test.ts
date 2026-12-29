@@ -216,6 +216,16 @@ it("追加した資料の置き場所も資料だけの計画にする", () => {
     expect(impact([file]), file).toBe("docs");
 });
 
+it("製品を直接または間接に使うツール試験だけを残す", () => {
+  expect(impact(["apps/web/src/main.tsx"])).toMatchObject({ tools: [] });
+  expect(impact(["packages/search/src/index.ts"])).toMatchObject({
+    tools: ["tools/rebuild.test.ts"],
+  });
+  expect(impact(["packages/db/src/index.ts"])).toMatchObject({
+    tools: expect.arrayContaining(["tools/reconnect.test.ts", "tools/rebuild.test.ts"]),
+  });
+});
+
 it("単体テストだけの変更はそのワークスペースの検査にとどめる", () => {
   expect(impact(["packages/search/src/adapters/generation/generation.test.ts"])).toMatchObject({
     check: ["packages/search"],

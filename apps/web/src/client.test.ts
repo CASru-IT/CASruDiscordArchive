@@ -25,7 +25,7 @@ it.each([
   await client.erase?.("1", "111", "300", mode);
   expect(request).toHaveBeenCalledExactlyOnceWith(
     `/api/guilds/1/channels/111/messages/300${suffix}`,
-    expect.objectContaining({ method, headers: { "x-casru": "1" } }),
+    expect.objectContaining({ method, headers: { "x-casru": "1", "x-casru-execute": "1" } }),
   );
 });
 it("他の管理者が削除した記録を通信エラーと区別する", () => {

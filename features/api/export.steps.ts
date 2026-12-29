@@ -210,6 +210,7 @@ When("「{word}」の条件で通常検索と検索ZIPを要求する", async ({
     const list = await app.inject({
       ...adminRequest,
       method: "POST",
+      headers: { ...adminRequest.headers, "x-casru-content": "1" },
       url: "/api/search",
       payload: { scope, condition },
     });

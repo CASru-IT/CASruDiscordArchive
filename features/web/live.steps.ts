@@ -167,7 +167,7 @@ Then(
     const id = await shown.getAttribute("data-message-id");
     const erased = await page.request.delete(
       `${demo.url}/api/guilds/1/channels/111/messages/${id}`,
-      { headers: { "x-casru": "1" } },
+      { headers: { "x-casru": "1", "x-casru-execute": "1" } },
     );
     expect(erased.status()).toBe(200);
     await expect(shown).toHaveCount(0);

@@ -3,7 +3,7 @@ import type {
   CaptureGap,
   Channel,
   Cleanup,
-  Erasure,
+  ErasureResponse,
   Guild,
   Job,
   JobRequest,
@@ -29,9 +29,15 @@ export class ApiError extends Error {
     this.status = status;
   }
 }
-async function request<T>(path: string, method = "GET", body?: object): Promise<T> {
+async function request<T>(
+  path: string,
+  method = "GET",
+  body?: object,
+  execute = false,
+): Promise<T> {
   const headers: Record<string, string> = {};
   if (method !== "GET") headers["x-casru"] = "1";
+  if (execute) headers["x-casru-execute"] = "1";
   if (body) headers["content-type"] = "application/json";
   const response = await fetch(`/api/${path}`, {
     method,
@@ -44,7 +50,7 @@ async function request<T>(path: string, method = "GET", body?: object): Promise<
 // A missing message invalidates the local copy. Transport and session errors do not.
 async function requestMessage<T>(path: string, method = "GET") {
   try {
-    return await request<T>(path, method);
+    return await request<T>(path, method, undefined, method !== "GET");
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) return null;
     throw error;
@@ -126,11 +132,13 @@ export const api = {
       paths["/api/attachment-failures"]["get"]["responses"][200]["content"]["application/json"]
     >("attachment-failures" + (before ? "?before=" + encodeURIComponent(before) : "")),
   cleanup: () => request<Cleanup>("attachment-cleanup"),
-  erase: (guild: string, channel: string, id: string, mode: EraseMode) => {
+  erase: async (guild: string, channel: string, id: string, mode: EraseMode) => {
     const path = messagePath(guild, channel, id);
-    return mode === "prevent"
-      ? requestMessage<Erasure>(`${path}/erasure`, "POST")
-      : requestMessage<Erasure>(path, "DELETE");
+    const result = await (mode === "prevent"
+      ? requestMessage<ErasureResponse>(`${path}/erasure`, "POST")
+      : requestMessage<ErasureResponse>(path, "DELETE"));
+    if (result && !("blocked" in result)) throw new Error("削除が実行されませんでした");
+    return result;
   },
   credentials: () =>
     request<paths["/api/credentials"]["get"]["responses"][200]["content"]["application/json"]>(

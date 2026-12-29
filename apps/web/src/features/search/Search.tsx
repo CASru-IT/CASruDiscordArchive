@@ -10,7 +10,7 @@ import {
   MessagesSquare,
   X,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiError, api } from "../../client";
 import { CrossfadeText } from "../../components/CrossfadeText";
 import { PageEdge } from "../../components/PageEdge";
@@ -37,7 +37,6 @@ function Snippet({ text, term }: { text: string; term: string }) {
 }
 
 type Props = {
-  messages: readonly { id: string }[] | undefined;
   guilds: Guild[];
   guild: Guild;
   node: Channel;
@@ -49,7 +48,6 @@ type Props = {
   openMessage: (guildId: string, channelId: string, id: string) => void;
 };
 export function Search({
-  messages,
   guilds,
   guild,
   node,
@@ -144,10 +142,7 @@ export function Search({
       setView(nav.snapshot());
     }
   }, [nav, removedId]);
-  // Freeze adjacency when searching, so visiting another channel cannot move the breaks.
-  const [positions, setPositions] = useState(new Map<string, number>());
   const run = async () => {
-    setPositions(new Map(messages?.map((m, i) => [m.id, i])));
     pendingRestore.current = null;
     exporter.clearSearch();
     const task = nav.submit();
@@ -503,34 +498,25 @@ export function Search({
               const previous = hits[index - 1];
               const group = hit.group;
               const members = group?.members ?? [hit];
-              const changedPlace =
-                !previous ||
-                previous.guildId !== hit.guildId ||
-                previous.channelId !== hit.channelId;
               const last = previous?.group?.members.at(-1) ?? previous;
-              const before = last && positions.get(last.id);
-              const first = positions.get(members[0]?.id ?? "");
-              const contiguous =
-                before !== undefined && first !== undefined && Math.abs(first - before) <= 1;
               return (
                 <div
                   key={hit.id}
                   data-result={group ? hit.id : undefined}
                   className="result-run enter"
                 >
-                  {changedPlace ? (
-                    <div className="result-place">
-                      <Hash size={13} />
-                      {hit.place?.breadcrumb ?? hit.channelId}
-                    </div>
-                  ) : (
-                    !contiguous && (
-                      <div className="result-gap" title="次の検索結果">
-                        <Ellipsis size={18} aria-hidden="true" />
-                      </div>
-                    )
-                  )}
                   {members.map((member, i) => {
+                    const before = i === 0 ? last : members[i - 1];
+                    const changedPlace =
+                      !before ||
+                      before.guildId !== member.guildId ||
+                      before.channelId !== member.channelId;
+                    const skipped =
+                      before && before.id !== member.id && !member.neighbors?.includes(before.id);
+                    const path =
+                      member.channelId === hit.channelId
+                        ? hit.place?.breadcrumb
+                        : describePlace(guilds, member.guildId, member.channelId)?.breadcrumb;
                     const reply = group?.replyIds.includes(member.id);
                     const matched =
                       group?.matchedIds.includes(member.id) &&
@@ -541,53 +527,66 @@ export function Search({
                       ? member.files?.filter((f) => f.id === group.attachmentId)
                       : member.files;
                     return (
-                      <button
-                        type="button"
-                        className="search-hit"
-                        key={member.id}
-                        data-hit={i === 0 ? hit.id : undefined}
-                        data-message={member.id}
-                        onClick={() => visit(hit, group ? member.id : undefined)}
-                      >
-                        <Avatar author={member.author} avatar={member.avatar ?? null} />
-                        <span className="post">
-                          <span className="result-meta">
-                            <PostIdentity post={member} />
-                            {reply && <small>返信元</small>}
-                            {matched && <small className="match-label">条件に一致</small>}
+                      <Fragment key={member.id}>
+                        {changedPlace ? (
+                          <div className="result-place">
+                            <Hash size={13} />
+                            {path ?? member.channelId}
+                          </div>
+                        ) : (
+                          skipped && (
+                            <div className="result-gap" role="img" aria-label="途中の投稿を省略">
+                              <Ellipsis size={18} aria-hidden="true" />
+                            </div>
+                          )
+                        )}
+                        <button
+                          type="button"
+                          className="search-hit"
+                          data-hit={i === 0 ? hit.id : undefined}
+                          data-message={member.id}
+                          onClick={() => visit(hit, group ? member.id : undefined)}
+                        >
+                          <Avatar author={member.author} avatar={member.avatar ?? null} />
+                          <span className="post">
+                            <span className="result-meta">
+                              <PostIdentity post={member} />
+                              {reply && <small>返信元</small>}
+                              {matched && <small className="match-label">条件に一致</small>}
+                            </span>
+                            {member.snippet && (
+                              <span className="hit-snippet">
+                                <Snippet text={member.snippet} term={term} />
+                              </span>
+                            )}
+                            {files?.length ? (
+                              <span className="attachments">
+                                {files.map((file) => (
+                                  <span className="result-file" key={file.id} data-file={file.id}>
+                                    {!file.name.startsWith("SPOILER_") &&
+                                      /\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(file.name) && (
+                                        <span className="media">
+                                          <img
+                                            loading="lazy"
+                                            src={api.attachment(
+                                              member.guildId,
+                                              member.channelId,
+                                              member.id,
+                                              file.id,
+                                            )}
+                                            alt={file.name}
+                                          />
+                                        </span>
+                                      )}
+                                    <small>{file.name}</small>
+                                  </span>
+                                ))}
+                              </span>
+                            ) : null}
+                            <span className="result-origin">{path}</span>
                           </span>
-                          {member.snippet && (
-                            <span className="hit-snippet">
-                              <Snippet text={member.snippet} term={term} />
-                            </span>
-                          )}
-                          {files?.length ? (
-                            <span className="attachments">
-                              {files.map((file) => (
-                                <span className="result-file" key={file.id} data-file={file.id}>
-                                  {!file.name.startsWith("SPOILER_") &&
-                                    /\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(file.name) && (
-                                      <span className="media">
-                                        <img
-                                          loading="lazy"
-                                          src={api.attachment(
-                                            member.guildId,
-                                            member.channelId,
-                                            member.id,
-                                            file.id,
-                                          )}
-                                          alt={file.name}
-                                        />
-                                      </span>
-                                    )}
-                                  <small>{file.name}</small>
-                                </span>
-                              ))}
-                            </span>
-                          ) : null}
-                          <span className="result-origin">{hit.place?.breadcrumb}</span>
-                        </span>
-                      </button>
+                        </button>
+                      </Fragment>
                     );
                   })}
                 </div>

@@ -201,6 +201,40 @@ export async function timeline(db: Database, guildId: string, channelId: string,
   return withReactions([...after.reverse(), ...before]);
 }
 
+// One indexed lookup per result, in the same order and visibility as timeline().
+export async function searchContext(db: Database, ids: string[], anchor?: string) {
+  const other = alias(messages, "earlier");
+  const prior = db
+    .select({ id: other.id })
+    .from(other)
+    .where(
+      and(
+        eq(other.guildId, messages.guildId),
+        eq(other.channelId, messages.channelId),
+        sql`(${other.createdAt}, ${other.id}) < (${messages.createdAt}, ${messages.id})`,
+        allowed(db, other),
+      ),
+    )
+    .orderBy(desc(other.createdAt), desc(other.id))
+    .limit(1);
+  const rows = await db
+    .select({ id: messages.id, previous: sql<string | null>`(${prior})` })
+    .from(messages)
+    .where(and(inArray(messages.id, anchor ? [...ids, anchor] : ids), allowed(db)));
+  const attached = await currentFiles(db, ids);
+  return new Map(
+    rows.map(({ id, previous }) => [
+      id,
+      {
+        previous,
+        files: (attached.get(id) ?? [])
+          .filter((f) => f.status === "saved")
+          .map(({ id, name, size }) => ({ id, name, size })),
+      },
+    ]),
+  );
+}
+
 export async function findPosts(db: Database, ids: string[], includeVersions = false) {
   if (!ids.length) return [];
   const rows = await db

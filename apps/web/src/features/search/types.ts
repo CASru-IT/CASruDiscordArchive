@@ -53,6 +53,7 @@ export type SearchHit = Pick<
 > &
   CapturePlace & {
     snippet: string;
+    neighbors?: string[];
     files?: { id: string; name: string; size: number }[];
     group?: {
       members: SearchHit[];
@@ -80,6 +81,7 @@ export type SearchRequest = {
   draft: SearchDraft;
   places: CapturePlace[];
   cursor: string | null;
+  anchorId?: string;
 };
 
 export type SearchResultView =

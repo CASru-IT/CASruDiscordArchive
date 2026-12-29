@@ -117,7 +117,6 @@ export function Timeline({ guilds, select, onUnauthorized, guild, node, fail }: 
         </h2>
       </header>
       <Search
-        messages={rows}
         onModeChange={setShowResults}
         clearHighlight={() => setTarget(undefined)}
         guilds={guilds}

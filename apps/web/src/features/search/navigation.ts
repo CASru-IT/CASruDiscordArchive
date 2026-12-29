@@ -448,7 +448,12 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
     loadMore: async () => {
       if (!request || state.result.kind !== "ok" || !state.result.nextCursor || state.loading)
         return false;
-      return execute({ ...request, cursor: state.result.nextCursor }, true);
+      const last = state.result.hits.at(-1);
+      const anchorId = last?.group?.members.at(-1)?.id ?? last?.id;
+      return execute(
+        { ...request, cursor: state.result.nextCursor, ...(anchorId ? { anchorId } : {}) },
+        true,
+      );
     },
     openHit: (hitId, scrollTop, memberId) => {
       if (state.result.kind !== "ok") return null;

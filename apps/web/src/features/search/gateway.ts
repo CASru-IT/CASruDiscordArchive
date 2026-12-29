@@ -64,7 +64,7 @@ export async function searchGateway(request: SearchRequest): Promise<SearchOutco
         condition: criteria.condition,
         vector: criteria.vector,
         includeHistory: criteria.includeHistory,
-        ...(request.cursor ? { cursor: request.cursor } : {}),
+        ...(request.cursor ? { cursor: request.cursor, anchorId: request.anchorId } : {}),
       }),
     });
     if (response.status === 401 || response.status === 403) return { status: "unauthorized" };

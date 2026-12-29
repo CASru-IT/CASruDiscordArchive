@@ -8,6 +8,7 @@
 - [手動構築と不足分の補完](vector-jobs.md)で管理APIと再開の条件を確認する。
 - [自動更新](vector-updates.md)で対象ごとの待機と障害後の扱いを確認する。
 - [意味検索と画像検索の結果](vector-results.md)で候補の照合、統合、順位を確認する。
+- [検索・ZIPと保存の同時検証](verification/vector-search-226.md)に、応答停止時の挙動、復旧、初回検索の時間切れと容量を示す。
 - [合成画像から検索・消去までの検証](verification/vector-search-216.md)に、実モデルのHTTP入出力と日本語全文検索の同居条件をまとめた。
 - [目的・実装状況・用語](requirements.md)から[保存範囲](capture.md)と[手動取得の件数・中断と再開](requirements.md#手動取得)をたどる。保存済み300件に未保存1,000件を追加する場合は[件数の確認例](requirements.md#件数の確認例)を使う。
 - [手動取得の依頼](backfill.md)は `pnpm test:bdd` と `pnpm dev:verify` で、階層の展開、並行送信、保存済み投稿の走査と追加件数、中断と手動再開を確認する。[手動取得の画面](operations/preview.md#手動取得を試す)と[停止時の記録](backfill.md#新着が途切れた可能性のある区間)も参照する。

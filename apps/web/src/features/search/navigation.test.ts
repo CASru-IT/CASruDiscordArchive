@@ -900,3 +900,30 @@ it("途中の語だけを補完し、引用内の語を候補にしない", asyn
   open("ext:");
   expect(nav.snapshot().candidates.items.map((c) => c.label)).toContain("ext:png");
 });
+
+it("日本語から日付や場所を補完し、指定済みの並び順を重ねず引用の修正後も検索できる", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const search = vi
+    .fn()
+    .mockResolvedValue({ status: "ok", hits: [], nextCursor: null, indexLag: false });
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: { search },
+  });
+  const labels = (q: string) => {
+    nav.openCandidates(q);
+    return nav.snapshot().candidates.items.map((c) => c.label);
+  };
+  expect(labels("場所")).toContain("in:");
+  expect(labels("期間")).toEqual(["after:", "before:"]);
+  expect(labels("in:サーバーB/雑")).toEqual(["雑談"]);
+  expect(labels('image:"海" sort:newest ')).not.toContain("sort:oldest");
+  expect(labels('image:"海" limit:5 ')).not.toContain("limit:");
+  expect(labels("after:").length).toBeGreaterThan(1);
+  nav.selectCandidate();
+  expect(await nav.submit()).toBe(true);
+  nav.updateDraft({ query: 'semantic:"予' });
+  nav.updateDraft({ query: 'semantic:"予算"' });
+  expect(await nav.submit()).toBe(true);
+});

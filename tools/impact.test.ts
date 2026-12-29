@@ -189,7 +189,6 @@ it("開発用の設定と手で実行するツールは通常検査だけにす�
     "tools/restore.integration.ts",
     "tools/search-load.integration.ts",
     ".github/workflows/release.yml",
-    "compose.trial.yaml",
     "compose.discord.yaml",
     "deploy.sh",
     "features/search/navigation.contract.ts",
@@ -198,7 +197,13 @@ it("開発用の設定と手で実行するツールは通常検査だけにす�
 });
 
 it("判定器そのものと実行環境の定義は全体を動かす", () => {
-  for (const file of ["tools/impact.ts", "compose.yaml", "compose.coverage.yaml", "Dockerfile"])
+  for (const file of [
+    "tools/impact.ts",
+    "compose.yaml",
+    "compose.coverage.yaml",
+    "compose.trial.yaml",
+    "Dockerfile",
+  ])
     expect(impact([file]), file).toBe("all");
 });
 

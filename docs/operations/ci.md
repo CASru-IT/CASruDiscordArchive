@@ -30,7 +30,8 @@
 | API、Bot、その他の共有パッケージのソース                                                                                                                                                        | [実行記録](#実行記録で製品コードを絞る)が示すシナリオと分離検査。記録を使えなければ全件 |
 | 単体テストだけ（どこからも読み込まれない `*.test.ts`）                                                                                                                                          | なし                                                                                    |
 | 判定と集約の仕組み、`pr.yml`、Dockerfile、`compose.yaml`、`compose.coverage.yaml`、Playwright の設定、DB移行、依存定義、削除と改名、main の取り込み、古い分岐、呼び出し元を特定できないファイル | 全件                                                                                    |
-| `release.yml`、`deploy.sh`、`compose.trial.yaml`、`compose.discord.yaml`                                                                                                                        | なし。読み込むシナリオができれば、その担当を足す                                        |
+| `compose.trial.yaml`（開発・PR確認と分離検査で共通の起動処理から参照） | 全件 |
+| `release.yml`、`deploy.sh`、`compose.discord.yaml`                                                                                                                                              | なし。読み込むシナリオができれば、その担当を足す                                        |
 
 呼び出し元は次の順でたどる。
 

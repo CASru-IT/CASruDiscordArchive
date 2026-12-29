@@ -23,26 +23,29 @@ import {
   setPolicy,
   timeline,
   vectorJobs,
+  vectorMarks,
   vectorStore,
 } from "@casru/archive/postgres";
 import { capacityReader, volume } from "@casru/archive/volume";
 import { createZipper } from "@casru/archive/zip";
 import { listJobs, requestJob, resumeJob } from "@casru/backfill/postgres";
-import { connect } from "@casru/db";
+import { connect, modelSecret, modelStore } from "@casru/db";
 import { enable, listGaps, listGuilds, readGuild, setRule } from "@casru/scope/postgres";
 import { createSearch } from "@casru/search";
-import { configuredGeneration } from "@casru/search/generation";
+import { generation, managedGeneration } from "@casru/search/generation";
 import { ensureIndex, searchIndex, vectorScores } from "@casru/search/opensearch";
 import { openSimulator } from "@casru/simulator";
 import { hash } from "@node-rs/argon2";
 import { buildApp } from "./app.js";
 import { archiveUsage } from "./archive-usage.js";
 import { createExportService } from "./export-service.js";
+import { modelActor } from "./model-settings.js";
 
 const discord = process.env.APP_ENV === "discord";
 if (!discord && !["local", "verify"].includes(process.env.APP_ENV ?? ""))
   throw Error("起動環境が不正です");
 const { sql, db } = connect();
+const models = managedGeneration(modelStore(sql), modelSecret());
 const password = readFileSync("/run/secrets/admin_password", "utf8").trim();
 // Only local environments load the short-password override.
 if (password.length < (process.env.TRIAL_PASSWORD === "1" ? 4 : 16))
@@ -66,12 +69,31 @@ const search = createSearch({
 const vectors: import("./vector-search.js").Vectors = {
   ...vectorStore(db),
   guilds: () => listGuilds(db),
-  model: configuredGeneration(),
+  model: generation({}),
+  loadModel: () => models.model(modelActor()),
   scores: (space, query, ids, deadline, signal) =>
     vectorScores(searchUrl, space, query, ids, deadline, signal),
 };
+async function marks(ids: string[]) {
+  const empty = new Map<string, { conversation: boolean; images: string[] }>();
+  if (!ids.length) return empty;
+  try {
+    const model = await models.model(modelActor());
+    const spaces = (["conversation", "image"] as const).flatMap((kind) => {
+      try {
+        return [{ kind, profile: model.profile(kind), dimensions: model.dimensions(kind) }];
+      } catch {
+        return [];
+      }
+    });
+    return await vectorMarks(db, ids, spaces);
+  } catch {
+    return empty;
+  }
+}
 const zipper = createZipper();
 const exportPort: ExportPort = {
+  marks,
   listGuilds: () => listGuilds(db),
   listPlaceMessageIds: (places) => listExportMessageIds(db, places),
   readMessage: (id) => readForExport(db, id),
@@ -121,8 +143,10 @@ const app = await buildApp({
     () => capacity().level === "normal",
   ),
   capacity: () => ({ ...capacity(), archiveBytes: usage() }),
+  marks,
   changes: () => `${boot}:${changed}`,
   vectors,
+  models,
   searchPosts: search.page,
   erasureCount: () => vectors.erasureCount(),
   searchContext: (ids, anchor) => searchContext(db, ids, anchor),

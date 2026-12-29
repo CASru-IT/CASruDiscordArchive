@@ -118,7 +118,7 @@ export async function runVectorJob<G>(
   store: Store<G>,
   disk: Storage,
   base: string | undefined,
-  provider: () => Generation,
+  provider: (() => Generation) | { load: () => Promise<Generation> },
   stopping: () => boolean = () => false,
 ) {
   const lease = await jobs.claim();
@@ -132,7 +132,7 @@ export async function runVectorJob<G>(
   try {
     if (stopping()) throw new Stop("stopped");
     if (!base) throw new Stop("index");
-    const model = provider();
+    const model = typeof provider === "function" ? provider() : await provider.load();
     const configured = profiles(model);
     if (!configured.caption && !configured.image && !configured.conversation)
       throw new Stop("unconfigured");
@@ -142,7 +142,8 @@ export async function runVectorJob<G>(
       if (stopping()) throw new Stop("stopped");
       if (lost) throw new Stop("expired");
       if (!jobs.allowed()) throw new Stop("capacity");
-      if (JSON.stringify(profiles(provider())) !== expected) throw new Stop("configuration");
+      if (typeof provider === "function" && JSON.stringify(profiles(provider())) !== expected)
+        throw new Stop("configuration");
     }
     for (const target of lease.job.targets) {
       if (target.done) continue;

@@ -345,6 +345,12 @@ importers:
       '@casru/scope':
         specifier: workspace:*
         version: link:../scope
+      ipaddr.js:
+        specifier: 2.5.0
+        version: 2.5.0
+      undici:
+        specifier: 6.29.2
+        version: 6.29.2
     devDependencies:
       '@casru/tsconfig':
         specifier: workspace:*

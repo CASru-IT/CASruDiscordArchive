@@ -1,11 +1,12 @@
 import { Settings } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { api, byteLimitError } from "../client";
-import { Dialog, useDialog } from "../components/Dialog";
+import { useDialog } from "../components/Dialog";
 import { LoadStatus } from "../components/LoadStatus";
 import { decimalInteger } from "../components/numericInput";
 import { TextField } from "../components/TextField";
 import { useToast } from "../components/Toast";
+import { ModelDialog } from "./ModelDialog";
 import { type Fail, useDialogTask } from "./useDialogTask";
 
 export function AttachmentSettings({ fail }: { fail: Fail }) {
@@ -22,7 +23,7 @@ export function AttachmentSettings({ fail }: { fail: Fail }) {
         <Settings size={20} />
         <span>共通設定</span>
       </button>
-      {action && <PolicyDialog key={key} dismiss={dismiss} fail={fail} />}
+      {action === "policy" && <PolicyDialog key={key} dismiss={dismiss} fail={fail} />}
     </>
   );
 }
@@ -66,10 +67,9 @@ function PolicyDialog({ dismiss, fail }: { dismiss: () => void; fail: Fail }) {
     );
   }
   return (
-    <Dialog
-      title="共通設定"
+    <ModelDialog
+      fail={fail}
       dismiss={dismiss}
-      cancel="キャンセル"
       busy={ready && busy}
       done={done}
       action={
@@ -84,7 +84,6 @@ function PolicyDialog({ dismiss, fail }: { dismiss: () => void; fail: Fail }) {
         </button>
       }
     >
-      <h3>添付の保存設定</h3>
       <p>
         全サーバーの新着と手動取得に適用します。
         <br />
@@ -135,6 +134,6 @@ function PolicyDialog({ dismiss, fail }: { dismiss: () => void; fail: Fail }) {
           />
         </div>
       </form>
-    </Dialog>
+    </ModelDialog>
   );
 }

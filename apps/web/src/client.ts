@@ -70,7 +70,26 @@ export type VectorPolicy =
   paths["/api/vector-policies"]["get"]["responses"][200]["content"]["application/json"][number];
 export type PolicyChange =
   paths["/api/vector-policies"]["put"]["requestBody"]["content"]["application/json"];
+type ModelResponse = paths["/api/models"]["get"]["responses"][200]["content"]["application/json"];
+type ModelTest = paths["/api/models/test"]["post"];
 export const api = {
+  models: () => request<ModelResponse>("models"),
+  vectorMarks: (ids: string[]) =>
+    request<Record<string, NonNullable<Message["vectorMark"]>>>("search/vector-marks", "POST", {
+      ids,
+    }),
+  testModels: (body: ModelTest["requestBody"]["content"]["application/json"]) =>
+    request<ModelTest["responses"][200]["content"]["application/json"]>(
+      "models/test",
+      "POST",
+      body,
+    ),
+  applyModels: (token: string, password: string) =>
+    request<{ ok: boolean }>("models/apply", "POST", { token, password, confirmed: true }),
+  modelHistory: (before?: string) =>
+    request<Record<string, string | number>[]>(
+      "models/history" + (before ? "?before=" + encodeURIComponent(before) : ""),
+    ),
   vectorJobs: () => request<VectorJob[]>("vector-jobs"),
   vectorUpdates: () => request<VectorUpdate[]>("vector-updates"),
   vectorPolicies: () => request<VectorPolicy[]>("vector-policies"),

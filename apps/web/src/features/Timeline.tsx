@@ -240,7 +240,13 @@ function MessageItem({
           </p>
           {row.extra && <Extra text={row.content} extra={row.extra} />}
           {row.attachments.length > 0 && (
-            <Attachments guild={guild} channel={channel} post={row.id} files={row.attachments} />
+            <Attachments
+              guild={guild}
+              channel={channel}
+              post={row.id}
+              files={row.attachments}
+              images={row.vectorMark?.images ?? []}
+            />
           )}
           {row.reactions.length > 0 && (
             <div className="reactions enter">

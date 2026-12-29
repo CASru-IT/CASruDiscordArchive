@@ -176,6 +176,20 @@
       "when": 1798432054245,
       "tag": "0024_vector_policies",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798534990966,
+      "tag": "0025_model_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798534990967,
+      "tag": "0026_vector_changes",
+      "breakpoints": true
     }
   ]
 }

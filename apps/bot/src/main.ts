@@ -15,7 +15,7 @@ import {
 } from "@casru/archive/postgres";
 import { capacityReader, volume } from "@casru/archive/volume";
 import { runNext, type Services } from "@casru/backfill/postgres";
-import { connect } from "@casru/db";
+import { connect, modelSecret, modelStore } from "@casru/db";
 import {
   addThreads,
   captureCheckpoint,
@@ -25,7 +25,7 @@ import {
   readGuild,
 } from "@casru/scope/postgres";
 import { indexStep, startIndexing } from "@casru/search";
-import { configuredGeneration, runVectorJob } from "@casru/search/generation";
+import { managedGeneration, runVectorJob } from "@casru/search/generation";
 import {
   ensureIndex,
   indexGeneration,
@@ -49,6 +49,7 @@ if (!["local", "verify", "discord"].includes(mode ?? "")) throw Error("起動環
 let connection: Awaited<ReturnType<typeof connectDiscord>> | undefined;
 let disconnected = false;
 const { db, sql } = connect();
+const models = managedGeneration(modelStore(sql), modelSecret());
 const storage = volume("/attachments");
 const capacity = capacityReader(process.env.CAPACITY_LIMITS);
 const canFetch = () => ["normal", "warning"].includes(capacity().level);
@@ -137,7 +138,7 @@ async function buildVectors() {
       vectorStore(db),
       storage,
       searchUrl,
-      configuredGeneration,
+      { load: () => models.model("bot") },
       () => stopping,
     );
   } catch {

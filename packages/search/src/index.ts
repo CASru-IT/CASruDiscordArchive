@@ -1,3 +1,4 @@
+export type { ModelSettings } from "./application/model-settings.js";
 export { project } from "./application/project.js";
 export { matchPosts, validateSearchCondition } from "./application/query.js";
 export { rebuild } from "./application/rebuild.js";

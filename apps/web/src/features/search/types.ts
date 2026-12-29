@@ -49,7 +49,7 @@ export type SearchDraft = {
 
 export type SearchHit = Pick<
   Message,
-  "id" | "author" | "avatar" | "createdAt" | "edited" | "deletedAt"
+  "id" | "author" | "avatar" | "createdAt" | "edited" | "deletedAt" | "vectorMark"
 > &
   CapturePlace & {
     snippet: string;

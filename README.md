@@ -4,7 +4,7 @@ CASるのDiscordサーバーにあるメッセージを保存し、管理者が�
 
 ## 配布版の利用
 
-公開安定版の導入は[初回導入と更新](docs/operations/release.md#初回導入)を参照してください。リポジトリのクローンは不要です。管理画面かホストの `casru-discord-archive` で更新します。初回公開前は以下の開発環境を使用します。
+Windows・Mac・Linux では [Docker Compose で導入](docs/operations/release.md#docker-compose-で導入)できます。管理画面から更新する場合は [Ubuntu の更新サービス付き導入](docs/operations/release.md#初回導入)を使います。いずれもリポジトリのクローンは不要です。
 
 ## 開発環境の確認
 

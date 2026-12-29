@@ -10,6 +10,9 @@ case "$CHANGE" in
   *) exit 1 ;;
 esac
 guilds=auto admin= token=
+if [ -z "$CHANGE" ]; then
+${readFileSync(new URL("./install-notices.sh", import.meta.url), "utf8")}
+fi
 if [ "$CHANGE" = guilds ]; then
 printf 'Discord サーバー ID (複数はカンマ区切り): '
 IFS= read -r guilds

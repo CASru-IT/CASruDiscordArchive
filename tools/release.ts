@@ -270,6 +270,7 @@ async function main() {
         "-czf",
         archive,
         "install.sh",
+        "tools/install-notices.sh",
         "compose.yaml",
         "compose.discord.yaml",
         "tools/deploy.ts",

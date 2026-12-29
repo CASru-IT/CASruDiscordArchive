@@ -68,3 +68,36 @@ Then("別のサーバーの保存設定は変わらない", async ({ page }) => 
   await choose(page, "議事録");
   await expect(settings(page).getByRole("radio", { name: /上位に従う/ })).toBeChecked();
 });
+
+When("共通設定で周知のひな形を開く", async ({ page }) => {
+  await page.getByRole("button", { name: "共通設定" }).click();
+  await page.getByRole("button", { name: "周知のひな形" }).click();
+});
+Then("告知文をコピーでき、コピーが拒否されたポリシーは手動で選択できる", async ({ page }) => {
+  await page.evaluate(() => {
+    let copied = "";
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (value: string) => {
+          if (copied) throw new Error("denied");
+          copied = value;
+        },
+        readText: async () => copied,
+      },
+    });
+  });
+  await page.getByRole("button", { name: "告知文をコピー" }).click();
+  const notice = await page.getByRole("textbox", { name: "告知文" }).inputValue();
+  expect(notice).toContain("削除");
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(notice);
+  await page.getByRole("button", { name: "プライバシーポリシーをコピー" }).click();
+  const policy = page.getByRole("textbox", { name: "プライバシーポリシー" });
+  await policy.selectText();
+  expect(await policy.inputValue()).toContain("問い合わせ");
+});
+
+Given("検出済みのサーバーがない状態で開き直す", async ({ page }) => {
+  await page.route("**/api/guilds", (route) => route.fulfill({ json: [] }));
+  await page.reload();
+  await expect(page.getByText("検出済みのサーバーがありません")).toBeVisible();
+});

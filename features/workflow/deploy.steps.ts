@@ -318,3 +318,9 @@ Then("画面から同じロックの進捗と終了結果が読めて中断し�
     rmSync(dir, { recursive: true });
   }
 });
+Then("管理パスワードは前後の空白がなく16文字以上で画面の256文字上限に収まる", async () => {
+  const { validPassword } = await import("../../tools/distribution.ts");
+  for (const length of [16, 256]) expect(validPassword("a".repeat(length))).toBe(true);
+  for (const value of ["a".repeat(15), "a".repeat(257), " " + "a".repeat(16), "a".repeat(16) + " "])
+    expect(validPassword(value)).toBe(false);
+});

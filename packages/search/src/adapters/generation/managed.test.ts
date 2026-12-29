@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32 } from "node:zlib";
 import { expect, it, vi } from "vitest";
+import { configuredGeneration } from "./client.js";
 import { managedGeneration, publicAddress } from "./managed.js";
 
 const target = {
@@ -116,6 +117,7 @@ it("ファイルの不正な用途を共通URLで代用せず正常な用途は�
       path,
       JSON.stringify({
         common: { url: target.url },
+        confirmedExternalUrls: [target.url],
         image: { ...legacy, url: null },
         caption: { ...legacy, url: "bad" },
         conversation: legacy,
@@ -169,4 +171,43 @@ it("用途を外して再設定しても全再構築前の索引に戻らない"
   await save(2, "image");
   const after = await save(3, "conversation");
   expect(after.profile("conversation")).not.toBe(before.profile("conversation"));
+});
+
+it("外部の送信先を確認した場合だけファイルの設定で送信し、内部の許可先には影響しない", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "consent-"));
+  const path = join(dir, "config.json");
+  const local = "http://relay:8080/v1";
+  try {
+    vi.stubEnv("GENERATION_CONFIG_FILE", path);
+    vi.stubEnv("GENERATION_LOCAL_URLS", local);
+    const { manager, request } = fixture();
+    const save = (url: string, confirmedExternalUrls?: unknown) =>
+      writeFileSync(
+        path,
+        JSON.stringify({
+          common: { url },
+          confirmedExternalUrls,
+          conversation: { model: "embed", version: "1", dimensions: 2 },
+        }),
+      );
+    for (const consent of [undefined, false, true, [target.url + "/other"]]) {
+      save(target.url, consent);
+      for (const client of [configuredGeneration(path, request), await manager.model("bot")]) {
+        await expect(client.conversations(["synthetic"])).rejects.toThrow("unconfigured");
+      }
+    }
+    expect(request).not.toHaveBeenCalled();
+    save(target.url, [target.url]);
+    expect((await manager.view()).local).not.toContain(target.url);
+    for (const client of [configuredGeneration(path, request), await manager.model("bot")])
+      await client.conversations(["synthetic"]);
+    save(local);
+    for (const client of [configuredGeneration(path, request), await manager.model("bot")])
+      await client.conversations(["synthetic"]);
+    expect(request).toHaveBeenCalledTimes(4);
+  } finally {
+    vi.unstubAllEnvs();
+    unlinkSync(path);
+    rmdirSync(dir);
+  }
 });

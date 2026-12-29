@@ -297,3 +297,24 @@ Then("配置定義に移行用と全アプリの公開イメージを反映し�
   expect(config["x-archive"]).toEqual(target);
   expect(old.services.web).toEqual({});
 });
+Then("画面から同じロックの進捗と終了結果が読めて中断したら再開を拒否する", async () => {
+  const { withLock, progress, notice } = await import("../../tools/deploy.ts");
+  const dir = mkdtempSync(join(tmpdir(), "status-"));
+  try {
+    const report = await withLock(
+      dir,
+      async () => {
+        expect(progress(dir).busy).toBe(true);
+        expect(progress(dir).blocked).toBe(false);
+        return "updated";
+      },
+      true,
+    );
+    expect(report.code).toBe(0);
+    expect(progress(dir)).toEqual({ busy: false, blocked: false, message: notice("updated").text });
+    writeFileSync(join(dir, "deploy.lock"), "unknown");
+    expect(progress(dir)).toEqual({ busy: false, blocked: true, message: notice("stopped").text });
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});

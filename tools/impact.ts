@@ -157,6 +157,8 @@ function references(tracked: string[]) {
       /tools\/[\w.-]+\.(?:ts|mjs)|compose[\w.]*\.yaml|deploy\.sh|\.github\/workflows\/[\w.-]+\.yml/g,
     )) {
       if (file === "tools/local.ts" && otherCommands.has(mention)) continue;
+      // Planner examples name test files as data. Real imports were recorded above.
+      if (file === "tools/impact.test.ts" && mention.endsWith(".test.ts")) continue;
       if (known.has(mention)) add(mention, file);
     }
     // A name assembled at run time, such as tools/${suite}.integration.ts.
@@ -380,6 +382,19 @@ export function impact(
     return "all" as const;
   };
   if (unsafe || !files.length) return everything("削除・改名、mainの取り込み、古い分岐、差分なし");
+  const inputs = files.filter((file) => !documents.test(file));
+  if (!inputs.length) return "docs";
+  if (inputs.every((file) => /^tools\/[\w.-]+\.test\.ts$/.test(file) && !refs().users.has(file))) {
+    return {
+      check: [],
+      tools: inputs,
+      bdd: false,
+      ui: [],
+      integration: [],
+      verify: false,
+      coverage: false,
+    };
+  }
   const changed = new Set<string>();
   const unitOnly = new Set<string>();
   const sources: string[] = [];
@@ -389,11 +404,7 @@ export function impact(
   let bdd = false;
   let verify = false;
   const ran = new Set<string>();
-  for (const file of files) {
-    if (documents.test(file)) {
-      console.log(file, "→ 資料");
-      continue;
-    }
+  for (const file of inputs) {
     const root = file.match(/^((?:apps|packages)\/[a-z0-9-]+)\/src\//)?.[1];
     const web = /^apps\/web\/(index\.html|vite\.config\.ts|public\/)/.test(file);
     if (root || web) {
@@ -470,7 +481,6 @@ export function impact(
     const reached = [...closure(sources, (f) => users.get(f) ?? [])];
     bdd = reached.some((f) => f.startsWith("features/"));
   }
-  if (!files.some((file) => !documents.test(file))) return "docs";
   let screens = [...changed].some((dir) => webOnly.has(dir));
   if (server && !unrecorded) {
     const loaded = loaders(list(), sources, refs().imports);

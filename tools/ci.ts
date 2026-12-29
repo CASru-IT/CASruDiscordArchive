@@ -128,6 +128,12 @@ if (run.check) {
   if (full) {
     console.log("通常検査の全体");
     pnpm("check:base");
+  } else if (!roots.length) {
+    if (plan.tools === "all" || !plan.tools.length) throw Error("ツール試験がありません");
+    pnpm("exec", "biome", "check", ...plan.tools);
+    pnpm("exec", "turbo", "run", "build", "--filter={./packages/*}");
+    pnpm("exec", "tsc", "-p", "tools");
+    pnpm("test:tools", ...plan.tools);
   } else {
     const filters = roots.map((dir) => `--filter={./${dir}}`);
     console.log("影響範囲の検査", roots);

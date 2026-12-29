@@ -11,6 +11,7 @@ it("検索の契約に、変更用ヘッダーと失敗ごとの応答を載せ�
     );
     expect(post?.parameters).toEqual([
       expect.objectContaining({ in: "header", name: "x-casru", required: true }),
+      expect.objectContaining({ in: "header", name: "x-casru-content", required: false }),
     ]);
   } finally {
     await app.close();

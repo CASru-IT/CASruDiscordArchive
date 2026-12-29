@@ -104,7 +104,8 @@ Then("mainの同じコミットで全体検査に成功した未配布の版だ�
     { versions: [tag] },
     { tested: "" },
     { tested: "b".repeat(40) },
-  ]) expect(() => gate({ ...input, ...changes })).toThrow();
+  ])
+    expect(() => gate({ ...input, ...changes })).toThrow();
 });
 
 Then(

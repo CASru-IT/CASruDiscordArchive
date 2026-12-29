@@ -19,6 +19,8 @@ it("新規の独立したディレクトリは事前登録せず関連するフ�
     ["images/example.json", "{}"],
     ["jobs/launch.sh", "exit"],
     ["payload/a.json", "{}"],
+    ["tools/read.ts", 'readFileSync(join(root, "library", name))'],
+    ["library/a.json", "{}"],
     ["new-kit/raw.unknown", ""],
   ]);
   const choose = (files: string[]) => classify(files, [...sample.keys()], (p) => sample.get(p));
@@ -33,6 +35,7 @@ it("新規の独立したディレクトリは事前登録せず関連するフ�
     "images/example.json",
     "jobs/launch.sh",
     "payload/a.json",
+    "library/a.json",
     "new-kit/raw.unknown",
     "apps/web/src/new.ts",
     ".github/workflows/pr.yml",
@@ -42,7 +45,7 @@ it("新規の独立したディレクトリは事前登録せず関連するフ�
 });
 it("導入ファイルは直接検査し、破損したデータとシェルを拒否する", () => {
   const paths = ["install/mac.sh", "install/windows.ps1", "install/v0.1.0/compose.json"];
-  expect(classify(paths).direct).toEqual(paths);
+  expect(classify(paths, paths, (p) => (p === ".dockerignore" ? "**" : "")).direct).toEqual(paths);
   const dir = mkdtempSync(join(tmpdir(), "ci-files-"));
   try {
     for (const [file, body] of [

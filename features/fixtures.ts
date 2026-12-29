@@ -1,11 +1,8 @@
-import { randomUUID } from "node:crypto";
-import { createRequire } from "node:module";
 import type { APIResponse } from "@playwright/test";
 import { test as base, createBdd } from "playwright-bdd";
-import { buildApp } from "../apps/api/src/app.js";
 import type { Feedback } from "../tools/confirmation.ts";
+import { featureRecord } from "../tools/coverage-record.ts";
 import { environment, sessionId } from "../tools/environment.ts";
-import { asAdministrator } from "./api/administrator.ts";
 import type { Demo } from "./deployment.ts";
 import { reusable, type SharedDemo } from "./environments.ts";
 
@@ -16,6 +13,7 @@ export const test = base.extend<
     backfill: { requests: unknown[]; status: number };
     gate: import("../tools/registration.ts").Gate;
     mergeLog: string[];
+    recording: undefined;
     demo: Demo;
     counts: number[];
     statuses: number[];
@@ -25,8 +23,6 @@ export const test = base.extend<
     history: Feedback[];
     policy: { errors: string[]; warnings: string[] };
     discord: { event?: unknown };
-    loginServer: { url: string; value: string };
-    healthUrl: string;
     exchange: {
       response?: APIResponse;
       reply?: Response;
@@ -53,6 +49,15 @@ export const test = base.extend<
   },
   { demoImage: string; sharedDemo: SharedDemo }
 >({
+  recording: [
+    async ({}, use, testInfo) => {
+      const base = process.env.GHERKIN_COVERAGE;
+      const record = base && featureRecord(base, testInfo.file);
+      if (record) process.env.GHERKIN_RECORD = record;
+      await use(undefined);
+    },
+    { auto: true },
+  ],
   demoImage: [
     async ({}, use) => {
       const shared = environment(sessionId("verify"));
@@ -112,35 +117,5 @@ export const test = base.extend<
   archive: async ({}, use) => use({ blocked: new Set<string>(), calls: 0, results: [] }),
   archiveExport: async ({}, use) => use({}),
   scope: async ({}, use) => use({}),
-  loginServer: async ({}, use) => {
-    const value = randomUUID();
-    const { hash } = createRequire(new URL("../apps/api/package.json", import.meta.url))(
-      "@node-rs/argon2",
-    );
-    const app = await asAdministrator({
-      passwordHash: await hash(value, {
-        algorithm: 2,
-        memoryCost: 19456,
-        timeCost: 2,
-        parallelism: 1,
-      }),
-      db: undefined,
-    });
-    try {
-      const url = await app.listen({ host: "127.0.0.1", port: 0 });
-      await use({ url, value });
-    } finally {
-      await app.close();
-    }
-  },
-  healthUrl: async ({}, use) => {
-    const app = await buildApp();
-    try {
-      const url = await app.listen({ host: "127.0.0.1", port: 0 });
-      await use(`${url}/api/health`);
-    } finally {
-      await app.close();
-    }
-  },
 });
 export const { Given, When, Then } = createBdd(test);

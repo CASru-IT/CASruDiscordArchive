@@ -83,7 +83,7 @@ Node.js とGitHub CLIを[開発環境](../../README.md)のとおりに準備し�
 
 1. GitHubの `pr-ci` が成功したら、リポジトリ内の追跡対象外の `.local/review.json` に判断を記録する。下の例の値は実際に確認した結果から記入する。SHAは40桁。承認を保留する場合は `decision` を `hold` とし、理由を引き継ぐ。
 2. [人に確認する範囲](development.md#人の確認と改善)に従う。依頼者が指示した要件と重要でない細部は合意済みで、`requirement` は `existing` とする。指示にない重要な決定で要件を足す場合は `new`、合意済みの要件や期待結果を変える・緩める場合は `changed` とする。機能の節目なら `milestone`、画面の見た目やUXを変えた場合とチャット等で個別に確認を求められた場合は `requested` を `true` にする。これらのいずれか、またはPR・対応Issueで一度でも `needs-human` を指定された場合、[確認手順](../../.agents/skills/casru-preview/SKILL.md)に従う。明示的な了承を受けてからラベルを外し、下の `human` を記載する。人の確認を要しない場合だけ `human` を省く。GitHubの未解決のレビュースレッドは自動で確認する。チャットや通常のコメントを含めて指摘が残る場合は `unresolved` に件数を記載する。
-3. 以下のコマンドをリポジトリのルートから実行する。登録には信頼できる `main` 上のスクリプトを使う。入力値は公開されるため、秘密情報や実際の投稿は含めない。GitHubは登録者が判断した内容までは検証しない。
+3. 以下のコマンドをリポジトリのルートから実行する。登録には信頼できる `main` 上のスクリプトを使う。依存が増えても欠けないよう、`tools` をまとめて取り出す。入力値は公開されるため、秘密情報や実際の投稿は含めない。GitHubは登録者が判断した内容までは検証しない。
 
 ```json
 {
@@ -130,7 +130,7 @@ Node.js とGitHub CLIを[開発環境](../../README.md)のとおりに準備し�
   set -eu
   dir=$(mktemp -d)
   git fetch https://github.com/CASru-IT/CASruDiscordArchive.git refs/heads/main
-  git archive -o "$dir/trusted.tar" FETCH_HEAD tools/review.ts tools/registration.ts tools/confirmation.ts tools/policy.ts tools/cycle.ts tools/history.ts
+  git archive -o "$dir/trusted.tar" FETCH_HEAD tools
   tar -xf "$dir/trusted.tar" -C "$dir"
   cd "$dir"
   node tools/review.ts < "$OLDPWD/.local/review.json"

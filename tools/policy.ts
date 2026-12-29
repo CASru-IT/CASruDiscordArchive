@@ -1,5 +1,6 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { type Revision, verifyCycle } from "./cycle.ts";
+
+export { impact } from "./impact.ts";
 
 const type = "(?:feat|fix|refactor|perf|test|docs|style|build|ci|chore|revert|spec|ai|arch)";
 const subject = new RegExp(`^${type}(?:\\([a-z][a-z0-9-]*\\))?!?: \\S[^\\r\\n]*$`, "u");
@@ -105,49 +106,4 @@ export function evaluate(change: Change, issue?: Issue, tracked: readonly string
     }
   }
   return { errors, warnings };
-}
-export function impact(files: string[], unsafe = false) {
-  if (unsafe || !files.length) return "all";
-  const roots = new Set<string>();
-  for (const file of files) {
-    if (
-      /^(README\.md|docs\/.+\.md|(?:apps\/web\/|features\/)?AGENTS\.md|\.agents\/skills\/casru-(?:development|preview)\/SKILL\.md)$/.test(
-        file,
-      )
-    )
-      continue;
-    const root = file.match(/^((?:apps|packages)\/[a-z0-9-]+)\/src\//)?.[1];
-    if (!root) return "all";
-    roots.add(root);
-  }
-  if (!roots.size) return "docs";
-  const workspaces = ["apps", "packages"]
-    .flatMap((base) => readdirSync(base).map((dir) => base + "/" + dir))
-    .filter((dir) => existsSync(dir + "/package.json"))
-    .map((dir) => {
-      const pkg = JSON.parse(readFileSync(dir + "/package.json", "utf8"));
-      const uses = Object.keys({
-        ...pkg.dependencies,
-        ...pkg.devDependencies,
-        ...pkg.peerDependencies,
-        ...pkg.optionalDependencies,
-      });
-      return { dir, name: String(pkg.name), uses };
-    });
-  const names = new Map(workspaces.map((w) => [w.dir, w.name]));
-  // Set iteration also visits newly added consumers, including transitive ones.
-  for (const root of roots) {
-    const name = names.get(root);
-    if (
-      !name ||
-      !/^(apps\/(api|bot|web)|packages\/(archive|api-client|backfill|scope|search|simulator))$/.test(
-        root,
-      )
-    )
-      return "all";
-    for (const w of workspaces) if (w.uses.includes(name)) roots.add(w.dir);
-  }
-  if (![...roots].some((dir) => dir.startsWith("apps/"))) return "all";
-  console.log("変更ファイルと推移的な利用側", files, [...roots]);
-  return [...roots].sort();
 }

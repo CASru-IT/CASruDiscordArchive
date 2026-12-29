@@ -21,7 +21,7 @@ Then("配布用の書込権限はタグの検証に成功した後だけ使え�
     );
   expect(publishing).toHaveLength(1);
   const workflow = publishing[0];
-  expect(Object.keys(workflow.jobs).sort()).toEqual(["publish", "verify"]);
+  expect(Object.keys(workflow.jobs).sort()).toEqual(["publish", "validation", "verify"]);
   expect(workflow.on).toEqual({ push: { tags: ["v*"] } });
   expect(workflow.permissions).toEqual({ contents: "read", actions: "read" });
   expect(workflow.jobs.verify.permissions).toBeUndefined();
@@ -36,8 +36,15 @@ Then("配布用の書込権限はタグの検証に成功した後だけ使え�
   expect(workflow.jobs.verify.if).toContain("github.event.created");
   expect(workflow.jobs.verify.if).toContain("!github.event.deleted");
   expect(workflow.jobs.verify.permissions?.packages).not.toBe("write");
-  expect(workflow.jobs.publish.needs).toBe("verify");
-  expect(workflow.jobs.publish.if).toBeUndefined();
+  expect(workflow.jobs.validation.needs).toBe("verify");
+  expect(workflow.jobs.validation.uses).toBe("./.github/workflows/pr.yml");
+  expect(workflow.jobs.publish.needs).toBe("validation");
+  expect(workflow.jobs.publish.if).toBe("needs.validation.outputs.tested == github.sha");
+  const check = parse(readFileSync(".github/workflows/pr.yml", "utf8"));
+  expect(check.on.workflow_call.outputs.tested.value).toContain("jobs.pr-ci.outputs.tested");
+  expect(check.jobs["pr-ci"].steps.find((s: { id?: string }) => s.id === "proof").if).toContain(
+    '"all"',
+  );
   expect(workflow.jobs.publish.permissions.packages).toBe("write");
   expect(
     workflow.jobs.verify.steps.some((s: any) => s.run?.includes("node tools/release.ts verify")),
@@ -49,14 +56,7 @@ Then("配布用の書込権限はタグの検証に成功した後だけ使え�
 
 Then("mainの同じコミットで全体検査に成功した未配布の版だけを許可する", async () => {
   const { gate } = await import("../../tools/release.ts");
-  const run = {
-    head_sha: sha,
-    head_branch: "main",
-    event: "push",
-    status: "completed",
-    conclusion: "success",
-    path: ".github/workflows/pr.yml",
-  };
+  const { complete } = await import("../../tools/suite.ts");
   const jobs = [
     "check",
     "ui-1/3",
@@ -67,18 +67,24 @@ Then("mainの同じコミットで全体検査に成功した未配布の版だ�
     "dev-verify",
   ]
     .map((s) => `validate (${s})`)
-    .concat("pr-ci")
+
     .map((name) => ({ name, conclusion: "success" }));
-  const input = { tag, sha, tagSha: sha, onMain: true, versions: [] as string[], run, jobs };
-  expect(() =>
-    gate({ ...input, jobs: [...jobs, { name: "coverage", conclusion: "skipped" }] }),
-  ).not.toThrow();
+  const input = { tag, sha, tagSha: sha, onMain: true, versions: [] as string[], tested: sha };
+  expect(complete("all", jobs)).toBe(true);
   for (const job of jobs) {
-    expect(() => gate({ ...input, jobs: jobs.filter((j) => j !== job) })).toThrow();
+    expect(
+      complete(
+        "all",
+        jobs.filter((j) => j !== job),
+      ),
+    ).toBe(false);
     for (const conclusion of ["failure", "skipped", "cancelled"])
-      expect(() =>
-        gate({ ...input, jobs: jobs.map((j) => (j === job ? { ...j, conclusion } : j)) }),
-      ).toThrow();
+      expect(
+        complete(
+          "all",
+          jobs.map((j) => (j === job ? { ...j, conclusion } : j)),
+        ),
+      ).toBe(false);
   }
   for (const valid of [tag, "v0.1.0", "v2.0.0-rc.1"])
     expect(() => gate({ ...input, tag: valid })).not.toThrow();

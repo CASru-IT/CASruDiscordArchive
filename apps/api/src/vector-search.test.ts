@@ -66,6 +66,8 @@ it("同じ投稿の画像を別々に数え、全ページの順で再検索しZ
   const done = new Promise<void>((resolve) => {
     finish = resolve;
   });
+  let closed = 0,
+    omit = false;
   const port = {
     listGuilds: guilds,
     readMessage: async (id: string) => ({
@@ -90,10 +92,12 @@ it("同じ投稿の画像を別々に数え、全ページの順で再検索しZ
           for await (const id of ids) selected.add(id);
         },
         async *ids() {
-          yield* selected;
+          if (!omit) yield* selected;
         },
         check: async () => false,
-        close: async () => {},
+        close: async () => {
+          closed++;
+        },
       };
     },
     zipper: {
@@ -150,6 +154,12 @@ it("同じ投稿の画像を別々に数え、全ページの順で再検索しZ
       complete: false,
       resultCount: 21,
     });
+    const reordered = await send("/api/search", {
+      ...query,
+      vector: { text: "海", limit: 21, kind: "image" },
+      cursor: page.nextCursor,
+    });
+    expect.soft(reordered.statusCode).toBe(200);
     const prior = { ...post, id: "8", author: "鈴木", createdAt: new Date(-1000) };
     Object.assign(vectors, {
       candidates: async () => [
@@ -160,8 +170,16 @@ it("同じ投稿の画像を別々に数え、全ページの順で再検索しZ
             { post: prior, role: "reply" },
           ],
         },
+        {
+          id: "unit2",
+          refs: [
+            { post: { ...post, id: "10" }, role: "primary" },
+            { post: prior, role: "reply" },
+          ],
+        },
       ],
     });
+    expect((await send("/api/search", { ...query, cursor: page.nextCursor })).statusCode).toBe(410);
     const talk = {
       vector: { ...vector, kind: "conversation" },
       condition: { type: "author", value: "田中" },
@@ -169,6 +187,7 @@ it("同じ投稿の画像を別々に数え、全ページの順で再検索しZ
     const conversation = (await send("/api/search", { scope, ...talk })).json();
     expect(conversation.groups).toEqual([
       { id: "unit1", messageIds: ["8", "9"], matchedIds: ["9"], replyIds: ["8"] },
+      { id: "unit2", messageIds: ["8", "10"], matchedIds: ["10"], replyIds: ["8"] },
     ]);
     expect((await send("/api/exports", { mode: "search", ...scope, ...talk })).statusCode).toBe(
       200,
@@ -176,7 +195,36 @@ it("同じ投稿の画像を別々に数え、全ページの順で再検索しZ
     expect(JSON.parse(entries.get("results.json") ?? "null")).toEqual(conversation.groups);
     expect(
       JSON.parse(entries.get("messages.json") ?? "null").map((p: typeof post) => p.id),
-    ).toEqual(["8", "9"]);
+    ).toEqual(["8", "9", "10"]);
+    const start = (signal: AbortSignal) =>
+      exportArchive({ ...request, mode: "search", vector: { ...vector, kind: "image" } }, signal);
+    for (const missing of ["selection", "post"]) {
+      omit = missing === "selection";
+      const read = port.readMessage;
+      if (!omit) Object.assign(port, { readMessage: async () => undefined });
+      Object.assign(vectors, { candidates: async () => units });
+      const result = await start(new AbortController().signal);
+      if (result.kind !== "stream") throw Error("出力開始に失敗");
+      await expect(Array.fromAsync(result.output)).rejects.toMatchObject({ reason: "erased" });
+      port.readMessage = read;
+    }
+    const abort = new AbortController();
+    let subsequent = 0;
+    const before = closed;
+    Object.assign(vectors.model, {
+      query: async (_: unknown, __: unknown, signal?: AbortSignal) => {
+        abort.abort();
+        expect.soft(signal?.aborted).toBe(true);
+        return [1, 0];
+      },
+    });
+    vectors.candidateIds = async () => {
+      subsequent++;
+      return [];
+    };
+    await start(abort.signal).catch(() => {});
+    expect(closed).toBe(before + 1);
+    expect(subsequent).toBe(0);
     expect((await send("/api/search", { ...query, cursor: "bad" })).statusCode).toBe(422);
     vectors.model.query = async () => {
       throw Error("停止");

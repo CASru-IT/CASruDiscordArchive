@@ -3,6 +3,7 @@ import type { Database, Transaction } from "@casru/db";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { visible } from "./access.js";
 import {
+  erasures,
   files,
   links,
   messages,
@@ -281,6 +282,13 @@ export function vectorStore(db: Database) {
     });
   }
   return {
+    async erasureCount() {
+      const [row] = await db
+        .select({ count: erasures.count })
+        .from(erasures)
+        .where(eq(erasures.id, 1));
+      return row?.count ?? 0n;
+    },
     sources: (place: Place, ids?: string[]) => sources(db, place, ids),
     related: (id: string) => related(db, id),
     stage: (plan: VectorPlan, guard?: Guard) => guarded((tx) => stage(tx, plan), guard),

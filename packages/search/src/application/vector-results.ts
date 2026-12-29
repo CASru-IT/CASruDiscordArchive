@@ -19,6 +19,7 @@ export type VectorCriteria = {
   limit?: number;
 };
 export type VectorPorts = {
+  erasureCount(): Promise<bigint>;
   guilds(): Promise<Guild[]>;
   model: {
     query(kind: Kind, text: string): Promise<number[]>;
@@ -196,6 +197,7 @@ export async function vectorResults(ports: VectorPorts, criteria: VectorCriteria
     };
     ids.sort((a, b) => scoreOf(b) - scoreOf(a) || (a < b ? -1 : a > b ? 1 : 0));
     // Recheck against the archive after scoring. Only the selected groups outlive a batch.
+    const before = await ports.erasureCount();
     for (let start = 0; start < ids.length; start += 500) {
       const batch = ids.slice(start, start + 500);
       const rows = new Map<string, Ranked>();
@@ -236,12 +238,14 @@ export async function vectorResults(ports: VectorPorts, criteria: VectorCriteria
       if (Date.now() > deadline) return { ok: false, code: "timeout" };
       if (kind === "image" && chosen.length === limit) break;
     }
+    if ((await ports.erasureCount()) !== before) return { ok: false, code: "unavailable" };
     return { ok: true, hits: ordered(chosen, order) };
   } catch (e) {
     return {
       ok: false,
       code:
-        e instanceof RegexTimeoutError || (e instanceof Error && e.name === "TimeoutError")
+        e instanceof RegexTimeoutError ||
+        (e instanceof Error && (e.name === "TimeoutError" || ("code" in e && e.code === "timeout")))
           ? "timeout"
           : "unavailable",
     };

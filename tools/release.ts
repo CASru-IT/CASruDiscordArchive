@@ -290,7 +290,53 @@ async function main() {
     },
     async record(output) {
       const path = join(dir, "manifest.json");
-      writeFileSync(path, `${JSON.stringify(output, null, 2)}\n`);
+      const searchImage = `ghcr.io/${repository}/search`;
+      const metadata = join(dir, "search.json");
+      execFileSync(
+        "docker",
+        [
+          "buildx",
+          "build",
+          "--tag",
+          `${searchImage}:run-${id}-${attempt}`,
+          "--label",
+          `org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}`,
+          "--metadata-file",
+          metadata,
+          "--push",
+          "infra/opensearch",
+        ],
+        { stdio: "inherit" },
+      );
+      const digest = JSON.parse(readFileSync(metadata, "utf8"))["containerimage.digest"];
+      assert(/^sha256:[a-f0-9]{64}$/.test(digest));
+      const search = `${searchImage}@${digest}`;
+      run("docker", "pull", search);
+      writeFileSync(path, `${JSON.stringify({ ...output, search }, null, 2)}\n`);
+      writeFileSync(join(dir, "VERSION"), `${tag}\n`);
+      const archive = join(dir, "casru-discord-archive.tar.gz");
+      run(
+        "tar",
+        "-czf",
+        archive,
+        "install.sh",
+        "compose.yaml",
+        "compose.discord.yaml",
+        "tools/deploy.ts",
+        "tools/release.ts",
+        "tools/archive-cli.ts",
+        "tools/updater.ts",
+        "tools/distribution.ts",
+        "-C",
+        dir,
+        "VERSION",
+      );
+      const checksums = join(dir, "SHA256SUMS");
+      writeFileSync(
+        checksums,
+        createHash("sha256").update(readFileSync(archive)).digest("hex") +
+          "  casru-discord-archive.tar.gz\n",
+      );
       assert(!listing().some((r) => r.tag_name === tag));
       assert.equal(JSON.parse(gh("api", `${root}/commits/${encodeURIComponent(tag)}`)).sha, sha);
       gh(
@@ -298,11 +344,14 @@ async function main() {
         "create",
         tag,
         path,
+        archive,
+        checksums,
         "--verify-tag",
         "--title",
         tag,
         "--notes",
-        "検証済みの構成は manifest.json を参照してください。",
+        "casru-discord-archive.tar.gz と SHA256SUMS を取得して展開し、sudo bash install.sh を実行してください。",
+        "--generate-notes",
         ...(tag.split("+")[0]?.includes("-") ? ["--prerelease"] : []),
       );
     },

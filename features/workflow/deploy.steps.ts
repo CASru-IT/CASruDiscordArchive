@@ -236,7 +236,7 @@ Then(
   },
 );
 Then(
-  "イメージ取得失敗や既存投稿なしや事前読取の失敗では稼働版を変更せず異常を通知する",
+  "イメージ取得失敗や件数の確認失敗や事前読取の失敗では稼働版を変更せず異常を通知する",
   async () => {
     for (const [index, fail] of start.entries())
       expect(await run(sample(), fail)).toEqual({
@@ -249,4 +249,78 @@ Then("稼働版の移行がDBの先頭でDBが更新先の先頭なら移行済�
   const i = skipped();
   i.db.push({ hash: "e".repeat(64), when: 20 });
   expect(await run(i)).toEqual({ outcome: "updated", calls: [...start, ...update, "save v1.0.2"] });
+});
+Then(
+  "投稿が0件なら設定を読み取り投稿があれば同じ投稿を確認し不正な取得結果では中止する",
+  async () => {
+    const { probe } = await import("../../tools/deploy.ts");
+    const empty = probe("");
+    expect(empty.path).toBe("/api/guilds");
+    expect(empty.accept([])).toBe(true);
+    expect(empty.accept([{ id: "12", name: "合成", enabledSince: null, nodes: [] }])).toBe(true);
+    expect(empty.accept({ ok: false })).toBe(false);
+    expect(empty.accept([{}])).toBe(false);
+    const post = probe("12|34|56");
+    expect(post.path).toBe("/api/guilds/12/channels/34/messages/56");
+    expect(post.accept([])).toBe(false);
+    expect(post.accept([{ current: true, content: "" }])).toBe(true);
+    for (const value of ["||", "12|34", "error"]) expect(() => probe(value)).toThrow();
+  },
+);
+Then("別の版や期限切れの復元確認や処理中の更新を拒否する", async () => {
+  const { canStart } = await import("../../tools/deploy.ts");
+  const s = sample();
+  const request = { tag: s.target.tag, sha: s.target.sha };
+  expect(canStart(s, request, false)).toBe(true);
+  expect(canStart(s, request, true)).toBe(false);
+  expect(canStart(s, { ...request, sha: s.current.sha }, false)).toBe(false);
+  expect(canStart(s, { ...request, tag: "v1.2.0" }, false)).toBe(false);
+  expect(
+    canStart({ ...s, target: s.current }, { tag: s.current.tag, sha: s.current.sha }, false),
+  ).toBe(false);
+  expect(canStart({ ...s, now: s.backup.expiresAt }, request, false)).toBe(false);
+});
+Then("配置定義に移行用と全アプリの公開イメージを反映して保存先を維持する", async () => {
+  const { pin } = await import("../../tools/deploy.ts");
+  const { target } = sample();
+  const services = { bot: {}, api: {}, web: {}, migrate: {}, db: { image: "postgres" } };
+  const old = { services, volumes: { data: {} } };
+  const config = pin(old, target);
+  expect(config.services).toMatchObject({
+    bot: { image: target.images.bot },
+    api: { image: target.images.api },
+    web: { image: target.images.web },
+    migrate: { image: target.images.api },
+    db: { image: "postgres" },
+  });
+  expect(config.volumes).toEqual(old.volumes);
+  expect(config["x-archive"]).toEqual(target);
+  expect(old.services.web).toEqual({});
+});
+Then("画面から同じロックの進捗と終了結果が読めて中断したら再開を拒否する", async () => {
+  const { withLock, progress, notice } = await import("../../tools/deploy.ts");
+  const dir = mkdtempSync(join(tmpdir(), "status-"));
+  try {
+    const report = await withLock(
+      dir,
+      async () => {
+        expect(progress(dir).busy).toBe(true);
+        expect(progress(dir).blocked).toBe(false);
+        return "updated";
+      },
+      true,
+    );
+    expect(report.code).toBe(0);
+    expect(progress(dir)).toEqual({ busy: false, blocked: false, message: notice("updated").text });
+    writeFileSync(join(dir, "deploy.lock"), "unknown");
+    expect(progress(dir)).toEqual({ busy: false, blocked: true, message: notice("stopped").text });
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+Then("管理パスワードは前後の空白がなく16文字以上で画面の256文字上限に収まる", async () => {
+  const { validPassword } = await import("../../tools/distribution.ts");
+  for (const length of [16, 256]) expect(validPassword("a".repeat(length))).toBe(true);
+  for (const value of ["a".repeat(15), "a".repeat(257), " " + "a".repeat(16), "a".repeat(16) + " "])
+    expect(validPassword(value)).toBe(false);
 });

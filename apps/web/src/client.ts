@@ -72,7 +72,12 @@ export type PolicyChange =
   paths["/api/vector-policies"]["put"]["requestBody"]["content"]["application/json"];
 type ModelResponse = paths["/api/models"]["get"]["responses"][200]["content"]["application/json"];
 type ModelTest = paths["/api/models/test"]["post"];
+export type UpdateInfo =
+  paths["/api/updates"]["get"]["responses"][200]["content"]["application/json"];
 export const api = {
+  updates: () => request<UpdateInfo>("updates"),
+  installUpdate: (tag: string, sha: string) =>
+    request<{ ok: boolean }>("updates", "POST", { tag, sha }),
   models: () => request<ModelResponse>("models"),
   vectorMarks: (ids: string[]) =>
     request<Record<string, NonNullable<Message["vectorMark"]>>>("search/vector-marks", "POST", {

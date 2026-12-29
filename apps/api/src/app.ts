@@ -64,6 +64,7 @@ import {
   vectorPolicyChange,
   vectorProgress,
 } from "./schemas.js";
+import { registerUpdates } from "./updates.js";
 import { vectorPage } from "./vector-search.js";
 
 export { createExportService } from "./export-service.js";
@@ -254,6 +255,7 @@ export async function buildApp(runtime?: Runtime) {
     return reply.code(401).send({ ok: false });
   });
   registerModels(app, getRuntime);
+  registerUpdates(app);
   app.get(healthRoute, { schema: { hide: true } }, async () => {
     if (runtime) await runtime.db.execute(sql`select 1 from admin_sessions limit 1`);
     return { ok: true };

@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
-import { readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { type Manifest, manifest, type Service, services } from "./release.ts";
 
@@ -57,12 +57,9 @@ export function published(
   return manifest(value, value.images, value.migrationRequired);
 }
 
-function ready(s: Snapshot) {
-  const { current, target, backup, free, minimum, db, entries } = s;
-  for (const v of [current, target]) manifest(v, v.images, v.migrationRequired);
-  assert(s.forward && current.repository === target.repository);
-  if (current.tag === target.tag) assert.deepEqual(current, target);
-  assert.deepEqual(s.active, current.images);
+type Confirmation = Pick<Snapshot, "current" | "project" | "backup" | "now">;
+export function confirmBackup(s: Confirmation) {
+  const { current, backup } = s;
   assert(
     backup.project === s.project &&
       backup.tag === current.tag &&
@@ -76,6 +73,68 @@ function ready(s: Snapshot) {
       backup.checkedAt <= s.now &&
       s.now < backup.expiresAt,
   );
+}
+export function canStart(
+  s: Confirmation & { target: Manifest },
+  request: Pick<Manifest, "tag" | "sha">,
+  busy: boolean,
+) {
+  if (
+    busy ||
+    s.target.tag === s.current.tag ||
+    s.target.tag !== request.tag ||
+    s.target.sha !== request.sha
+  )
+    return false;
+  try {
+    confirmBackup(s);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function probe(value: string) {
+  if (value === "")
+    return {
+      path: "/api/guilds",
+      accept: (rows: unknown) =>
+        Array.isArray(rows) &&
+        rows.every(
+          (g) =>
+            g &&
+            typeof g.id === "string" &&
+            typeof g.name === "string" &&
+            "enabledSince" in g &&
+            Array.isArray(g.nodes),
+        ),
+    };
+  const record = value.split("|");
+  assert(record.length === 3 && record.every((id) => /^[0-9]+$/.test(id)));
+  return {
+    path: `/api/guilds/${record[0]}/channels/${record[1]}/messages/${record[2]}`,
+    accept: (rows: unknown) =>
+      Array.isArray(rows) && rows.some((r) => r?.current === true && typeof r.content === "string"),
+  };
+}
+
+export function pin<T extends { services: Record<string, object> }>(source: T, v: Manifest) {
+  const config = structuredClone(source);
+  for (const name of [...services, "migrate"] as const) {
+    const service = config.services[name];
+    assert(service);
+    Object.assign(service, { image: v.images[name === "migrate" ? "api" : name] });
+  }
+  return { ...config, "x-archive": v };
+}
+
+function ready(s: Snapshot) {
+  const { current, target, free, minimum, db, entries } = s;
+  for (const v of [current, target]) manifest(v, v.images, v.migrationRequired);
+  assert(s.forward && current.repository === target.repository);
+  if (current.tag === target.tag) assert.deepEqual(current, target);
+  assert.deepEqual(s.active, current.images);
+  confirmBackup(s);
   assert(
     Number.isSafeInteger(minimum) &&
       minimum > 0 &&
@@ -159,17 +218,39 @@ function command(bin: string, args: string[], input?: string) {
     maxBuffer: 16 * 1024 * 1024,
   }).trim();
 }
-function load(repository: string, tag: string) {
-  assert(/^v[0-9][0-9A-Za-z.+-]*$/.test(tag));
-  const path = `repos/${repository}`;
-  const meta = JSON.parse(
-    command("gh", ["api", `${path}/releases/tags/${encodeURIComponent(tag)}`]),
+export const repository = "casru-it/casrudiscordarchive";
+export async function github(path: string) {
+  const reply = await fetch(`https://api.github.com/repos/${repository}/${path}`, {
+    signal: AbortSignal.timeout(20000),
+  });
+  assert(reply.ok);
+  return reply.json();
+}
+export async function load(tag?: string) {
+  if (tag) assert(/^v\d+\.\d+\.\d+$/.test(tag));
+  const meta = await github(tag ? `releases/tags/${tag}` : "releases/latest");
+  const name = meta.tag_name;
+  assert(!meta.prerelease && /^v\d+\.\d+\.\d+$/.test(name) && (!tag || name === tag));
+  const { sha } = await github(`commits/${name}`);
+  const reply = await fetch(
+    `https://github.com/${repository}/releases/download/${name}/manifest.json`,
+    { signal: AbortSignal.timeout(20000) },
   );
-  const sha = JSON.parse(command("gh", ["api", `${path}/commits/${encodeURIComponent(tag)}`])).sha;
-  const value = JSON.parse(
-    command("gh", ["release", "download", tag, "-R", repository, "-p", "manifest.json", "-O", "-"]),
+  assert(reply.ok);
+  const value = await reply.json();
+  const version = published(value, repository, name, sha, meta);
+  return { version, search: value.search, notes: String(meta.body ?? "").slice(0, 1500) };
+}
+export function configuration(dir: string) {
+  const path = join(dir, "compose.json");
+  const config = JSON.parse(
+    readFileSync(existsSync(path) ? path : join(dir, "compose.held"), "utf8"),
   );
-  return published(value, repository, tag, sha, meta);
+  const version: Manifest = config["x-archive"];
+  assert.equal(version.repository, repository);
+  const current = manifest(version, version.images, version.migrationRequired);
+  assert.deepEqual(pin(config, current), config);
+  return { config, current };
 }
 const docker = (...args: string[]) => command("docker", args);
 // Drizzle stores the hash of the SQL alone. The release also binds its journal metadata.
@@ -199,34 +280,32 @@ function migrations(version: Manifest): Snapshot["entries"] {
 async function execute(dir: string, tag: string): Promise<Outcome> {
   const file = (name: string) => join(dir, name);
   const json = (name: string) => JSON.parse(readFileSync(file(name), "utf8"));
-  const { repository, project, minimum, discord } = json("environment.json");
-  assert(/^[a-z0-9-]+\/[a-z0-9._-]+$/.test(repository) && /^[a-z0-9][a-z0-9_-]*$/.test(project));
-  assert(typeof discord === "boolean");
-  const current = load(repository, readFileSync(file("current"), "utf8").trim());
-  const target = load(repository, tag);
+  const { project, minimum, discord } = json("environment.json");
+  const { current, config } = configuration(dir);
+  assert(config.name === project);
+  const { version: target } = await load(tag);
+  if (process.argv[3]) assert.equal(process.argv[3], target.sha);
   const forward =
     current.sha === target.sha ||
-    JSON.parse(command("gh", ["api", `repos/${repository}/compare/${current.sha}...${target.sha}`]))
-      .status === "ahead";
+    (await github(`compare/${current.sha}...${target.sha}`)).status === "ahead";
   assert(forward);
-  process.env.SECRETS_DIR = dir;
+  confirmBackup({ project, current, backup: json("backup.json"), now: Date.now() });
   const compose = (version: Manifest, ...args: string[]) =>
     command(
       "docker",
       [
         "compose",
         "--env-file",
-        file("compose.env"),
+        "/dev/null",
+        "--project-directory",
+        dir,
         "-p",
         project,
-        "-f",
-        "compose.yaml",
-        ...(discord ? ["-f", "compose.discord.yaml"] : []),
         "-f",
         "-",
         ...args,
       ],
-      overlay(version),
+      JSON.stringify(pin(config, version)),
     );
   const live = (...args: string[]) => compose(current, ...args);
   const sql = (query: string) =>
@@ -275,32 +354,37 @@ async function execute(dir: string, tag: string): Promise<Outcome> {
       ),
     );
   }
-  const record = sql("select guild_id,channel_id,id from messages order by id limit 1").split("|");
-  assert(record.length === 3 && record.every((id) => /^[0-9]+$/.test(id)));
-  const route = `/api/guilds/${record[0]}/channels/${record[1]}/messages/${record[2]}`;
+  const check = probe(sql("select guild_id,channel_id,id from messages order by id limit 1"));
   async function read() {
     const address = live("port", "web", "80");
     assert(/^127\.0\.0\.1:\d+$/.test(address));
     const origin = `http://${address}`;
     const request = (path: string, init: RequestInit = {}) =>
-      fetch(origin + path, { ...init, signal: AbortSignal.timeout(15000), redirect: "error" });
+      // A fixed port can point to a different Web container after the switch.
+      fetch(origin + path, {
+        ...init,
+        headers: { ...init?.headers, connection: "close" },
+        signal: AbortSignal.timeout(15000),
+        redirect: "error",
+      });
     const health = await request("/api/health");
     assert(health.ok && ((await health.json()) as { ok: boolean }).ok === true);
-    const login = await request("/api/session", {
-      method: "POST",
-      headers: { origin, "x-casru": "1", "content-type": "application/json" },
-      body: JSON.stringify({ password: readFileSync(file("admin_password"), "utf8").trim() }),
-    });
+    const signIn = () =>
+      request("/api/session", {
+        method: "POST",
+        headers: { origin, "x-casru": "1", "content-type": "application/json" },
+        body: JSON.stringify({ password: readFileSync(file("admin_password"), "utf8").trim() }),
+      });
+    let login = await signIn();
+    if (login.status === 429) {
+      await new Promise((resolve) => setTimeout(resolve, 61000));
+      login = await signIn();
+    }
     const cookie = login.headers.get("set-cookie")?.split(";")[0];
     assert(login.ok && cookie);
     try {
-      const reply = await request(route, { headers: { cookie } });
-      assert(reply.ok);
-      const rows = await reply.json();
-      assert(
-        Array.isArray(rows) &&
-          rows.some((r) => r.current === true && typeof r.content === "string"),
-      );
+      const reply = await request(check.path, { headers: { cookie } });
+      assert(reply.ok && check.accept(await reply.json()));
     } finally {
       await request("/api/session", {
         method: "DELETE",
@@ -315,6 +399,7 @@ async function execute(dir: string, tag: string): Promise<Outcome> {
       minimum > 0 &&
       space().every((n) => Number.isSafeInteger(n) && n >= minimum),
   );
+  record(dir, "イメージを取得中");
   for (const name of services)
     if (target.images[name] !== current.images[name]) docker("pull", target.images[name]);
   const entries = migrations(target);
@@ -337,7 +422,8 @@ async function execute(dir: string, tag: string): Promise<Outcome> {
       entries.slice(0, count).map(({ hash, when }) => ({ hash, when })),
     );
   let applied = false;
-  return deploy(s, {
+  const held = file("compose.held");
+  const result = await deploy(s, {
     prepare() {
       assert.deepEqual(active(), current.images);
     },
@@ -352,14 +438,20 @@ async function execute(dir: string, tag: string): Promise<Outcome> {
           db: history(),
           active: active(),
         });
+        // Keep compose.py from reading a stale definition during the switch.
+        assert(!existsSync(held));
+        assert.deepEqual(configuration(dir).config, config);
+        renameSync(file("compose.json"), held);
         applied = true;
       }
     },
     migrate() {
+      record(dir, "データベースを更新中");
       compose(target, "run", "--rm", "-T", "--no-deps", "migrate");
       confirmed(entries.length);
     },
     apply(version, names) {
+      record(dir, version === current ? "直前の版に復帰中" : "サービスを切り替え中");
       compose(
         version,
         "up",
@@ -374,43 +466,90 @@ async function execute(dir: string, tag: string): Promise<Outcome> {
       );
     },
     check(version, count) {
+      record(dir, "動作を確認中");
       confirmed(count);
       assert.deepEqual(active(), version.images);
     },
     save(version) {
-      writeFileSync(file("current.next"), `${version.tag}\n`, {
+      assert.deepEqual(configuration(dir).config, config);
+      writeFileSync(file("compose.next"), JSON.stringify(pin(config, version), null, 2), {
         flag: "wx",
         mode: 0o600,
         flush: true,
       });
-      renameSync(file("current.next"), file("current"));
+      assert.deepEqual(active(), version.images);
+      assert(!existsSync(file("compose.json")));
+      renameSync(file("compose.next"), file("compose.json"));
+      unlinkSync(held);
     },
   });
+  if (result === "recovered") {
+    if (existsSync(file("compose.json"))) return "stopped";
+    renameSync(held, file("compose.json"));
+  }
+  return result;
+}
+function record(dir: string, message: string) {
+  const next = join(dir, "result.next");
+  writeFileSync(next, JSON.stringify({ message }), { flush: true, mode: 0o600 });
+  renameSync(next, join(dir, "result.json"));
+}
+export function progress(dir: string) {
+  const lock = join(dir, "deploy.lock");
+  const result = join(dir, "result.json");
+  let busy = false;
+  let blocked = false;
+  if (existsSync(lock)) {
+    try {
+      const pid = Number(readFileSync(lock, "utf8"));
+      assert(Number.isSafeInteger(pid) && pid > 0);
+      process.kill(pid, 0);
+      busy = true;
+    } catch {
+      blocked = existsSync(lock);
+    }
+  }
+  return {
+    busy,
+    blocked,
+    message: blocked
+      ? notice("stopped").text
+      : existsSync(result)
+        ? JSON.parse(readFileSync(result, "utf8")).message
+        : "",
+  };
 }
 async function main() {
   // biome-ignore lint/suspicious/noUndeclaredEnvVars: only read by the uncached operator CLI
   const dir = process.env.DEPLOY_DIR;
-  if (!dir || !isAbsolute(dir) || process.argv.length !== 3) return notice("rejected");
-  return withLock(dir, () => execute(dir, process.argv[2] ?? ""));
+  if (!dir || !isAbsolute(dir) || ![3, 4].includes(process.argv.length)) return notice("rejected");
+  return withLock(dir, () => execute(dir, process.argv[2] ?? ""), true);
 }
-export async function withLock(dir: string, operation: () => Promise<Outcome>) {
+export async function withLock(dir: string, operation: () => Promise<Outcome>, persist = false) {
   const lock = join(dir, "deploy.lock");
   try {
-    writeFileSync(lock, "pending\n", { flag: "wx", mode: 0o600, flush: true });
+    writeFileSync(lock, String(process.pid), { flag: "wx", mode: 0o600, flush: true });
   } catch {
     return { code: 1, text: "更新中または前回中断。管理者が状態を確認してください" };
   }
   let result: Outcome;
   try {
+    if (persist) {
+      record(dir, "更新前の確認中");
+      process.send?.("accepted");
+    }
     result = await operation();
   } catch {
-    result = "rejected";
+    result = existsSync(join(dir, "compose.held")) ? "stopped" : "rejected";
   }
-  if (result !== "stopped") unlinkSync(lock);
+  if (persist) record(dir, notice(result).text);
+  if (result === "stopped") writeFileSync(lock, "stopped");
+  else unlinkSync(lock);
   return notice(result);
 }
 if (import.meta.main) {
   const message = await main().catch(() => notice("stopped"));
+
   if (message.code) console.error(message.text);
   else console.log(message.text);
   process.exitCode = message.code;

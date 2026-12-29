@@ -23,6 +23,7 @@ import { captureNames } from "./CaptureStatus";
 import { DiscordImage } from "./DiscordImage";
 import { useExport } from "./export/ExportContext";
 import { TargetCheck as ControlledTargetCheck } from "./TargetCheck";
+import { UpdateDialog } from "./UpdateDialog";
 
 const stages = {
   normal: "",
@@ -75,7 +76,7 @@ export function Servers({
   select,
 }: {
   guilds: Guild[];
-  active: Guild;
+  active: Guild | undefined;
   fail: ((error: unknown) => void) | undefined;
   select: (guild: Guild) => void;
 }) {
@@ -90,7 +91,7 @@ export function Servers({
             type="button"
             key={guild.id}
             aria-label={guild.name}
-            aria-current={active.id === guild.id}
+            aria-current={active?.id === guild.id}
             onClick={() => select(guild)}
           >
             <Icon size={22} />
@@ -101,6 +102,7 @@ export function Servers({
           </button>
         );
       })}
+      <UpdateDialog />
       {fail && <AttachmentSettings fail={fail} />}
     </nav>
   );

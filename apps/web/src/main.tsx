@@ -107,7 +107,7 @@ function App() {
       setLoggingOut(false);
     }
   }
-  const servers = guild && (
+  const servers = guilds && (
     <Servers
       fail={node ? fail : undefined}
       guilds={guilds ?? []}

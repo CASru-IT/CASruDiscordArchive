@@ -21,6 +21,7 @@ read -rp 'Composeプロジェクト名 [discord-archive]: ' project
 read -rp 'ローカルポート [4100]: ' port
 guilds=auto
 read -rp '容量のしきい値（%） [80,90,95]: ' capacity
+. ./tools/install-notices.sh
 IFS= read -rsp '管理パスワード（16〜256文字、前後の空白なし）: ' admin; echo
 token=
 [[ ${#admin} -ge 16 ]] || { echo '入力を確認してください';exit 1; }

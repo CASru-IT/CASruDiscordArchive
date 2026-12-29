@@ -32,7 +32,7 @@ v0.1.0 の新規導入は [README の一行コマンド](../../README.md#配布�
 Windows と Mac は Docker Desktop を起動する。Windows は Linux コンテナを選び、PowerShell を使う。Linux は Docker Engine と Compose を使う。確認環境は Engine 29.10.2、Compose v2.40.3。名前付きボリュームのサブディレクトリをマウントできる環境が必要。ホストの Node.js、systemd、Docker ソケットの共有は不要。
 
 1. [配布ページ](https://github.com/CASru-IT/CASruDiscordArchive/releases)から対象版の `compose.json` を専用フォルダに保存し、そこでターミナルを開く。v0.1.0 の公開時にはこのファイルは付属していない。別途生成した v0.1.0 用ファイルを使う場合、Apple Silicon では amd64 エミュレーションが必要。以降のマルチアーキテクチャ版は Linux amd64 と arm64 を自動選択する。
-2. `docker compose -f compose.json run --rm setup` を実行する。認証設定対応版では管理パスワード（16〜256文字、前後の空白なし）のみ入力する。v0.1.0 はサーバー ID、管理パスワード、Bot トークンの順に入力する。DB パスワードは自動生成する。設定済みなら上書きしない。
+2. `docker compose -f compose.json run --rm setup` を実行する。次版では保存範囲・閲覧者・保存先の暗号化・メンバーへの案内を一項目ずつ確認し、各項目に `yes` と入力してから管理パスワード（16〜256文字、前後の空白なし）を入力する。v0.1.0 はサーバー ID、管理パスワード、Bot トークンの順に入力する。DB パスワードは自動生成する。設定済みなら上書きしない。
 3. `docker compose -f compose.json up -d --wait --wait-timeout 300 web search` を実行する。起動できなければ `docker compose -f compose.json ps -a` で確認する。移行用の migrate は終了コード 0 で正常。初期設定に成功していれば起動だけ再試行できる。
 4. [管理画面](http://127.0.0.1:4100)にログインし、[認証設定](admin.md#認証設定)でBotトークンを登録して保存対象を選ぶ。新規サーバーの保存は初期状態で無効。停止は `docker compose -f compose.json stop`、再開は手順3を使う。
 
@@ -56,7 +56,7 @@ tar -xzf casru-discord-archive.tar.gz &&
 sudo bash install.sh
 ```
 
-インストーラーは配置先、Composeプロジェクト、固定ポート、容量しきい値、管理パスワード（16〜256文字、前後の空白なし）を尋ねる。DBパスワードは自動生成する。秘密は管理者のみが入れるディレクトリに保管し、必要なコンテナだけに個別にマウントする。初回起動でDB移行を実行する。1ホスト1環境を想定し、既存配置を上書きしない。失敗時は構築済みの設定とボリュームを確認し、初回起動で失敗したときは原因を解消して `sudo bash install.sh --resume` を実行する。取得・入力確認の失敗で配置先をまだ作成していない場合は通常の導入からやり直す。
+インストーラーは配置先、Composeプロジェクト、固定ポート、容量しきい値、Compose 版と同じ4項目の確認、管理パスワード（16〜256文字、前後の空白なし）を尋ねる。DBパスワードは自動生成する。秘密は管理者のみが入れるディレクトリに保管し、必要なコンテナだけに個別にマウントする。初回起動でDB移行を実行する。1ホスト1環境を想定し、既存配置を上書きしない。失敗時は構築済みの設定とボリュームを確認し、初回起動で失敗したときは原因を解消して `sudo bash install.sh --resume` を実行する。取得・入力確認の失敗で配置先をまだ作成していない場合は通常の導入からやり直す。
 
 Webの既定は `http://127.0.0.1:4100`。別端末からは[SSHで転送](admin.md)する。初回ログインで保存対象を選ぶ。初回導入と更新にGit、GitHubのログイン、ソースのビルドは不要。運用ツールは `/opt/casru-discord-archive`、設定は既定で `/etc/casru-discord-archive`、更新サービスは `casru-discord-archive.service`。
 

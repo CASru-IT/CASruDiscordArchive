@@ -221,7 +221,10 @@ it("製品を直接または間接に使うツール試験だけを残す", () =
   expect(impact(["packages/search/src/index.ts"])).toMatchObject({
     tools: ["tools/rebuild.test.ts"],
   });
-  expect(impact(["packages/db/src/index.ts"])).toMatchObject({
+  const db = ["packages/db/src/index.ts"];
+  expect(impact(db)).toBe("all");
+  const tracked = execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" }).split("\0");
+  expect(loaders(tracked, db)).toMatchObject({
     tools: expect.arrayContaining(["tools/reconnect.test.ts", "tools/rebuild.test.ts"]),
   });
 });

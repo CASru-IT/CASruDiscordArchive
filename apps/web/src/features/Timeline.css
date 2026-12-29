@@ -36,7 +36,8 @@
   font-size: var(--title-size);
   letter-spacing: -0.03em;
 }
-article {
+article,
+.search-hit {
   display: flex;
   gap: 12px;
   padding: 10px 18px;
@@ -45,7 +46,8 @@ article {
     box-shadow var(--motion);
   overflow-wrap: anywhere;
 }
-article:hover {
+article:hover,
+.search-hit:is(:hover, :focus-visible) {
   background: #090909;
 }
 .avatar {
@@ -68,7 +70,8 @@ article :where(.post) p {
     opacity var(--panel),
     color var(--motion);
 }
-article p {
+article p,
+.hit-snippet {
   white-space: pre-wrap;
   font-size: var(--body-size);
   line-height: 1.55;

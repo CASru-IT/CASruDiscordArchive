@@ -1,8 +1,8 @@
 import type { Channel, Guild } from "@casru/api-client";
 import {
   ArrowLeft,
-  ArrowRight,
   AtSign,
+  Ellipsis,
   Hash,
   ImageIcon,
   ListFilter,
@@ -37,6 +37,7 @@ function Snippet({ text, term }: { text: string; term: string }) {
 }
 
 type Props = {
+  messages: readonly { id: string }[] | undefined;
   guilds: Guild[];
   guild: Guild;
   node: Channel;
@@ -48,6 +49,7 @@ type Props = {
   openMessage: (guildId: string, channelId: string, id: string) => void;
 };
 export function Search({
+  messages,
   guilds,
   guild,
   node,
@@ -142,7 +144,10 @@ export function Search({
       setView(nav.snapshot());
     }
   }, [nav, removedId]);
+  // Freeze adjacency when searching, so visiting another channel cannot move the breaks.
+  const [positions, setPositions] = useState(new Map<string, number>());
   const run = async () => {
+    setPositions(new Map(messages?.map((m, i) => [m.id, i])));
     pendingRestore.current = null;
     exporter.clearSearch();
     const task = nav.submit();
@@ -160,7 +165,7 @@ export function Search({
     );
     const member = memberFocus.current
       ? target
-          ?.closest("article")
+          ?.closest("[data-result]")
           ?.querySelector<HTMLButtonElement>(`[data-message="${CSS.escape(memberFocus.current)}"]`)
       : null;
     (member ?? target ?? searchInput.current)?.focus({ preventScroll: true });
@@ -494,19 +499,47 @@ export function Search({
         </p>
         {view.result.kind === "ok" && (
           <>
-            {view.result.hits.map((hit, index) =>
-              hit.group ? (
-                <article className="vector-hit enter" key={hit.id} data-result={hit.id}>
-                  <header>
-                    <span>
-                      {index + 1} · {hit.group.attachmentId ? "画像" : "会話"}
-                    </span>
-                    {hit.place?.breadcrumb}
-                  </header>
-                  {hit.group.members.map((member, i) => {
-                    const group = hit.group!;
-                    const file = member.files?.find((f) => f.id === group.attachmentId);
-                    const matched = group.matchedIds.includes(member.id);
+            {view.result.hits.map((hit, index, hits) => {
+              const previous = hits[index - 1];
+              const group = hit.group;
+              const members = group?.members ?? [hit];
+              const changedPlace =
+                !previous ||
+                previous.guildId !== hit.guildId ||
+                previous.channelId !== hit.channelId;
+              const last = previous?.group?.members.at(-1) ?? previous;
+              const before = last && positions.get(last.id);
+              const first = positions.get(members[0]?.id ?? "");
+              const contiguous =
+                before !== undefined && first !== undefined && Math.abs(first - before) <= 1;
+              return (
+                <div
+                  key={hit.id}
+                  data-result={group ? hit.id : undefined}
+                  className="result-run enter"
+                >
+                  {changedPlace ? (
+                    <div className="result-place">
+                      <Hash size={13} />
+                      {hit.place?.breadcrumb ?? hit.channelId}
+                    </div>
+                  ) : (
+                    !contiguous && (
+                      <div className="result-gap" title="次の検索結果">
+                        <Ellipsis size={18} aria-hidden="true" />
+                      </div>
+                    )
+                  )}
+                  {members.map((member, i) => {
+                    const reply = group?.replyIds.includes(member.id);
+                    const matched =
+                      group?.matchedIds.includes(member.id) &&
+                      parsed &&
+                      parsed.ok &&
+                      parsed.condition;
+                    const files = group?.attachmentId
+                      ? member.files?.filter((f) => f.id === group.attachmentId)
+                      : member.files;
                     return (
                       <button
                         type="button"
@@ -514,63 +547,52 @@ export function Search({
                         key={member.id}
                         data-hit={i === 0 ? hit.id : undefined}
                         data-message={member.id}
-                        onClick={() => visit(hit, member.id)}
+                        onClick={() => visit(hit, group ? member.id : undefined)}
                       >
                         <Avatar author={member.author} avatar={member.avatar ?? null} />
-                        <span className="hit-content">
-                          <PostIdentity post={member} />
-                          {group.replyIds.includes(member.id) && <small>返信元</small>}
-                          {matched && parsed && parsed.ok && parsed.condition && (
-                            <small className="match-label">条件に一致</small>
+                        <span className="post">
+                          <span className="result-meta">
+                            <PostIdentity post={member} />
+                            {reply && <small>返信元</small>}
+                            {matched && <small className="match-label">条件に一致</small>}
+                          </span>
+                          {member.snippet && (
+                            <span className="hit-snippet">
+                              <Snippet text={member.snippet} term={term} />
+                            </span>
                           )}
-                          {file && !file.name.startsWith("SPOILER_") && (
-                            <img
-                              className="vector-image"
-                              loading="lazy"
-                              src={api.attachment(
-                                member.guildId,
-                                member.channelId,
-                                member.id,
-                                file.id,
-                              )}
-                              alt={file.name}
-                            />
-                          )}
-                          <span className="hit-snippet">{member.snippet}</span>
-                          {(file ? [file] : member.files)?.map((f) => (
-                            <small key={f.id} data-file={f.id}>
-                              {f.name}
-                            </small>
-                          ))}
+                          {files?.length ? (
+                            <span className="attachments">
+                              {files.map((file) => (
+                                <span className="result-file" key={file.id} data-file={file.id}>
+                                  {!file.name.startsWith("SPOILER_") &&
+                                    /\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(file.name) && (
+                                      <span className="media">
+                                        <img
+                                          loading="lazy"
+                                          src={api.attachment(
+                                            member.guildId,
+                                            member.channelId,
+                                            member.id,
+                                            file.id,
+                                          )}
+                                          alt={file.name}
+                                        />
+                                      </span>
+                                    )}
+                                  <small>{file.name}</small>
+                                </span>
+                              ))}
+                            </span>
+                          ) : null}
+                          <span className="result-origin">{hit.place?.breadcrumb}</span>
                         </span>
-                        <ArrowRight size={15} className="hit-open" />
                       </button>
                     );
                   })}
-                </article>
-              ) : (
-                <button
-                  className="search-hit enter"
-                  data-hit={hit.id}
-                  key={hit.id}
-                  type="button"
-                  onClick={() => visit(hit)}
-                >
-                  <Avatar author={hit.author} avatar={hit.avatar ?? null} />
-                  <span className="hit-content">
-                    <PostIdentity post={hit} />
-                    <span className="hit-snippet">
-                      <Snippet text={hit.snippet} term={term} />
-                    </span>
-                    <small className="hit-path">
-                      <Hash size={12} />
-                      {hit.place?.breadcrumb}
-                    </small>
-                  </span>
-                  <ArrowRight size={15} className="hit-open" />
-                </button>
-              ),
-            )}
+                </div>
+              );
+            })}
             {view.result.nextCursor && (
               <PageEdge
                 key={view.result.nextCursor}

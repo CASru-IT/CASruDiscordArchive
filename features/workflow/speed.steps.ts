@@ -148,11 +148,9 @@ const added = () => before((pkg) => delete pkg.scripts["preview:live"]);
 
 Then("開発コマンドの追加と開発専用ツールの変更は通常検査だけを計画する", async () => {
   expect(await plan(["package.json", "tools/live-preview.mjs"], added())).toEqual(["check"]);
-  expect(await plan(["compose.trial.yaml", "tools/trial.ts", "tools/trial.test.ts"])).toEqual([
-    "check",
-  ]);
+  expect(await plan(["tools/trial.ts", "tools/trial.test.ts"])).toEqual(["check"]);
 });
-Then("既存コマンドの変更や依存の追加が混ざる差分は全体を検査する", async () => {
+Then("既存コマンドや共通の起動設定の変更、依存の追加があれば全体を検査する", async () => {
   for (const edit of [
     (pkg: ReturnType<typeof manifest>) => {
       pkg.scripts["test:bdd"] = "true";
@@ -161,6 +159,9 @@ Then("既存コマンドの変更や依存の追加が混ざる差分は全体�
   ])
     expect(await plan(["package.json"], before(edit))).toEqual(planned("all"));
   expect(await plan(["package.json"])).toEqual(planned("all"));
+  expect(await plan(["compose.trial.yaml", "tools/trial.ts", "tools/trial.test.ts"])).toEqual(
+    planned("all"),
+  );
 });
 Then("画面やAPIのソースにも及ぶ差分は必要な担当を足す", async () => {
   const tool = "tools/live-preview.mjs";

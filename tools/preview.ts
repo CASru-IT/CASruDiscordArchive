@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { command, environment, sessionId } from "./environment.ts";
+import { command, environment, localAdminPassword, sessionId } from "./environment.ts";
 
 const repository = "CASru-IT/CASruDiscordArchive";
 const base = resolve(".local/previews");
@@ -39,8 +39,8 @@ export async function preview(pr?: string, sha?: string) {
     writeFileSync(record, JSON.stringify({ ...info, url }));
     console.log(
       url,
-      "管理用パスワードのファイル",
-      env.adminSecret,
+      "管理用パスワード",
+      localAdminPassword,
       sha,
       "終了コマンド",
       `pnpm preview:stop ${id}`,

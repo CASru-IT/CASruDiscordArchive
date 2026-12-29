@@ -1,9 +1,18 @@
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  renameSync,
+  rmdirSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { resolve } from "node:path";
 import { markIncomplete, noteKill } from "./coverage-record.ts";
 
+export const localAdminPassword = "0000";
 const root = process.cwd();
 const workspace = createHash("sha256").update(root).digest("hex").slice(0, 10);
 export function command(program: string, ...args: string[]) {
@@ -22,12 +31,18 @@ export function environment(id: string) {
   const image = `${project}:local`;
   const secret = resolve(dir, "db_password");
   const adminSecret = resolve(dir, "admin_password");
+  const interactive = id === "dev" || id.startsWith("pr-");
   // Disposable environments only: collect which code the scenarios reach.
   const coverage = id.startsWith("verify-") ? process.env.GHERKIN_COVERAGE : undefined;
   if (coverage) {
     mkdirSync(coverage, { recursive: true });
     chmodSync(coverage, 0o777);
   }
+  const files = [
+    "compose.yaml",
+    ...(interactive ? ["compose.trial.yaml"] : []),
+    ...(coverage ? ["compose.coverage.yaml"] : []),
+  ];
   // Containers keep the folder they were created with and write their record there when they stop.
   // A scenario names its own, so that each record says which feature ran the code.
   let records = coverage;
@@ -37,7 +52,6 @@ export function environment(id: string) {
     chmodSync(dir, 0o777);
     return dir;
   };
-  const files = ["compose.yaml", ...(coverage ? ["compose.coverage.yaml"] : [])];
   let searchUrl = "";
   let activeImage = image;
   // Call this after killing a measured process by any other means than compose kill.
@@ -153,9 +167,19 @@ export function environment(id: string) {
       const withSearch = !services.length || services.includes("search");
       searchUrl = withSearch ? "http://search:9200" : "";
       mkdirSync(dir, { mode: 0o700, recursive: true });
-      for (const file of [secret, adminSecret])
-        if (!existsSync(file))
-          writeFileSync(file, randomBytes(32).toString("base64url"), { flag: "wx", mode: 0o444 });
+      if (!existsSync(secret))
+        writeFileSync(secret, randomBytes(32).toString("base64url"), { flag: "wx", mode: 0o444 });
+      if (interactive) {
+        // Replace the old read-only login file without touching the database credential.
+        const next = `${adminSecret}.${randomBytes(8).toString("hex")}`;
+        writeFileSync(next, localAdminPassword, { flag: "wx", mode: 0o444 });
+        renameSync(next, adminSecret);
+      } else if (!existsSync(adminSecret)) {
+        writeFileSync(adminSecret, randomBytes(32).toString("base64url"), {
+          flag: "wx",
+          mode: 0o444,
+        });
+      }
       if (withSearch) compose("build", "search");
       compose("up", "--no-build", "--wait", "--wait-timeout", "210", ...services);
       const address = compose("port", "web", "80");

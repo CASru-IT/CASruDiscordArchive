@@ -1,4 +1,4 @@
-import { environment } from "./environment.ts";
+import { environment, localAdminPassword } from "./environment.ts";
 import { preview, stopPreview } from "./preview.ts";
 import { trialDown, trialForget, trialUp } from "./trial.ts";
 import { verify } from "./verify.ts";
@@ -8,7 +8,7 @@ const dev = environment("dev");
 switch (action) {
   case "up": {
     dev.build();
-    console.log("Web", await dev.up(), "管理用パスワードのファイル", dev.adminSecret);
+    console.log("Web", await dev.up(), "管理用パスワード", localAdminPassword);
     break;
   }
   case "rebuild":

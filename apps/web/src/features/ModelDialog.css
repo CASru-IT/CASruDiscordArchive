@@ -40,7 +40,7 @@
   margin-top: 12px;
   gap: 10px;
 }
-.model-panel input:not([type="checkbox"]) {
+.model-panel section input:not([type="checkbox"]) {
   display: block;
   width: 100%;
   min-width: 0;
@@ -54,18 +54,18 @@
     border-color var(--motion),
     opacity var(--motion);
 }
-.model-panel input:focus-visible {
+.model-panel section input:focus-visible {
   outline: 2px solid #a8c8ff;
   outline-offset: 2px;
 }
-.model-panel input[type="checkbox"] {
+.model-panel section input[type="checkbox"] {
   vertical-align: middle;
   margin-right: 9px;
   width: 16px;
   height: 16px;
   accent-color: #d5d9f7;
 }
-.model-panel input:disabled {
+.model-panel section input:disabled {
   opacity: 0.55;
 }
 .model-panel pre {
@@ -245,6 +245,8 @@
 }
 .pref-actions {
   display: grid;
+  transition: width var(--panel);
+  width: 150px;
 }
 .pref-actions > div {
   grid-area: 1 / 1;
@@ -344,5 +346,24 @@
   }
   .panel-dialog:has(.preferences) footer {
     padding: 10px;
+  }
+}
+
+.pref-actions:has(> div:first-child:not([inert])) {
+  width: 108px;
+}
+.pref-actions:has(> div:first-child[inert] + div[inert]) {
+  width: 0;
+  overflow: hidden;
+}
+.pref-actions > div {
+  white-space: nowrap;
+}
+@media (min-width: 1040px) {
+  .preferences .model-fields {
+    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .preferences .model-fields label:first-child {
+    grid-column: auto;
   }
 }

@@ -23,7 +23,9 @@ export function Avatar({ author, avatar }: Pick<Message, "author" | "avatar">) {
 export function PostIdentity({
   post,
 }: {
-  post: Pick<Message, "author" | "createdAt" | "edited" | "deletedAt" | "vectorMark">;
+  post: Pick<Message, "author" | "createdAt" | "edited" | "deletedAt"> & {
+    vectorMark?: Message["vectorMark"] | undefined;
+  };
 }) {
   return (
     <span className="post-identity">

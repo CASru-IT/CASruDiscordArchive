@@ -18,6 +18,7 @@ import { SmoothHeight } from "../../components/SmoothHeight";
 import { stopSwitch, switchView } from "../../components/switchView";
 import { TextField } from "../../components/TextField";
 import { AttachmentImage } from "../Attachments";
+import { useBackfill } from "../backfill/Backfill";
 import { Content } from "../Content";
 import { useExport } from "../export/ExportContext";
 import { Avatar, PostIdentity, VectorIcon } from "../PostIdentity";
@@ -65,6 +66,48 @@ export function Search({
   const awaitingFirst =
     opening && view.loading && view.result.kind === "idle" && view.mode === "results";
   const visible = view.mode === "results" && !awaitingFirst;
+  // Refresh only index membership. Never resubmit a user's query on archive changes.
+  const {
+    progress: { version },
+  } = useBackfill();
+  const key =
+    view.result.kind === "ok"
+      ? Array.from(
+          new Set(
+            view.result.hits.flatMap((hit) => (hit.group?.members ?? [hit]).map((m) => m.id)),
+          ),
+        ).join(",")
+      : "";
+  const previousVersion = useRef(version);
+  const [updated, setUpdated] = useState<{
+    key: string;
+    marks: Awaited<ReturnType<typeof api.vectorMarks>>;
+  }>();
+  useEffect(() => {
+    if (!key) {
+      setUpdated(undefined);
+      previousVersion.current = version;
+      return;
+    }
+    if (previousVersion.current === version) return;
+    let stopped = false;
+    async function update() {
+      const ids = key.split(",");
+      const marks: Awaited<ReturnType<typeof api.vectorMarks>> = {};
+      for (let i = 0; i < ids.length; i += 200) {
+        Object.assign(marks, await api.vectorMarks(ids.slice(i, i + 200)));
+        if (stopped) return;
+      }
+      previousVersion.current = version;
+      setUpdated({ key, marks });
+    }
+    void update().catch(() => {
+      if (!stopped) setUpdated({ key, marks: {} });
+    });
+    return () => {
+      stopped = true;
+    };
+  }, [key, version]);
   const authorScope = useRef("");
   const list = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -556,7 +599,11 @@ export function Search({
               const last = previous?.group?.members.at(-1) ?? previous;
               return (
                 <div key={hit.id} data-result={group ? hit.id : undefined} className="result-run">
-                  {members.map((member, i) => {
+                  {members.map((original, i) => {
+                    const member =
+                      updated?.key === key
+                        ? { ...original, vectorMark: updated.marks[original.id] }
+                        : original;
                     const before = i === 0 ? last : members[i - 1];
                     const changedPlace =
                       !before ||

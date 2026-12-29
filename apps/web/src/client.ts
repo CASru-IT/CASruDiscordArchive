@@ -74,6 +74,10 @@ type ModelResponse = paths["/api/models"]["get"]["responses"][200]["content"]["a
 type ModelTest = paths["/api/models/test"]["post"];
 export const api = {
   models: () => request<ModelResponse>("models"),
+  vectorMarks: (ids: string[]) =>
+    request<Record<string, NonNullable<Message["vectorMark"]>>>("search/vector-marks", "POST", {
+      ids,
+    }),
   testModels: (body: ModelTest["requestBody"]["content"]["application/json"]) =>
     request<ModelTest["responses"][200]["content"]["application/json"]>(
       "models/test",

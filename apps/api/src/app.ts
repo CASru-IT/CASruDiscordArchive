@@ -293,6 +293,25 @@ export async function buildApp(runtime?: Runtime) {
     },
   );
   app.post(
+    "/api/search/vector-marks",
+    {
+      schema: {
+        headers: writeHeaders,
+        body: t.Object({
+          ids: t.Array(t.String({ pattern: "^[1-9][0-9]{0,19}$" }), { minItems: 1, maxItems: 200 }),
+        }),
+        response: {
+          200: t.Record(
+            t.String(),
+            t.Object({ conversation: t.Boolean(), images: t.Array(t.String()) }),
+          ),
+          ...authErrors,
+        },
+      },
+    },
+    async (req) => Object.fromEntries((await getRuntime().marks?.(req.body.ids)) ?? []),
+  );
+  app.post(
     "/api/search/authors",
     {
       bodyLimit: 131072,

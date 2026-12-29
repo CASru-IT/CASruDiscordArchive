@@ -134,19 +134,19 @@ export function ModelDialog({
   const [page, setPage] = useState("policy");
   const history = page === "history";
   const policy = page === "policy";
-  const [started, start] = useState(false);
+
   const [historyVersion, setHistoryVersion] = useState(0);
   const [previous, setPrevious] = useState("");
   const [message, setMessage] = useState("");
   const [done, setDone] = useState(false);
   const notify = useToast();
   useEffect(() => {
-    if (!started) return;
+    if (page !== "models" || view) return;
     void run(api.models, (value) => {
       setView(value);
       setRows(drafts(value));
     });
-  }, [run, started]);
+  }, [run, page, view]);
   const [renew, setRenew] = useState(false);
   const selected = rows.filter((r) => r.enabled);
   const ready = selected.length > 0 && selected.every((r) => r.url.trim() && r.model.trim());
@@ -261,7 +261,7 @@ export function ModelDialog({
               onClick={() => {
                 if (id === page) return;
                 if (review) reset();
-                if (id === "models") start(true);
+
                 if (id === "history") setHistoryVersion((n) => n + 1);
                 setPage(id);
                 setMessage("");

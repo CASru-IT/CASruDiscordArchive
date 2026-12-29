@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect } from "@playwright/test";
 import { login } from "../../tools/auth.integration.ts";
@@ -77,5 +78,17 @@ Then(
     demo.env.compose("up", "--wait", "--no-deps", "api");
     expect((await login(demo.url, current)).status).toBe(401);
     expect((await login(demo.url, next)).status).toBe(200);
+    const token = "probe." + randomBytes(32).toString("hex");
+    const id =
+      "probe:" +
+      createHash("sha256")
+        .update("/api/guilds:" + token)
+        .digest("hex");
+    query(demo, `insert into admin_sessions values ('${id}',now()+interval '30 seconds')`);
+    const scoped = { ...demo, cookie: `casru_session_${new URL(demo.url).port}=${token}` };
+    expect((await request(scoped, "GET", "credentials")).status).toBe(401);
+    expect((await request(scoped, "PUT", "guilds/1", { enabled: true })).status).toBe(401);
+    await expectReadable(scoped);
+    await expectRefused(scoped);
   },
 );

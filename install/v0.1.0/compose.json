@@ -1,0 +1,356 @@
+{
+  "name": "casru-archive",
+  "networks": {
+    "discord": {
+      "ipam": {}
+    },
+    "frontend": {
+      "ipam": {}
+    },
+    "private": {
+      "ipam": {},
+      "internal": true
+    }
+  },
+  "services": {
+    "api": {
+      "command": ["node", "apps/api/dist/main.js"],
+      "depends_on": {
+        "bot": {
+          "condition": "service_healthy",
+          "required": true
+        }
+      },
+      "entrypoint": null,
+      "environment": {
+        "APP_ENV": "discord",
+        "CAPACITY_LIMITS": "80,90,95",
+        "NODE_OPTIONS": "",
+        "OPENSEARCH_URL": "http://search:9200"
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1))"
+        ],
+        "timeout": "3s",
+        "interval": "2s",
+        "retries": 30,
+        "start_period": "1m0s",
+        "start_interval": "500ms"
+      },
+      "image": "ghcr.io/casru-it/casrudiscordarchive/api@sha256:1e0723875396202c992f5578da472fa670ea2677006a5956c53acd5bf06e0863",
+      "networks": {
+        "private": null
+      },
+      "volumes": [
+        {
+          "type": "volume",
+          "source": "attachments",
+          "target": "/attachments",
+          "volume": {}
+        },
+        {
+          "type": "volume",
+          "source": "pg-data",
+          "target": "/usage/db",
+          "read_only": true,
+          "volume": {
+            "nocopy": true
+          }
+        },
+        {
+          "type": "volume",
+          "source": "search-data",
+          "target": "/usage/search",
+          "read_only": true,
+          "volume": {
+            "nocopy": true
+          }
+        },
+        {
+          "type": "volume",
+          "source": "settings",
+          "target": "/run/secrets",
+          "read_only": true,
+          "volume": {
+            "nocopy": true,
+            "subpath": "live/api"
+          }
+        }
+      ],
+      "restart": "unless-stopped",
+      "platform": "linux/amd64"
+    },
+    "bot": {
+      "command": [
+        "sh",
+        "-ec",
+        "DISCORD_GUILDS=$$(cat /run/secrets/guilds); export DISCORD_GUILDS; exec node apps/bot/dist/main.js"
+      ],
+      "depends_on": {
+        "migrate": {
+          "condition": "service_completed_successfully",
+          "required": true
+        }
+      },
+      "entrypoint": null,
+      "environment": {
+        "APP_ENV": "discord",
+        "CAPACITY_LIMITS": "80,90,95",
+        "NODE_OPTIONS": "",
+        "OPENSEARCH_URL": "http://search:9200"
+      },
+      "healthcheck": {
+        "test": ["CMD", "node", "-e", "require('node:fs').accessSync('/tmp/bot.ready')"],
+        "timeout": "3s",
+        "interval": "2s",
+        "retries": 30,
+        "start_period": "1m0s",
+        "start_interval": "500ms"
+      },
+      "image": "ghcr.io/casru-it/casrudiscordarchive/bot@sha256:1f42011288f6b61d939a5386db04eb94a21e41c9b394d8799f65a964ff922c0f",
+      "networks": {
+        "discord": null,
+        "private": null
+      },
+      "tmpfs": ["/tmp"],
+      "volumes": [
+        {
+          "type": "volume",
+          "source": "attachments",
+          "target": "/attachments",
+          "volume": {}
+        },
+        {
+          "type": "volume",
+          "source": "pg-data",
+          "target": "/usage/db",
+          "read_only": true,
+          "volume": {
+            "nocopy": true
+          }
+        },
+        {
+          "type": "volume",
+          "source": "search-data",
+          "target": "/usage/search",
+          "read_only": true,
+          "volume": {
+            "nocopy": true
+          }
+        },
+        {
+          "type": "volume",
+          "source": "settings",
+          "target": "/run/secrets",
+          "read_only": true,
+          "volume": {
+            "nocopy": true,
+            "subpath": "live/bot"
+          }
+        }
+      ],
+      "restart": "unless-stopped",
+      "platform": "linux/amd64"
+    },
+    "db": {
+      "command": null,
+      "entrypoint": null,
+      "environment": {
+        "POSTGRES_DB": "archive",
+        "POSTGRES_PASSWORD_FILE": "/run/secrets/db_password",
+        "POSTGRES_USER": "archive"
+      },
+      "healthcheck": {
+        "test": ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "archive", "-d", "archive"],
+        "timeout": "3s",
+        "interval": "2s",
+        "retries": 40,
+        "start_period": "1m0s",
+        "start_interval": "500ms"
+      },
+      "image": "postgres:17.6-alpine",
+      "networks": {
+        "private": null
+      },
+      "volumes": [
+        {
+          "type": "volume",
+          "source": "pg-data",
+          "target": "/var/lib/postgresql/data",
+          "volume": {}
+        },
+        {
+          "type": "volume",
+          "source": "settings",
+          "target": "/run/secrets",
+          "read_only": true,
+          "volume": {
+            "nocopy": true,
+            "subpath": "live/db"
+          }
+        }
+      ],
+      "restart": "unless-stopped"
+    },
+    "migrate": {
+      "command": ["node", "packages/db/dist/migrate.js"],
+      "depends_on": {
+        "db": {
+          "condition": "service_healthy",
+          "required": true
+        }
+      },
+      "entrypoint": null,
+      "image": "ghcr.io/casru-it/casrudiscordarchive/api@sha256:1e0723875396202c992f5578da472fa670ea2677006a5956c53acd5bf06e0863",
+      "networks": {
+        "private": null
+      },
+      "volumes": [
+        {
+          "type": "volume",
+          "source": "settings",
+          "target": "/run/secrets",
+          "read_only": true,
+          "volume": {
+            "nocopy": true,
+            "subpath": "live/db"
+          }
+        }
+      ],
+      "platform": "linux/amd64"
+    },
+    "search": {
+      "command": null,
+      "entrypoint": null,
+      "environment": {
+        "DISABLE_INSTALL_DEMO_CONFIG": "true",
+        "DISABLE_SECURITY_PLUGIN": "true",
+        "OPENSEARCH_JAVA_OPTS": "-Xms512m -Xmx512m",
+        "action.auto_create_index": "false",
+        "discovery.type": "single-node"
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "curl",
+          "-fsS",
+          "http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=3s"
+        ],
+        "timeout": "5s",
+        "interval": "5s",
+        "retries": 40,
+        "start_period": "1m0s",
+        "start_interval": "500ms"
+      },
+      "image": "ghcr.io/casru-it/casrudiscordarchive/search@sha256:626e8350c103a494aa570394b899ecf3c2f6f14c203bcefb2621600fcae74e5d",
+      "networks": {
+        "private": null
+      },
+      "volumes": [
+        {
+          "type": "volume",
+          "source": "search-data",
+          "target": "/usr/share/opensearch/data",
+          "volume": {}
+        }
+      ],
+      "restart": "unless-stopped",
+      "platform": "linux/amd64"
+    },
+    "web": {
+      "command": null,
+      "depends_on": {
+        "api": {
+          "condition": "service_healthy",
+          "required": true
+        }
+      },
+      "entrypoint": null,
+      "healthcheck": {
+        "test": ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/api/health"],
+        "timeout": "3s",
+        "interval": "2s",
+        "retries": 30,
+        "start_period": "1m0s",
+        "start_interval": "500ms"
+      },
+      "image": "ghcr.io/casru-it/casrudiscordarchive/web@sha256:708caef7e3731833b633a789e3d828adc9d5beef25dd6c39e4b92f9187325772",
+      "networks": {
+        "frontend": null,
+        "private": null
+      },
+      "ports": ["127.0.0.1:4100:80"],
+      "restart": "unless-stopped",
+      "platform": "linux/amd64"
+    },
+    "setup": {
+      "profiles": ["setup"],
+      "image": "ghcr.io/casru-it/casrudiscordarchive/api@sha256:1e0723875396202c992f5578da472fa670ea2677006a5956c53acd5bf06e0863",
+      "user": "0:0",
+      "network_mode": "none",
+      "volumes": ["settings:/settings"],
+      "command": [
+        "sh",
+        "-ec",
+        "set -e\ncase \"$$CHANGE\" in\n  \"\") if [ -e /settings/live ]; then echo '設定済みです。上書きしません。'; exit 1; fi ;;\n  guilds|discord_token) test -f \"/settings/live/bot/$$CHANGE\" ;;\n  *) exit 1 ;;\nesac\nguilds= admin= token=\nif [ \"$$CHANGE\" != discord_token ]; then\nprintf 'Discord サーバー ID (複数はカンマ区切り): '\nIFS= read -r guilds\nfi\nif [ -t 0 ]; then trap 'stty echo' EXIT; stty -echo; fi\nif [ -z \"$$CHANGE\" ]; then\nprintf '管理パスワード (16〜256文字): '\nIFS= read -r admin\nfi\nif [ \"$$CHANGE\" != guilds ]; then\nprintf '\\nDiscord Bot トークン: '\nIFS= read -r token\nfi\nprintf '\\n'\nprintf '%s\\n%s\\n%s\\n' \"$$guilds\" \"$$admin\" \"$$token\" | node -e '\nconst fs = require(\"node:fs\");\nconst [guilds,admin,token] = fs.readFileSync(0,\"utf8\").split(\"\\n\");\nconst change=process.env.CHANGE;\nif ((change!==\"discord_token\" && !guilds.split(\",\").every(x=>/^[1-9][0-9]{0,19}$$/.test(x) && BigInt(x)<=18446744073709551615n))\n    || (!change && (admin.trim()!==admin || admin.length<16 || admin.length>256))\n    || (change!==\"guilds\" && (!token || /\\s/.test(token)))){\n  console.error(\"入力が不正です。ID、パスワードの長さ、空白を確認してください。\"); process.exit(1);\n}\nconst root=fs.mkdtempSync(\"/settings/tmp-\");\nif(change){\n  fs.writeFileSync(root+\"/value\",change===\"guilds\"?guilds:token,{mode:0o444});\n  fs.renameSync(root+\"/value\",\"/settings/live/bot/\"+change);\n  fs.rmdirSync(root);\n  console.log(\"Bot 設定を変更しました\");\n  process.exit(0);\n}\nconst db=require(\"node:crypto\").randomBytes(32).toString(\"hex\");\nfor(const role of [\"db\",\"bot\",\"api\"]){\n  const dir=root+\"/\"+role;\n  fs.mkdirSync(dir,{mode:0o755});\n  const save=(name,value)=>fs.writeFileSync(dir+\"/\"+name,value,{mode:0o444});\n  save(\"db_password\",db);\n  if(role===\"bot\"){save(\"discord_token\",token);save(\"guilds\",guilds);}\n  if(role===\"api\")save(\"admin_password\",admin);\n}\nfs.renameSync(root,\"/settings/live\");\nconsole.log(\"初期設定が完了しました\");\n'"
+      ],
+      "platform": "linux/amd64"
+    }
+  },
+  "volumes": {
+    "attachments": {},
+    "pg-data": {},
+    "search-data": {},
+    "settings": {}
+  },
+  "x-archive": {
+    "tag": "v0.1.0",
+    "sha": "b8c2721fd02d056b606db8e93112e0808f7b6703",
+    "repository": "casru-it/casrudiscordarchive",
+    "migrations": [
+      "0000_baseline.sql:61881e74043a7c206cb70dcdacc3ba7a17c17f9cbf40ca2056faa41927b4975d",
+      "0001_archive.sql:c05974595928fc0cd1dd5db8006aa35366f1af3a1c772985cfae4bd7f12f5f9b",
+      "0002_admin_sessions.sql:2e72106be4dec10d3c83c06e852bf645462baaf08edfe2144b4371c52909dfea",
+      "0003_source_state.sql:d998f2c577f87426c8c701aa2489bc2fbce346e46bd837acdca89e5c921422eb",
+      "0004_attachments.sql:4fd43e9819b94b465ceb86b1cbc7a80f8dc393b2b99124e964d920e7a95c357f",
+      "0005_attachment_cleanup.sql:40891cdd3f2b4364d4fdff12d6fe7d1986a384ec1bc1c1e4a2299bdb757c9340",
+      "0006_transfer_cleanup.sql:aa61283ab9f9e00e5e887915ab69bdb30564df8fb1445caaf659c693cb843e6f",
+      "0007_backfill.sql:e53dd7ddb8d39e756dd871a60958a70cc9c83c1d9b58f3207ccd0f0bdeef50cd",
+      "0008_history.sql:abc7219e8eab0a882f3db233dbea084afa23cc0277a5d69626f4426afd23fa9a",
+      "0009_job_execution.sql:c4cbee5a91e1e35df299b3307fd06c9050a92a4c92b868363a0d746a82fcb34e",
+      "0010_capture_gaps.sql:7ff260774b5623d90b36e1d5783ed76b2bef944f560e4f65be7bb007b93accef",
+      "0011_search_delivery.sql:08eb961ef4e0f45e957aaedf2498370c878aaf147d122b31482df07273158814",
+      "0012_search_indexes.sql:51cd656b3b9b39f9eb72bdac18994d21efdf4d9807c1c465774c794dd2b2717b",
+      "0013_message_erasures.sql:07a7c34878e99964a77161c1272b826f6851cced6452a76bac59ff37cc57c388",
+      "0014_aspiring_norman_osborn.sql:1386b9c3befee13a9b758816acdab9969c9994da51227ad5f199c17c07c5a31e",
+      "0015_archive_icons.sql:77d635ead7e914b8f3c989f6af523dee44a4ccb4afe5c97b313f47bbce1765bd",
+      "0016_reactions.sql:a293f0878ca2e36938c3caedd4eb47eb04df8c0a2c197bdfeaeb477244270def",
+      "0017_silent_spiral.sql:043ae4d79df9fe8b356ce085d308993406bf4aacbbd3721330673cc018ff9d15",
+      "0018_live_changes.sql:79575a97a068893094b8d2b55ba1338ba23b41cec0680ac7436c41ef8b275459",
+      "0019_live_changes_rules.sql:2e3276306bc9780fcf126f1db9e076f8377eba5ddfd2c8342728224aeb592002",
+      "0020_true_selene.sql:18ffcc3144ec86672eca72a71993c162155ebe1a899397ea3b589d7d038e12e7",
+      "0021_vector_units.sql:d603f5479120f2dc550707890770e4f610cf5e0eb50404007f79934e784aceed",
+      "0022_vector_jobs.sql:a61ca4b44dc6de612ec0b403671e080e7da45d22fafe1f45e1030e37937b9238",
+      "0023_vector_updates.sql:9fad50ee4a6e9593c4e5e55225e022aaf47353e7e43393dca08fb10a9c78588d",
+      "0024_vector_policies.sql:73e8320affe9607714052ce0b6b330174b194dc8e0ccc3354d5e54263bec68ff",
+      "0025_model_settings.sql:c6e5a35b5b025db1e6328ed1ff8f861f956f43a48234877614cfffee0005adfe",
+      "0026_vector_changes.sql:c0751ba227811bedc3991806286b796984d29a8d636c91583c5f5112272922d6"
+    ],
+    "compatibility": {
+      "db": 1,
+      "attachments": 1,
+      "protocol": 1
+    },
+    "images": {
+      "bot": "ghcr.io/casru-it/casrudiscordarchive/bot@sha256:1f42011288f6b61d939a5386db04eb94a21e41c9b394d8799f65a964ff922c0f",
+      "api": "ghcr.io/casru-it/casrudiscordarchive/api@sha256:1e0723875396202c992f5578da472fa670ea2677006a5956c53acd5bf06e0863",
+      "web": "ghcr.io/casru-it/casrudiscordarchive/web@sha256:708caef7e3731833b633a789e3d828adc9d5beef25dd6c39e4b92f9187325772"
+    },
+    "migrationRequired": true,
+    "search": "ghcr.io/casru-it/casrudiscordarchive/search@sha256:626e8350c103a494aa570394b899ecf3c2f6f14c203bcefb2621600fcae74e5d"
+  }
+}

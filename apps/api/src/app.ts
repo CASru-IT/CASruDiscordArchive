@@ -20,7 +20,7 @@ import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
-import { verify } from "@node-rs/argon2";
+import { hash, verify } from "@node-rs/argon2";
 import { eq, lte, sql } from "drizzle-orm";
 import Fastify from "fastify";
 import { type Static, Type as t } from "typebox";
@@ -135,6 +135,7 @@ type Runtime = {
   simulate: import("@casru/simulator").Simulate;
   db: Database;
   passwordHash: string;
+  credentials?: ReturnType<typeof import("@casru/db").credentialStore>;
   listGuilds: () => Promise<Guild[]>;
   enable: (guildId: string, value: boolean) => Promise<boolean>;
   setRule: (guildId: string, nodeId: string, rule: Rule) => Promise<boolean>;
@@ -255,6 +256,78 @@ export async function buildApp(runtime?: Runtime) {
     return reply.code(401).send({ ok: false });
   });
   registerModels(app, getRuntime);
+  app.get(
+    "/api/credentials",
+    {
+      schema: {
+        response: {
+          200: t.Object({
+            revision: t.Integer(),
+            discord: t.Boolean(),
+            state: t.String(),
+            botId: t.Union([t.String(), t.Null()]),
+          }),
+          ...authErrors,
+        },
+      },
+    },
+    async () => {
+      const { credentials, discord } = getRuntime();
+      if (!credentials) throw Error("設定を取得できません");
+      return { ...(await credentials.status()), discord: !!discord };
+    },
+  );
+  for (const kind of ["password", "bot"] as const) {
+    app.post(
+      "/api/credentials/" + kind,
+      {
+        config: { rateLimit: { max: 5, timeWindow: "1 minute" } },
+        schema: {
+          headers: writeHeaders,
+          body: t.Object(
+            {
+              revision: t.Integer({ minimum: 0 }),
+              password: t.String({ minLength: 1, maxLength: 256 }),
+              value: t.String({ minLength: 16, maxLength: kind === "bot" ? 512 : 256 }),
+            },
+            { additionalProperties: false },
+          ),
+          response: { 200: ok, 409: ok, 422: ok, 429: ok, ...authErrors },
+        },
+      },
+      async (req, reply) => {
+        const { credentials, discord } = getRuntime();
+        if (!credentials || (kind === "bot" && !discord))
+          return reply.code(403).send({ ok: false });
+        const { password, value, revision } = req.body;
+        const checked = await credentials.current();
+        if (
+          value !== value.trim() ||
+          value === password ||
+          (kind === "bot" && !/^[A-Za-z0-9_.-]+$/.test(value)) ||
+          !(await verify(checked, password))
+        )
+          return reply.code(422).send({ ok: false });
+        const stored =
+          kind === "bot"
+            ? value
+            : await hash(value, { algorithm: 2, memoryCost: 19456, timeCost: 2, parallelism: 1 });
+        const name = cookieName(req.host);
+        if (
+          !(await credentials.update(
+            kind,
+            stored,
+            revision,
+            checked,
+            digest(req.cookies[name] ?? ""),
+          ))
+        )
+          return reply.code(409).send({ ok: false });
+        if (kind === "password") reply.clearCookie(name, cookieOptions);
+        return { ok: true };
+      },
+    );
+  }
   registerUpdates(app);
   app.get(healthRoute, { schema: { hide: true } }, async () => {
     if (runtime) await runtime.db.execute(sql`select 1 from admin_sessions limit 1`);
@@ -271,14 +344,26 @@ export async function buildApp(runtime?: Runtime) {
       },
     },
     async (req, reply) => {
-      const { db, passwordHash } = getRuntime();
+      const { db, credentials } = getRuntime();
+      const passwordHash = credentials ? await credentials.current() : getRuntime().passwordHash;
       if (!(await verify(passwordHash, req.body.password)))
         return reply.code(401).send({ ok: false });
       const token = newToken();
-      await db.delete(sessions).where(lte(sessions.expires, new Date()));
-      await db
-        .insert(sessions)
-        .values({ digest: digest(token), expires: new Date(Date.now() + lifetime * 1000) });
+      if (credentials) {
+        if (
+          !(await credentials.login(
+            passwordHash,
+            digest(token),
+            new Date(Date.now() + lifetime * 1000),
+          ))
+        )
+          return reply.code(401).send({ ok: false });
+      } else {
+        await db.delete(sessions).where(lte(sessions.expires, new Date()));
+        await db
+          .insert(sessions)
+          .values({ digest: digest(token), expires: new Date(Date.now() + lifetime * 1000) });
+      }
       reply.setCookie(cookieName(req.host), token, { ...cookieOptions, maxAge: lifetime });
       return { ok: true };
     },

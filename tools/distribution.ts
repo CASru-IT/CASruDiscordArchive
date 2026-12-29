@@ -13,9 +13,10 @@ export function definition(s: Settings, version: Manifest, search: string) {
   assert(/^[a-z0-9][a-z0-9_-]*$/.test(project));
   assert(Number.isInteger(port) && port >= 1024 && port <= 65535);
   assert(
-    guilds
-      .split(",")
-      .every((id) => /^[1-9]\d{0,19}$/.test(id) && BigInt(id) <= 18446744073709551615n),
+    guilds === "auto" ||
+      guilds
+        .split(",")
+        .every((id) => /^[1-9]\d{0,19}$/.test(id) && BigInt(id) <= 18446744073709551615n),
   );
   const limits = capacity.split(",").map(Number);
   assert(
@@ -86,8 +87,8 @@ export function validPassword(value: string) {
 }
 
 async function install() {
-  const [admin, token] = readFileSync(0, "utf8").split("\n");
-  if (!admin || !validPassword(admin) || !token || /\s/.test(token)) {
+  const [admin, token = ""] = readFileSync(0, "utf8").split("\n");
+  if (!admin || !validPassword(admin) || /\s/.test(token)) {
     console.error(
       "管理パスワードは前後に空白のない16〜256文字、Botトークンは空白なしで入力してください。",
     );

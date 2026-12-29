@@ -128,6 +128,12 @@ export const api = {
       ? requestMessage<Erasure>(`${path}/erasure`, "POST")
       : requestMessage<Erasure>(path, "DELETE");
   },
+  credentials: () =>
+    request<paths["/api/credentials"]["get"]["responses"][200]["content"]["application/json"]>(
+      "credentials",
+    ),
+  changeCredential: (kind: "password" | "bot", password: string, value: string, revision: number) =>
+    request("credentials/" + kind, "POST", { password, value, revision }),
   login: (password: string) => request("session", "POST", { password }),
   logout: () => request("session", "DELETE"),
   guilds: () => request<Guild[]>("guilds"),

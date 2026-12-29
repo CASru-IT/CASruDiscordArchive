@@ -31,7 +31,11 @@ const errors = { 400: ok, 401: ok, 403: ok, 429: ok };
 const config = { rateLimit: { max: 8, timeWindow: "1 minute" } };
 export function registerModels(
   server: FastifyInstance,
-  runtime: () => { models?: ModelSettings; passwordHash: string },
+  runtime: () => {
+    models?: ModelSettings;
+    passwordHash: string;
+    credentials?: { current: () => Promise<string> };
+  },
 ) {
   const app = server.withTypeProvider<TypeBoxTypeProvider>();
   const manager = () => {
@@ -101,7 +105,11 @@ export function registerModels(
       },
     },
     async (req, reply) => {
-      const valid = await verify(runtime().passwordHash, req.body.password);
+      const access = runtime();
+      const valid = await verify(
+        access.credentials ? await access.credentials.current() : access.passwordHash,
+        req.body.password,
+      );
       if (!(await manager().apply(modelActor(), req.body.token, valid)))
         return reply.code(valid ? 409 : 422).send({ ok: false });
       return { ok: true };

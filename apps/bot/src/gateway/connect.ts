@@ -13,6 +13,8 @@ export async function connectDiscord(
   mark: Parameters<typeof bindGateway>[2],
   discover: Discovery["discover"],
   missed: () => void,
+  activate?: (id: string) => Promise<boolean>,
+  automatic = false,
 ) {
   const started = Date.now();
   const client = new Client({
@@ -24,16 +26,6 @@ export async function connectDiscord(
       GatewayIntentBits.MessageContent,
     ],
   });
-  const state = bindGateway(client, save, mark, {
-    allowed,
-    discover,
-    missed,
-    known: (id) =>
-      previous
-        .find((g) => g.id === id)
-        ?.nodes.filter((n) => n.kind === "thread" && !n.removed)
-        .map((n) => n.id) ?? [],
-  });
   client.on(Events.Error, () => {
     missed();
     console.error("Discordに接続できません");
@@ -42,6 +34,21 @@ export async function connectDiscord(
   try {
     const ready = once(client, Events.ClientReady, { signal: AbortSignal.timeout(90000) });
     await Promise.all([ready, client.login(token)]);
+    if (activate && (!client.user?.bot || !(await activate(client.user.id))))
+      throw Error("Botの接続先が一致しません");
+    const state = bindGateway(client, save, mark, {
+      allowed,
+      ...(automatic ? { automatic: allowed } : {}),
+      discover,
+      missed,
+      known: (id) =>
+        previous
+          .find((g) => g.id === id)
+          ?.nodes.filter((n) => n.kind === "thread" && !n.removed)
+          .map((n) => n.id) ?? [],
+    });
+
+    state.reconnect?.();
     await state.synced();
     for (const guild of previous)
       if (!allowed.has(guild.id)) await mark({ guildId: guild.id, state: "unavailable" });
@@ -69,6 +76,7 @@ export async function connectDiscord(
       },
       close: async () => {
         clearInterval(retry);
+        allowed.clear();
         await client.destroy();
       },
     };

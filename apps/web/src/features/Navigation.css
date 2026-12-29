@@ -267,3 +267,41 @@
   font-size: var(--control-size);
   margin-bottom: 6px;
 }
+.credential-panel,
+.credential-panel form {
+  display: grid;
+  gap: 16px;
+}
+.credential-panel nav {
+  display: flex;
+  padding: 4px;
+  border-radius: 10px;
+  background: #111113;
+}
+.credential-panel nav button {
+  flex: 1;
+  padding: 9px;
+  border-radius: 7px;
+  color: var(--muted);
+  transition:
+    color var(--motion),
+    background var(--motion);
+}
+.credential-panel nav button[aria-pressed="true"] {
+  color: white;
+  background: #333338;
+}
+.credential-panel p {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 0;
+}
+.credential-panel .error {
+  min-height: 1.5em;
+  font-size: 13px;
+  color: #ffb1a6;
+}
+.credential-panel .primary {
+  justify-self: end;
+}

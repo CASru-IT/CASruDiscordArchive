@@ -29,7 +29,7 @@ import {
 import { capacityReader, volume } from "@casru/archive/volume";
 import { createZipper } from "@casru/archive/zip";
 import { listJobs, requestJob, resumeJob } from "@casru/backfill/postgres";
-import { connect, modelSecret, modelStore } from "@casru/db";
+import { connect, credentialStore, modelSecret, modelStore } from "@casru/db";
 import { enable, listGaps, listGuilds, readGuild, setRule } from "@casru/scope/postgres";
 import { createSearch } from "@casru/search";
 import { generation, managedGeneration } from "@casru/search/generation";
@@ -171,6 +171,7 @@ const app = await buildApp({
   simulate: discord ? async () => false : await openSimulator(sql),
   db,
   passwordHash,
+  credentials: credentialStore(sql, modelSecret(), passwordHash),
   listGuilds: () => listGuilds(db),
   enable: (guild, enabled) => enable(db, guild, enabled),
   setRule: (guild, node, rule) => setRule(db, guild, node, rule),

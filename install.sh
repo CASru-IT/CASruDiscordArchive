@@ -19,11 +19,11 @@ dir=${dir:-/etc/casru-discord-archive}
 [[ "$dir" =~ ^/[a-zA-Z0-9_./-]+$ && "$dir" != *..* && ! -e "$dir" && ! -e "$root" && ! -e "$bin" && ! -e "$unit" ]] || { echo '配置先が不正か既に導入されています';exit 1; }
 read -rp 'Composeプロジェクト名 [discord-archive]: ' project
 read -rp 'ローカルポート [4100]: ' port
-read -rp '許可するDiscordサーバーID（カンマ区切り）: ' guilds
+guilds=auto
 read -rp '容量のしきい値（%） [80,90,95]: ' capacity
 IFS= read -rsp '管理パスワード（16〜256文字、前後の空白なし）: ' admin; echo
-IFS= read -rsp 'Discord Botトークン: ' token; echo
-[[ ${#admin} -ge 16 && -n "$token" && -n "$guilds" ]] || { echo '入力を確認してください';exit 1; }
+token=
+[[ ${#admin} -ge 16 ]] || { echo '入力を確認してください';exit 1; }
 printf '%s\n%s\n' "$admin" "$token" | node tools/distribution.ts "$dir" "${project:-discord-archive}" "${port:-4100}" "$guilds" "${capacity:-80,90,95}" "$(cat VERSION)"
 unset admin token
 mkdir -m 700 "$root" "$root/tools"

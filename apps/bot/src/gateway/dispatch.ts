@@ -223,6 +223,7 @@ export function bindGateway(
     lost({ guildId: data.id, state: data.unavailable ? "unavailable" : "left" }),
   );
   return {
+    reconnect: tracker?.reconnect,
     ready: (id: string) => tracker?.historyReady(id) ?? false,
     connected: () => tracker?.connected() ?? false,
     remember: tracker?.remember,

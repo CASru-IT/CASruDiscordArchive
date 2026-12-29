@@ -253,6 +253,7 @@ export function Search({
     const { fragment } = completionAt(input, cursor);
     const item = view.candidates.items[view.candidates.activeIndex];
     if (!fragment || !item) return false;
+    if (item.kind !== "author" && fragment.includes(":") && !view.validationError) return false;
     if (item.kind === "filter")
       return /^[a-z]/i.test(fragment) && item.label.toLowerCase() !== fragment.toLowerCase();
     return item.kind === "author" || /^in:/i.test(fragment);

@@ -249,6 +249,7 @@ export function ModelDialog({
               className="quiet"
               disabled={busy}
               onClick={() => {
+                if (!history) setHistoryVersion((n) => n + 1);
                 setHistory(!history);
                 setMessage("");
               }}

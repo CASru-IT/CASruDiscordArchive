@@ -5,6 +5,7 @@ import {
   erase,
   persist,
   type VectorSource,
+  vectorMarks,
   vectorStore,
 } from "@casru/archive/postgres";
 import { volume } from "@casru/archive/volume";
@@ -94,6 +95,8 @@ try {
     });
   };
   assert(await store.saveCaption(a, "1", profile, "合成画像", saveDuringWrite));
+  const marks = () => vectorMarks(db, [a.id, b.id], [talk, image]);
+  assert.equal((await marks()).size, 0);
   const old = [];
   for (const spec of entries) {
     const row = await store.stage(spec, saveDuringWrite);
@@ -107,6 +110,9 @@ try {
     refs: [ref(b), ref(d), { source: a, role: "reply" }],
   });
   assert(delayed);
+  assert.deepEqual((await marks()).get(a.id), { conversation: true, images: ["1"] });
+  assert.deepEqual((await marks()).get(b.id), { conversation: true, images: [] });
+  assert.equal((await vectorMarks(db, [a.id], [{ ...image, profile: "b".repeat(64) }])).size, 0);
   // The third conversation has primary posts d,c. Use b,c so these overlap by half.
   const unrelated = await store.stage({ ...talk, refs: [ref(b), ref(c)] });
   assert(unrelated);
@@ -176,6 +182,7 @@ try {
   const beforeErase = await store.erasureCount();
   await erase(db, disk, place.guildId, place.channelId, a.id, false);
   assert.equal(await store.erasureCount(), beforeErase + 1n);
+  assert.equal((await marks()).has(a.id), false);
   assert.deepEqual(
     (await results("conversation")).map((h) => h.id),
     [unrelated.id],

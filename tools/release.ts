@@ -269,6 +269,8 @@ async function main() {
         [
           "buildx",
           "build",
+          "--platform",
+          "linux/amd64,linux/arm64",
           "--target",
           `${name}-release`,
           "--tag",
@@ -297,6 +299,8 @@ async function main() {
         [
           "buildx",
           "build",
+          "--platform",
+          "linux/amd64,linux/arm64",
           "--tag",
           `${searchImage}:run-${id}-${attempt}`,
           "--label",
@@ -314,6 +318,9 @@ async function main() {
       run("docker", "pull", search);
       writeFileSync(path, `${JSON.stringify({ ...output, search }, null, 2)}\n`);
       writeFileSync(join(dir, "VERSION"), `${tag}\n`);
+      const portable = join(dir, "compose.json");
+      run("node", "tools/portable.ts", path, portable);
+      run("docker", "compose", "-f", portable, "--profile", "setup", "config", "--quiet");
       const archive = join(dir, "casru-discord-archive.tar.gz");
       run(
         "tar",
@@ -344,13 +351,14 @@ async function main() {
         "create",
         tag,
         path,
+        portable,
         archive,
         checksums,
         "--verify-tag",
         "--title",
         tag,
         "--notes",
-        "casru-discord-archive.tar.gz と SHA256SUMS を取得して展開し、sudo bash install.sh を実行してください。",
+        "Docker Compose では compose.json を取得して docker compose -f compose.json run --rm setup の後に docker compose -f compose.json up -d --wait web search を実行してください。Ubuntu の更新サービスを使う場合は casru-discord-archive.tar.gz と SHA256SUMS を取得して展開し、sudo bash install.sh を実行してください。",
         "--generate-notes",
         ...(tag.split("+")[0]?.includes("-") ? ["--prerelease"] : []),
       );

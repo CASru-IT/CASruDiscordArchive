@@ -25,6 +25,22 @@
 - 互換条件は[DB、添付形式、サービス間通信の各世代](../../infra/compatibility.json)を人が管理する。互換性を失う変更では該当の値を上げる。移行はDrizzleの順で登録内容とSQLのSHA-256を記録し、過去分の削除や変更を認めない。移行の要否は直前の公開版との比較なので、更新時には実際の稼働版とも照合する。
 - 一度に1版ずつ配布する。各試行で固有の名前を使ってGHCRへ送り、再利用分を含む3つのイメージをダイジェストで取得できたら、GitHub Releaseに共通タグと構成を記録する。途中で失敗しても未公開のイメージを運用に使わない。下書きが残れば管理者が調査する。配布済みの構成は変更しない。
 
+## Docker Compose で導入
+
+Windows と Mac は Docker Desktop を起動する。Windows は Linux コンテナを選び、PowerShell を使う。Linux は Docker Engine と Compose を使う。確認環境は Engine 29.10.2、Compose v2.40.3。名前付きボリュームのサブディレクトリをマウントできる環境が必要。ホストの Node.js、systemd、Docker ソケットの共有は不要。
+
+1. [配布ページ](https://github.com/CASru-IT/CASruDiscordArchive/releases)から対象版の `compose.json` を専用フォルダに保存し、そこでターミナルを開く。v0.1.0 の公開時にはこのファイルは付属していない。別途生成した v0.1.0 用ファイルを使う場合、Apple Silicon では amd64 エミュレーションが必要。以降のマルチアーキテクチャ版は Linux amd64 と arm64 を自動選択する。
+2. `docker compose -f compose.json run --rm setup` を実行する。許可済みのサーバー ID（複数はカンマ区切り）、管理パスワード（16〜256文字、前後の空白なし）、Bot トークンの順に入力する。後の2つは表示されない。DB パスワードは自動生成する。設定済みなら上書きしない。
+3. `docker compose -f compose.json up -d --wait --wait-timeout 300 web search` を実行する。起動できなければ `docker compose -f compose.json ps -a` で確認する。移行用の migrate は終了コード 0 で正常。初期設定に成功していれば起動だけ再試行できる。
+4. [管理画面](http://127.0.0.1:4100)にログインし、保存対象を選ぶ。停止は `docker compose -f compose.json stop`、再開は手順3を使う。
+
+プロジェクト名は既定で `casru-archive`。同名の既存環境があれば、全コマンドで `compose` の直後に `-p 別の名前` を指定する。設定・DB・添付・索引は名前付きボリュームに残る。設定には認証情報が含まれるため、Docker の管理者を限定し、バックアップと保存先を保護する。`down -v` は保存データも消すので使わない。ホストの更新サービスを登録しないため、管理画面と専用 CLI での更新は利用できない。
+
+ID やトークンを訂正するときは `docker compose -f compose.json stop` で停止し、次のうち変更する項目だけを実行して手順3で再開する。DB パスワード、管理パスワード、保存済みの投稿は維持される。秘密はコマンドに含めず、表示される入力欄に入れる。
+
+- サーバー ID 一覧を差し替えるには `docker compose -f compose.json run --rm -e CHANGE=guilds setup`
+- Bot トークンを差し替えるには `docker compose -f compose.json run --rm -e CHANGE=discord_token setup`
+
 ## 初回導入
 
 Ubuntu x86-64、Docker Engine、Compose v2.40.3、Node.js 24.24、systemd のあるホストを使う。Dockerの永続ボリュームにDB、検索索引、添付を保存する。容量とバックアップ先を先に用意する。公開済みの安定版から同じ版の一式とチェックサムを空の作業ディレクトリに取得する。

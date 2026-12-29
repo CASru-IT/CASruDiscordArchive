@@ -292,7 +292,7 @@ img.emoji-mark {
 .spoiler-media[data-open="false"] audio {
   filter: blur(40px);
 }
-.spoiler-media > button {
+.spoiler-media > .reveal-spoiler {
   position: absolute;
   inset: 0;
   border: 0;
@@ -317,7 +317,7 @@ img.emoji-mark {
     opacity: 1;
   }
 }
-.spoiler-media[data-open="true"] > button {
+.spoiler-media[data-open="true"] > .reveal-spoiler {
   opacity: 0;
   pointer-events: none;
 }

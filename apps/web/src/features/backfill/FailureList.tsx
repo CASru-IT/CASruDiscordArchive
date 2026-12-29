@@ -1,12 +1,12 @@
 import { useRef, useState } from "react";
-import { api } from "../../client";
+import { ApiError, api } from "../../client";
 import { PageEdge } from "../../components/PageEdge";
 import { fileStates } from "../MessageHistory";
 import { useBackfill } from "./Backfill";
 import { location } from "./Reports";
 
 export function FailureList() {
-  const { guilds } = useBackfill();
+  const { guilds, fail } = useBackfill();
   const viewport = useRef<HTMLDivElement>(null);
   const [rows, setRows] = useState<Awaited<ReturnType<typeof api.failures>>>([]);
   const [done, setDone] = useState(false);
@@ -40,7 +40,8 @@ export function FailureList() {
                 setRows((old) => old.concat(more));
                 setDone(more.length < 30);
                 return true;
-              } catch {
+              } catch (e) {
+                if (e instanceof ApiError && e.status === 401) fail(e);
                 return false;
               }
             }}

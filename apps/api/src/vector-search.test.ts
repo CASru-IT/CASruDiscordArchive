@@ -205,7 +205,11 @@ it("同じ投稿の画像を別々に数え、全ページの順で再検索しZ
       Object.assign(vectors, { candidates: async () => units });
       const result = await start(new AbortController().signal);
       if (result.kind !== "stream") throw Error("出力開始に失敗");
-      await expect(Array.fromAsync(result.output)).rejects.toMatchObject({ reason: "erased" });
+      await expect(
+        (async () => {
+          for await (const chunk of result.output) void chunk;
+        })(),
+      ).rejects.toMatchObject({ reason: "erased" });
       port.readMessage = read;
     }
     const abort = new AbortController();

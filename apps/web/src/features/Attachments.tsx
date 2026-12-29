@@ -2,6 +2,7 @@ import type { Message } from "@casru/api-client";
 import { Paperclip } from "lucide-react";
 import { memo, useState } from "react";
 import { api } from "../client";
+import { Dialog, useDialog } from "../components/Dialog";
 import { fileStates } from "./MessageHistory";
 import { VectorIcon } from "./PostIdentity";
 
@@ -128,15 +129,40 @@ type MediaProps = {
 
 // Covered media shows nothing that can be followed or played.
 function Media({ kind, source, name, covered, indexed }: MediaProps) {
+  const preview = useDialog<"image">();
   if (kind === "image") {
     const image = <AttachmentImage src={source} name={name} />;
     return covered ? (
       <span className="media">{image}</span>
     ) : (
-      <a className="media" href={source} download={name}>
-        {image}
-        {indexed && <VectorIcon image />}
-      </a>
+      <>
+        <button
+          type="button"
+          className="media"
+          aria-haspopup="dialog"
+          onClick={() => preview.open("image")}
+        >
+          {image}
+          {indexed && <VectorIcon image />}
+        </button>
+        {preview.action && (
+          <Dialog
+            key={preview.key}
+            title={name}
+            dismiss={preview.dismiss}
+            cancel="閉じる"
+            action={
+              <a href={source} download={name}>
+                ダウンロード
+              </a>
+            }
+          >
+            <div className="photo-preview">
+              <AttachmentImage src={source} name={name} />
+            </div>
+          </Dialog>
+        )}
+      </>
     );
   }
   if (kind === "video")

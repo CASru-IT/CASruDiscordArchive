@@ -1,5 +1,5 @@
 import type { Channel, Erasure, Guild, Message } from "@casru/api-client";
-import { History, Trash2 } from "lucide-react";
+import { ExternalLink, History, Trash2 } from "lucide-react";
 import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { CrossfadeText } from "../components/CrossfadeText";
 import { useDialog } from "../components/Dialog";
@@ -266,6 +266,15 @@ function MessageItem({
             </div>
           )}
           <div className="post-actions">
+            <a
+              href={`https://discord.com/channels/${guild}/${channel}/${row.id}`}
+              aria-label="Discordで開く"
+              title={row.deletedAt ? "Discordで開く（元の投稿は削除済み）" : "Discordで開く"}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <ExternalLink size={15} />
+            </a>
             <button
               type="button"
               aria-label="履歴と添付"

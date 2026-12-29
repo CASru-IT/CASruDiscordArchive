@@ -349,3 +349,22 @@ img.emoji-mark {
     animation: appear 160ms ease-out;
   }
 }
+.attachments button.media {
+  cursor: zoom-in;
+  padding: 0;
+  background: transparent;
+}
+.panel-dialog:has(.photo-preview) {
+  width: min(94vw, 1100px);
+  max-width: 94vw;
+}
+.photo-preview img {
+  display: block;
+  width: 100%;
+  height: min(68vh, 850px);
+  object-fit: contain;
+}
+.panel-dialog:has(.photo-preview) footer a {
+  color: #99c2ff;
+  padding: 7px 12px;
+}

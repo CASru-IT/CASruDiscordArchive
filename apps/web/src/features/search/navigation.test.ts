@@ -948,7 +948,7 @@ it("移動後の新規検索は移動先を使い、ID表記に似た名前も�
   await nav.submit();
   expect(nav.snapshot().exportScope?.places).toEqual([{ guildId: "2", channelId: "21" }]);
   nav.setGuilds(guilds.map((g) => (g.id === "2" ? { ...g, name: "#1/11" } : g)));
-  nav.openCandidates("in:#1");
+  nav.openCandidates("予算 in:#1");
   nav.selectCandidate();
   await nav.submit();
   expect(nav.snapshot().exportScope?.places).toEqual([{ guildId: "2", channelId: "21" }]);

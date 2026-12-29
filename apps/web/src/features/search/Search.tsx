@@ -20,7 +20,7 @@ import { TextField } from "../../components/TextField";
 import { AttachmentImage } from "../Attachments";
 import { Content } from "../Content";
 import { useExport } from "../export/ExportContext";
-import { Avatar, PostIdentity } from "../PostIdentity";
+import { Avatar, PostIdentity, VectorIcon } from "../PostIdentity";
 import { buildSearchCriteria, searchAuthors, searchGateway } from "./gateway";
 import { createSearchNavigation, describePlace } from "./navigation";
 import { completionAt, parseSearchInput, searchIncludesThreads } from "./query";
@@ -630,9 +630,18 @@ export function Search({
                                             )}
                                             name={file.name}
                                           />
+                                          {member.vectorMark?.images.includes(file.id) && (
+                                            <VectorIcon image />
+                                          )}
                                         </span>
                                       )}
-                                    <small>{file.name}</small>
+                                    <small>
+                                      {file.name}
+                                      {file.name.startsWith("SPOILER_") &&
+                                        member.vectorMark?.images.includes(file.id) && (
+                                          <VectorIcon image />
+                                        )}
+                                    </small>
                                   </span>
                                 ))}
                               </span>

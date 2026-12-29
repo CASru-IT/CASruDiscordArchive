@@ -321,3 +321,31 @@ img.emoji-mark {
   opacity: 0;
   pointer-events: none;
 }
+.vector-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #99c2ff;
+  vertical-align: middle;
+  cursor: help;
+  flex: none;
+}
+.attachments .media {
+  position: relative;
+}
+.media > .vector-icon {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  color: #cee2ff;
+  background: #101927e6;
+  border: 1px solid #dcebff42;
+  border-radius: 7px;
+  width: 26px;
+  height: 26px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .vector-icon {
+    animation: appear 160ms ease-out;
+  }
+}

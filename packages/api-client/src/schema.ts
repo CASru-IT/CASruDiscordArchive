@@ -670,6 +670,10 @@ export interface paths {
                                 createdAt: string;
                                 deletedAt: string | null;
                                 edited: boolean;
+                                vectorMark?: {
+                                    conversation: boolean;
+                                    images: string[];
+                                };
                                 neighbors?: string[];
                                 files?: {
                                     id: string;
@@ -2101,6 +2105,10 @@ export interface paths {
                     content: {
                         "application/json": {
                             id: string;
+                            vectorMark?: {
+                                conversation: boolean;
+                                images: string[];
+                            };
                             author: string;
                             avatar?: string | null;
                             referenceKind: "reply" | "forward" | null;

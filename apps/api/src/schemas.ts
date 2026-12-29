@@ -228,9 +228,13 @@ export const reactionDetail = t.Object({
   ),
 });
 export const emojiPath = t.Object({ emojiId: id });
+export const vectorMark = t.Optional(
+  t.Object({ conversation: t.Boolean(), images: t.Array(t.String()) }),
+);
 export const messages = t.Array(
   t.Object({
     id,
+    vectorMark,
     author: t.String(),
     avatar: t.Optional(nullable),
     referenceKind: t.Union([t.Literal("reply"), t.Literal("forward"), t.Null()]),

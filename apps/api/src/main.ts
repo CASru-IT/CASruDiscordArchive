@@ -23,6 +23,7 @@ import {
   setPolicy,
   timeline,
   vectorJobs,
+  vectorMarks,
   vectorStore,
 } from "@casru/archive/postgres";
 import { capacityReader, volume } from "@casru/archive/volume";
@@ -73,8 +74,26 @@ const vectors: import("./vector-search.js").Vectors = {
   scores: (space, query, ids, deadline, signal) =>
     vectorScores(searchUrl, space, query, ids, deadline, signal),
 };
+async function marks(ids: string[]) {
+  const empty = new Map<string, { conversation: boolean; images: string[] }>();
+  if (!ids.length) return empty;
+  try {
+    const model = await models.model(modelActor());
+    const spaces = (["conversation", "image"] as const).flatMap((kind) => {
+      try {
+        return [{ kind, profile: model.profile(kind), dimensions: model.dimensions(kind) }];
+      } catch {
+        return [];
+      }
+    });
+    return await vectorMarks(db, ids, spaces);
+  } catch {
+    return empty;
+  }
+}
 const zipper = createZipper();
 const exportPort: ExportPort = {
+  marks,
   listGuilds: () => listGuilds(db),
   listPlaceMessageIds: (places) => listExportMessageIds(db, places),
   readMessage: (id) => readForExport(db, id),
@@ -124,6 +143,7 @@ const app = await buildApp({
     () => capacity().level === "normal",
   ),
   capacity: () => ({ ...capacity(), archiveBytes: usage() }),
+  marks,
   changes: () => `${boot}:${changed}`,
   vectors,
   models,

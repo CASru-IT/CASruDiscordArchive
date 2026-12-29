@@ -4,6 +4,7 @@ import type { Emoji, Reference } from "../domain/observation.js";
 import type { Bytes } from "./transfer.js";
 
 export type ExportFile = ArchivedFile & { key: string | null };
+type Mark = { conversation: boolean; images: string[] };
 export type ExportRecord = {
   id: string;
   guildId: string;
@@ -48,6 +49,7 @@ export type Zipper = { open: (signal: AbortSignal) => ZipSession };
 export type ExportPort = {
   listGuilds: () => Promise<Guild[]>;
   listPlaceMessageIds: (places: CapturePlace[]) => AsyncIterable<string>;
+  marks?: (ids: string[]) => Promise<Map<string, Mark>>;
   readMessage: (id: string) => Promise<ExportRecord | undefined>;
   exists: (id: string) => Promise<boolean>;
   // Replaces one `exists` query per sent post. Receives every post sent so far on each call.
@@ -123,18 +125,15 @@ const entryPath = (messageId: string, id: string) => `files/${messageId}/${id}`;
 const emojiPath = (id: string, animated: boolean) => `emojis/${id}.${animated ? "gif" : "png"}`;
 
 // Copy field by field. Storage keys must not reach the output.
-function toJson({
-  reference,
-  versions,
-  reactions,
-  reactionHistory,
-  emojis,
-  ...post
-}: ExportRecord) {
+function toJson(
+  { reference, versions, reactions, reactionHistory, emojis, ...post }: ExportRecord,
+  vectorMark?: Mark,
+) {
   const emoji = ({ id, name, animated }: Emoji) => ({ id, name, animated });
   const person = (user: { id: string; name: string | null }) => ({ id: user.id, name: user.name });
   return JSON.stringify({
     id: post.id,
+    vectorMark,
     guildId: post.guildId,
     channelId: post.channelId,
     author: post.author,
@@ -212,10 +211,23 @@ async function compose(
   let fileCount = 0;
   let messageCount = 0;
 
+  async function* markedIds() {
+    const batch: string[] = [];
+    async function* flush() {
+      const marks = await port.marks?.(batch);
+      for (const id of batch) yield { id, mark: marks?.get(id) };
+      batch.length = 0;
+    }
+    for await (const id of ids) {
+      batch.push(id);
+      if (!port.marks || batch.length === 100) yield* flush();
+    }
+    if (batch.length) yield* flush();
+  }
   async function* messages() {
     yield Buffer.from("[");
     let separator = "";
-    for await (const id of ids) {
+    for await (const { id, mark } of markedIds()) {
       if (!snapshotIds && sent.has(id)) continue;
       const post = await port.readMessage(id);
       if (!post) {
@@ -235,7 +247,7 @@ async function compose(
         if (key) images.set(emojiPath(id, animated), key);
       for (const { emoji } of post.reactions ?? [])
         if (emoji.id && emoji.key) images.set(emojiPath(emoji.id, emoji.animated), emoji.key);
-      yield Buffer.from(separator + toJson(post));
+      yield Buffer.from(separator + toJson(post, mark));
       separator = ",\n";
     }
     yield Buffer.from("]");

@@ -3,8 +3,15 @@ import { Paperclip } from "lucide-react";
 import { memo, useState } from "react";
 import { api } from "../client";
 import { fileStates } from "./MessageHistory";
+import { VectorIcon } from "./PostIdentity";
 
-type Props = { guild: string; channel: string; post: string; files: Message["attachments"] };
+type Props = {
+  guild: string;
+  channel: string;
+  post: string;
+  files: Message["attachments"];
+  images?: string[];
+};
 // Chosen by the name, as the download is sent without a media type.
 const kinds = {
   image: /\.(png|jpe?g|gif|webp|avif|bmp)$/i,
@@ -12,7 +19,7 @@ const kinds = {
   audio: /\.(mp3|ogg|wav|m4a|flac)$/i,
 };
 
-export function Attachments({ guild, channel, post, files }: Props) {
+export function Attachments({ guild, channel, post, files, images = [] }: Props) {
   return (
     <div className="attachments enter">
       {files.map((file) => {
@@ -41,8 +48,25 @@ export function Attachments({ guild, channel, post, files }: Props) {
               ? "audio"
               : undefined;
         if (kind && spoiler)
-          return <Covered key={file.id} kind={kind} source={source} name={file.name} />;
-        if (kind) return <Media key={file.id} kind={kind} source={source} name={file.name} />;
+          return (
+            <Covered
+              key={file.id}
+              kind={kind}
+              indexed={images.includes(file.id)}
+              source={source}
+              name={file.name}
+            />
+          );
+        if (kind)
+          return (
+            <Media
+              key={file.id}
+              kind={kind}
+              indexed={images.includes(file.id)}
+              source={source}
+              name={file.name}
+            />
+          );
         const line = (
           <a
             className="file-line"
@@ -98,11 +122,12 @@ type MediaProps = {
   kind: "image" | "video" | "audio";
   source: string;
   name: string;
+  indexed: boolean;
   covered?: boolean;
 };
 
 // Covered media shows nothing that can be followed or played.
-function Media({ kind, source, name, covered }: MediaProps) {
+function Media({ kind, source, name, covered, indexed }: MediaProps) {
   if (kind === "image") {
     const image = <AttachmentImage src={source} name={name} />;
     return covered ? (
@@ -110,6 +135,7 @@ function Media({ kind, source, name, covered }: MediaProps) {
     ) : (
       <a className="media" href={source} download={name}>
         {image}
+        {indexed && <VectorIcon image />}
       </a>
     );
   }

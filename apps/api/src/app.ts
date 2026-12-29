@@ -58,6 +58,7 @@ import {
   updateRequest,
   updateStatus,
   vectorGroup,
+  vectorMark,
   vectorOptions,
   vectorPolicies,
   vectorPolicyChange,
@@ -85,6 +86,7 @@ type Runtime = {
     list: () => Promise<Static<typeof vectorProgress>>;
   };
   capacity: () => Static<typeof capacityStatus>;
+  marks?: (ids: string[]) => Promise<Map<string, { conversation: boolean; images: string[] }>>;
   vectors?: import("./vector-search.js").Vectors;
   erasureCount: () => Promise<bigint>;
   searchContext?: (
@@ -358,6 +360,7 @@ export async function buildApp(runtime?: Runtime) {
                 createdAt: t.String({ format: "date-time" }),
                 deletedAt: t.Union([t.String({ format: "date-time" }), t.Null()]),
                 edited: t.Boolean(),
+                vectorMark,
                 neighbors: t.Optional(t.Array(t.String())),
                 files: t.Optional(
                   t.Array(t.Object({ id: t.String(), name: t.String(), size: t.Number() })),
@@ -398,6 +401,7 @@ export async function buildApp(runtime?: Runtime) {
         const ids = result.hits.map((hit) => hit.id);
         const anchor = cursor ? anchorId : undefined;
         const rows = await context(ids, anchor);
+        const marks = await getRuntime().marks?.(ids);
         if (ids.some((id) => !rows.has(id)) || (await erasureCount()) !== before)
           return unavailable();
         const neighbors = new Map<string, string[]>(ids.map((id) => [id, []]));
@@ -412,6 +416,7 @@ export async function buildApp(runtime?: Runtime) {
           ...result,
           hits: result.hits.map((hit) => ({
             ...hit,
+            ...markFor(marks, hit.id),
             neighbors: neighbors.get(hit.id) ?? [],
             ...(!criteria.vector ? { files: rows.get(hit.id)?.files ?? [] } : {}),
           })),
@@ -618,7 +623,9 @@ export async function buildApp(runtime?: Runtime) {
       const { guildId, channelId } = req.params;
       const rows = await getRuntime().timeline(guildId, channelId, req.query.around);
       if (!rows) return reply.code(404).send({ ok: false });
+      const marks = await getRuntime().marks?.(rows.map((row) => row.id));
       return rows.reverse().map((row) => ({
+        ...markFor(marks, row.id),
         ...row,
         reactions: (row.reactions ?? []).map(reactionView),
         attachments: row.attachments ?? [],
@@ -803,4 +810,12 @@ export async function buildApp(runtime?: Runtime) {
       }),
     );
   return app;
+}
+
+function markFor(
+  marks: Map<string, { conversation: boolean; images: string[] }> | undefined,
+  id: string,
+) {
+  const vectorMark = marks?.get(id);
+  return vectorMark ? { vectorMark } : {};
 }

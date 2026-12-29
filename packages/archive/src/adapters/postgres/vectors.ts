@@ -440,3 +440,56 @@ export function vectorStore(db: Database) {
     },
   };
 }
+
+// Use the same publication and source checks as search, including other posts in a window.
+export async function vectorMarks(db: Database, ids: string[], spaces: Space[]) {
+  const marks = new Map<string, { conversation: boolean; images: string[] }>();
+  if (!ids.length || !spaces.length) return marks;
+  const wanted = new Set(ids);
+  return db.transaction(
+    async (tx) => {
+      const rows = await tx
+        .selectDistinct({
+          guildId: vectorUnits.guildId,
+          channelId: vectorUnits.channelId,
+          kind: vectorUnits.kind,
+          id: vectorUnits.id,
+        })
+        .from(vectorRefs)
+        .innerJoin(vectorUnits, eq(vectorUnits.id, vectorRefs.unitId))
+        .where(
+          and(
+            eq(vectorUnits.ready, true),
+            sql`${vectorRefs.role} <> 'reply'`,
+            sql`${vectorRefs.messageId} = any(array(select jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb)))`,
+          ),
+        );
+      const groups = new Map<string, { place: Place; space: Space; ids: string[] }>();
+      for (const { id, kind, guildId, channelId } of rows) {
+        const space = spaces.find((s) => s.kind === kind);
+        if (!space) continue;
+        const key = JSON.stringify([guildId, channelId, kind]);
+        const group = groups.get(key) ?? {
+          place: { guildId, channelId },
+          space,
+          ids: [] as string[],
+        };
+        group.ids.push(id);
+        groups.set(key, group);
+      }
+      for (const group of groups.values()) {
+        for (const unit of await ready(tx, group.place, group.space, group.ids)) {
+          for (const { messageId, role, attachments } of unit.refs) {
+            if (!wanted.has(messageId) || role === "reply") continue;
+            const mark = marks.get(messageId) ?? { conversation: false, images: [] as string[] };
+            if (role === "primary") mark.conversation = true;
+            else for (const id of attachments) if (!mark.images.includes(id)) mark.images.push(id);
+            marks.set(messageId, mark);
+          }
+        }
+      }
+      return marks;
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
+}

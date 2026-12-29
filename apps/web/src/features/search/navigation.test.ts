@@ -339,7 +339,7 @@ it("サーバー全体を名前から候補として選べる", async () => {
     }),
   );
   nav.selectCandidate();
-  nav.updateDraft({ query: "学祭" });
+  nav.updateDraft({ query: nav.snapshot().draft.query + "学祭" });
   await nav.submit();
   expect(search.mock.calls[0]?.[0].places).toEqual([
     { guildId: "1", channelId: "11" },
@@ -359,7 +359,7 @@ it("検索語の後で場所を追加しても、先に入力した条件を残�
   });
   nav.openCandidates("学祭 雑談");
   nav.selectCandidate();
-  expect(nav.snapshot().draft.query).toBe("学祭 ");
+  expect(nav.snapshot().draft.query).toBe('学祭 in:"サーバーA/雑談" ');
   expect(nav.snapshot().draft.roots).toEqual([{ guildId: "1", nodeId: "11" }]);
 });
 it("保存済み投稿者の同名候補に所属とID不明を示す", async () => {
@@ -856,4 +856,47 @@ it("意味検索と画像検索を例から見つけ、入力途中の条件を�
   expect(nav.snapshot().candidates.items[0]?.label).toBe("limit:");
   nav.openCandidates('semantic:"予算" im');
   expect(nav.snapshot().candidates.items.map((c) => c.label)).not.toContain("image:");
+});
+
+it("inの指定だけに限定し削除後は現在地に戻し、不明な範囲は送信しない", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const search = vi
+    .fn()
+    .mockResolvedValue({ status: "ok", hits: [], nextCursor: null, indexLag: false });
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: { search },
+  });
+  nav.updateDraft({ query: 'in:"サーバーB/雑談" image:"海"' });
+  expect(await nav.submit()).toBe(true);
+  expect(search.mock.calls[0]?.[0].places).toEqual([{ guildId: "2", channelId: "21" }]);
+  nav.updateDraft({ query: 'image:"海"' });
+  expect(await nav.submit()).toBe(true);
+  expect(search.mock.calls[1]?.[0].places.map((p: Place) => p.channelId)).toEqual(["11", "12"]);
+  for (const query of ["in: 予算", "in:存在しない 予算", "(in:雑談 OR 海)"]) {
+    nav.updateDraft({ query });
+    expect(await nav.submit()).toBe(false);
+  }
+  expect(search).toHaveBeenCalledTimes(2);
+});
+it("途中の語だけを補完し、引用内の語を候補にしない", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: { search: vi.fn() },
+  });
+  const open = nav.openCandidates as (q: string, caret?: number) => void;
+  open("海 fr ext:png", 4);
+  nav.selectCandidate();
+  expect(nav.snapshot().draft.query).toBe("海 from: ext:png");
+  open('semantic:"hello fr');
+  expect(nav.snapshot().candidates.items).toEqual([]);
+  open("in:雑");
+  expect(nav.snapshot().candidates.items.filter((c) => c.kind === "place")).toHaveLength(2);
+  open("添付");
+  expect(nav.snapshot().candidates.items.map((c) => c.label)).toContain("has:attachment");
+  open("ext:");
+  expect(nav.snapshot().candidates.items.map((c) => c.label)).toContain("ext:png");
 });

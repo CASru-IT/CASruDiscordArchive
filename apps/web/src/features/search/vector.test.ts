@@ -1,7 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { buildSearchCriteria, searchGateway } from "./gateway";
 import { createSearchNavigation } from "./navigation";
-import * as query from "./query";
 
 const request = (text: string) => ({
   draft: {
@@ -14,7 +13,7 @@ const request = (text: string) => ({
   places: [{ guildId: "1", channelId: "11" }],
   cursor: null,
 });
-it("方法選択と式の検索語・絞り込み・表示順をそろえ、履歴の条件は通常検索にだけ渡す", () => {
+it("検索式の検索語・絞り込み・表示順をそろえ、履歴の条件は通常検索にだけ渡す", () => {
   const text = 'semantic:"学祭 の予算" from:佐藤 limit:50 sort:newest';
   const criteria = buildSearchCriteria(request(text));
   expect(criteria).toMatchObject({
@@ -22,14 +21,12 @@ it("方法選択と式の検索語・絞り込み・表示順をそろえ、履�
     includeHistory: false,
     condition: { type: "author", value: "佐藤" },
   });
-  const select = (query as unknown as { setMethod: (input: string, method: string) => string })
-    .setMethod;
-  const image = select(text, "image");
+  const image = text.replace("semantic:", "image:");
   expect(buildSearchCriteria(request(image))).toEqual({
     ...criteria,
     vector: { kind: "image", text: "学祭 の予算", limit: 50, order: "newest" },
   });
-  expect(buildSearchCriteria(request(select(image, "plain")))).toMatchObject({
+  expect(buildSearchCriteria(request('"学祭 の予算" from:佐藤'))).toMatchObject({
     includeHistory: true,
     condition: { type: "and" },
   });
@@ -110,16 +107,12 @@ it("同じ投稿の画像を両方残し元投稿に戻り、消去でどちら�
   }
 });
 
-it("引用内の件数を指定にせず入力途中の表示順を保つ", () => {
-  const controls = (query as unknown as { methodControls: (input: string) => unknown })
-    .methodControls;
-  expect(controls('image:"hello limit:90" limit:15')).toMatchObject({ limit: "15" });
-  expect(controls('image:"" sort:oldest')).toMatchObject({ order: "oldest" });
-});
-it("通常検索に戻しても検索語を条件と取り違えない", () => {
-  const select = (query as unknown as { setMethod: (input: string, method: string) => string })
-    .setMethod;
-  expect(buildSearchCriteria(request(select("image:from:佐藤", "plain"))).condition).toEqual({
+it("引用内の指定を本文として扱い、通常検索でも条件に変えない", () => {
+  expect(buildSearchCriteria(request('image:"hello limit:90" limit:15')).vector).toMatchObject({
+    text: "hello limit:90",
+    limit: 15,
+  });
+  expect(buildSearchCriteria(request('"from:佐藤"')).condition).toEqual({
     type: "text",
     value: "from:佐藤",
   });

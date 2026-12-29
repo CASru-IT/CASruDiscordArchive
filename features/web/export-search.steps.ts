@@ -64,7 +64,7 @@ async function searchOnScreen(page: Page, { server, channel, picks = [], term }:
   await choose(page, channel);
   await expect(searchBar(page), "検索バー（#67）がない").toBeVisible();
   for (const { typed, has, not } of picks) {
-    await searchBar(page).fill(typed);
+    await searchBar(page).fill((await searchBar(page).inputValue()) + typed);
     const options = candidates(page).getByRole("option").filter({ hasText: has });
     const option = not ? options.filter({ hasNotText: not }) : options;
     await option.getByRole("button").click();
@@ -481,15 +481,13 @@ Then(
     await channel.uncheck();
     await exportButton.click();
     await expect(save).toBeEnabled();
-    await page.getByRole("button", { name: /検索範囲を確認/ }).click();
-    await page.getByRole("region", { name: "検索範囲" }).getByRole("button").click();
-    await search("範囲なし");
+    await search("in: 範囲なし");
     await expect(input).toHaveAttribute("aria-invalid", "true");
     await expect(exportButton).toHaveCount(0);
     await expect(save).toBeDisabled();
     await input.fill("雑談");
     await page.getByRole("option").filter({ hasText: "雑談" }).first().getByRole("button").click();
-    await search("再選択");
+    await search((await input.inputValue()) + "再選択");
     await exportButton.click();
     await holdSavePicker(page);
     await save.click();

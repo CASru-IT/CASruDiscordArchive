@@ -239,6 +239,12 @@ export interface paths {
                             includeThreads?: boolean;
                         };
                         condition: unknown;
+                        vector?: {
+                            kind: "conversation" | "image";
+                            text: string;
+                            limit?: number;
+                            order?: "relevance" | "oldest" | "newest";
+                        };
                         includeHistory?: boolean;
                         cursor?: string | null;
                     };
@@ -254,6 +260,13 @@ export interface paths {
                         "application/json": {
                             /** @enum {boolean} */
                             ok: true;
+                            groups?: {
+                                id: string;
+                                messageIds: string[];
+                                matchedIds: string[];
+                                replyIds: string[];
+                                attachmentId?: string;
+                            }[];
                             hits: {
                                 id: string;
                                 guildId: string;
@@ -265,6 +278,11 @@ export interface paths {
                                 createdAt: string;
                                 deletedAt: string | null;
                                 edited: boolean;
+                                files?: {
+                                    id: string;
+                                    name: string;
+                                    size: number;
+                                }[];
                             }[];
                             nextCursor: string | null;
                             indexPending: boolean;
@@ -2447,6 +2465,12 @@ export interface paths {
                         }[];
                         includeThreads?: boolean;
                         condition: unknown;
+                        vector?: {
+                            kind: "conversation" | "image";
+                            text: string;
+                            limit?: number;
+                            order?: "relevance" | "oldest" | "newest";
+                        };
                         includeHistory?: boolean;
                     } | {
                         /** @enum {string} */

@@ -22,6 +22,7 @@ import {
   setPolicy,
   timeline,
   vectorJobs,
+  vectorStore,
 } from "@casru/archive/postgres";
 import { capacityReader, volume } from "@casru/archive/volume";
 import { createZipper } from "@casru/archive/zip";
@@ -29,7 +30,8 @@ import { listJobs, requestJob, resumeJob } from "@casru/backfill/postgres";
 import { connect } from "@casru/db";
 import { enable, listGaps, listGuilds, readGuild, setRule } from "@casru/scope/postgres";
 import { createSearch } from "@casru/search";
-import { ensureIndex, searchIndex } from "@casru/search/opensearch";
+import { configuredGeneration } from "@casru/search/generation";
+import { ensureIndex, searchIndex, vectorScores } from "@casru/search/opensearch";
 import { openSimulator } from "@casru/simulator";
 import { hash } from "@node-rs/argon2";
 import { buildApp } from "./app.js";
@@ -60,6 +62,12 @@ const search = createSearch({
     validateRegex: async (name) => ensureIndex(searchUrl, name, false),
   }),
 });
+const vectors: import("./vector-search.js").Vectors = {
+  ...vectorStore(db),
+  guilds: () => listGuilds(db),
+  model: configuredGeneration(),
+  scores: (space, query, ids, deadline) => vectorScores(searchUrl, space, query, ids, deadline),
+};
 const zipper = createZipper();
 const exportPort: ExportPort = {
   listGuilds: () => listGuilds(db),
@@ -112,8 +120,9 @@ const app = await buildApp({
   ),
   capacity: () => ({ ...capacity(), archiveBytes: usage() }),
   changes: () => `${boot}:${changed}`,
+  vectors,
   searchPosts: search.page,
-  exportArchive: createExportService({ port: exportPort, search }),
+  exportArchive: createExportService({ port: exportPort, search, vectors }),
   searchAuthors: (places, query) => searchAuthors(db, places, query),
   listGaps: () => listGaps(db),
   listJobs: () => listJobs(db),

@@ -56,10 +56,13 @@ import {
   rule,
   updateRequest,
   updateStatus,
+  vectorGroup,
+  vectorOptions,
   vectorPolicies,
   vectorPolicyChange,
   vectorProgress,
 } from "./schemas.js";
+import { vectorPage } from "./vector-search.js";
 
 export { createExportService } from "./export-service.js";
 
@@ -80,6 +83,7 @@ type Runtime = {
     list: () => Promise<Static<typeof vectorProgress>>;
   };
   capacity: () => Static<typeof capacityStatus>;
+  vectors?: import("./vector-search.js").Vectors;
   searchPosts: import("@casru/search").SearchService["page"];
   searchAuthors: (
     places: { guildId: string; channelId: string }[],
@@ -324,12 +328,14 @@ export async function buildApp(runtime?: Runtime) {
             includeThreads: t.Optional(t.Boolean()),
           }),
           condition: t.Any(),
+          vector: t.Optional(vectorOptions),
           includeHistory: t.Optional(t.Boolean()),
           cursor: t.Optional(t.Union([t.String(), t.Null()])),
         }),
         response: {
           200: t.Object({
             ok: t.Literal(true),
+            groups: t.Optional(t.Array(vectorGroup)),
             hits: t.Array(
               t.Object({
                 id: t.String(),
@@ -341,6 +347,9 @@ export async function buildApp(runtime?: Runtime) {
                 createdAt: t.String({ format: "date-time" }),
                 deletedAt: t.Union([t.String({ format: "date-time" }), t.Null()]),
                 edited: t.Boolean(),
+                files: t.Optional(
+                  t.Array(t.Object({ id: t.String(), name: t.String(), size: t.Number() })),
+                ),
               }),
             ),
             nextCursor: t.Union([t.String(), t.Null()]),
@@ -358,7 +367,15 @@ export async function buildApp(runtime?: Runtime) {
     },
     async (req, reply) => {
       const { cursor, ...criteria } = req.body;
-      const result = await getRuntime().searchPosts(criteria, cursor);
+      const result = criteria.vector
+        ? await vectorPage(
+            getRuntime().vectors,
+            criteria.scope,
+            criteria.vector,
+            criteria.condition,
+            cursor,
+          )
+        : await getRuntime().searchPosts(criteria, cursor);
       if (result.ok) return result;
       return reply.code(searchFailureStatus(result)).send(searchFailureBody(result));
     },

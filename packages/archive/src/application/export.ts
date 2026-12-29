@@ -69,11 +69,24 @@ export type ExportPort = {
 };
 // Conditions and paging belong to the search side. It receives only resolved places and must
 // reject, not return no candidates, when the conditions are refused or time out.
+type ResultGroup = {
+  id: string;
+  messageIds: string[];
+  matchedIds: string[];
+  replyIds: string[];
+  attachmentId?: string;
+};
+type SelectionResult = {
+  indexPending: boolean;
+  ids: AsyncIterable<string>;
+  candidates?: boolean;
+  groups?: ResultGroup[];
+};
 export type ExportSearch = (
   places: CapturePlace[],
   signal?: AbortSignal,
   snapshotRead?: (id: string) => Promise<ExportRecord | undefined>,
-) => Promise<{ indexPending: boolean; ids: AsyncIterable<string>; candidates?: boolean }>;
+) => Promise<SelectionResult>;
 export type ExportRequest = { selection: Selection[]; includeThreads?: boolean } & (
   | { mode: "hierarchy" }
   | { mode: "search"; search: ExportSearch }
@@ -187,7 +200,7 @@ async function compose(
   zip: ZipSession,
   ids: AsyncIterable<string>,
   request: ExportRequest,
-  scope: { places: CapturePlace[]; indexPending: boolean },
+  scope: { places: CapturePlace[]; indexPending: boolean; groups?: ResultGroup[] | undefined },
   sent: Set<string>,
   snapshotIds: boolean,
   confirm: () => Promise<void>,
@@ -207,7 +220,7 @@ async function compose(
       const post = await port.readMessage(id);
       if (!post) {
         // A search index may still list posts erased before the export. None of it has been sent.
-        if (request.mode === "search") continue;
+        if (request.mode === "search" && !scope.groups) continue;
         throw new ExportAbortedError("erased");
       }
       // The legacy guard checks sent IDs; scoped snapshots are unique and checked by PostgreSQL.
@@ -243,6 +256,12 @@ async function compose(
   }
 
   await zip.addEntry("messages.json", messages());
+  if (scope.groups) {
+    const expected = new Set(scope.groups.flatMap((g) => g.messageIds));
+    if (messageCount !== expected.size) throw new ExportAbortedError("erased");
+    await confirm();
+    await zip.addEntry("results.json", JSON.stringify(scope.groups));
+  }
   for (const { messageId, id, name, key } of files) {
     await confirm();
     const bytes = await open(key);
@@ -283,6 +302,7 @@ async function compose(
       places,
       complete: !indexPending && !missing.length,
       indexPending,
+      ...(scope.groups ? { resultCount: scope.groups.length } : {}),
       messageCount,
       fileCount,
       missingAttachments: missing,
@@ -308,7 +328,7 @@ export async function exportArchive(
   if (signal?.aborted) throw new ExportAbortedError("cancelled");
   type Guard = Awaited<ReturnType<NonNullable<ExportPort["prepareErasureGuard"]>>>;
   let earlyGuard: Guard | undefined;
-  let found: { indexPending: boolean; ids: AsyncIterable<string>; candidates?: boolean } = {
+  let found: SelectionResult = {
     indexPending: false,
     ids: nothing(),
   };
@@ -409,7 +429,7 @@ export async function exportArchive(
       zip,
       snapshotIds && guard?.ids ? guard.ids() : ids,
       request,
-      { places, indexPending },
+      { places, indexPending, groups: found.groups },
       sent,
       snapshotIds,
       confirm,

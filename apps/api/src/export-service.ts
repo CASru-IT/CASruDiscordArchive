@@ -3,6 +3,7 @@ import type { CapturePlace } from "@casru/scope";
 import { type SearchFailure, type SearchService, validateSearchCondition } from "@casru/search";
 import type { Static } from "typebox";
 import type { exportRequest } from "./schemas.js";
+import { type Vectors, vectorPage } from "./vector-search.js";
 
 class SearchExportFailure extends Error {
   readonly failure: SearchFailure;
@@ -12,10 +13,21 @@ class SearchExportFailure extends Error {
   }
 }
 
-export function createExportService({ port, search }: { port: ExportPort; search: SearchService }) {
+export function createExportService({
+  port,
+  search,
+  vectors,
+}: {
+  port: ExportPort;
+  search: SearchService;
+  vectors?: Vectors;
+}) {
   return async (input: Static<typeof exportRequest>, signal: AbortSignal) => {
     try {
-      const parsed = input.mode === "search" ? validateSearchCondition(input.condition) : undefined;
+      const parsed =
+        input.mode === "search" && !input.vector
+          ? validateSearchCondition(input.condition)
+          : undefined;
       if (parsed && !parsed.ok)
         return {
           kind: "search_error" as const,
@@ -26,77 +38,107 @@ export function createExportService({ port, search }: { port: ExportPort; search
           },
         };
       const request =
-        input.mode === "search" && parsed?.ok
+        input.mode === "search" && input.vector
           ? {
               mode: "search" as const,
               selection: input.selection,
               ...(input.includeThreads === undefined
                 ? {}
                 : { includeThreads: input.includeThreads }),
-              search: async (
-                places: CapturePlace[],
-                searchSignal?: AbortSignal,
-                snapshotRead?: (
-                  id: string,
-                ) => Promise<import("@casru/archive").ExportRecord | undefined>,
-              ) => {
-                const result = await search.candidates(
-                  {
-                    places,
-                    condition: parsed.condition,
-                    includeHistory: input.includeHistory ?? false,
-                  },
-                  searchSignal,
-                  snapshotRead &&
-                    (async (ids, includeVersions) => {
-                      const rows = await Promise.all(ids.map(snapshotRead));
-                      return rows.flatMap((row) => {
-                        if (!row) return [];
-                        const current = row.versions.find((version) => version.current);
-                        if (!current) throw Error("現在の版がありません");
-                        return [
-                          {
-                            id: row.id,
-                            guildId: row.guildId,
-                            channelId: row.channelId,
-                            author: row.author,
-                            content: current.content,
-                            createdAt: row.createdAt,
-                            deletedAt: row.deletedAt,
-                            edited:
-                              row.versions.length > 1 ||
-                              current.at.getTime() !== row.createdAt.getTime(),
-                            ...(includeVersions
-                              ? {
-                                  source: {
-                                    id: row.id,
-                                    guildId: row.guildId,
-                                    channelId: row.channelId,
-                                    author: row.author,
-                                    createdAt: row.createdAt,
-                                    deletedAt: row.deletedAt,
-                                    current: current.revision,
-                                    versions: row.versions.map((version) => ({
-                                      revision: version.revision,
-                                      at: version.at,
-                                      content: version.content,
-                                      files: version.attachments,
-                                    })),
-                                  },
-                                }
-                              : {}),
-                          },
-                        ];
-                      });
-                    }),
+              search: async (places: CapturePlace[]) => {
+                if (!input.vector) throw Error();
+                const result = await vectorPage(
+                  vectors,
+                  input,
+                  input.vector,
+                  input.condition,
+                  null,
+                  places,
                 );
                 if (!result.ok) throw new SearchExportFailure(result);
-                return { ids: result.ids, indexPending: result.indexPending, candidates: true };
+                async function* ids() {
+                  for (const post of posts) yield post.id;
+                }
+                const posts = result.hits;
+                return {
+                  ids: ids(),
+                  candidates: true,
+                  indexPending: result.indexPending,
+                  groups: result.groups,
+                };
               },
             }
-          : input.mode === "hierarchy"
-            ? input
-            : undefined;
+          : input.mode === "search" && parsed?.ok
+            ? {
+                mode: "search" as const,
+                selection: input.selection,
+                ...(input.includeThreads === undefined
+                  ? {}
+                  : { includeThreads: input.includeThreads }),
+                search: async (
+                  places: CapturePlace[],
+                  searchSignal?: AbortSignal,
+                  snapshotRead?: (
+                    id: string,
+                  ) => Promise<import("@casru/archive").ExportRecord | undefined>,
+                ) => {
+                  const result = await search.candidates(
+                    {
+                      places,
+                      condition: parsed.condition,
+                      includeHistory: input.includeHistory ?? false,
+                    },
+                    searchSignal,
+                    snapshotRead &&
+                      (async (ids, includeVersions) => {
+                        const rows = await Promise.all(ids.map(snapshotRead));
+                        return rows.flatMap((row) => {
+                          if (!row) return [];
+                          const current = row.versions.find((version) => version.current);
+                          if (!current) throw Error("現在の版がありません");
+                          return [
+                            {
+                              id: row.id,
+                              guildId: row.guildId,
+                              channelId: row.channelId,
+                              author: row.author,
+                              content: current.content,
+                              createdAt: row.createdAt,
+                              deletedAt: row.deletedAt,
+                              edited:
+                                row.versions.length > 1 ||
+                                current.at.getTime() !== row.createdAt.getTime(),
+                              ...(includeVersions
+                                ? {
+                                    source: {
+                                      id: row.id,
+                                      guildId: row.guildId,
+                                      channelId: row.channelId,
+                                      author: row.author,
+                                      createdAt: row.createdAt,
+                                      deletedAt: row.deletedAt,
+                                      current: current.revision,
+                                      versions: row.versions.map((version) => ({
+                                        revision: version.revision,
+                                        at: version.at,
+                                        content: version.content,
+                                        files: version.attachments,
+                                      })),
+                                    },
+                                  }
+                                : {}),
+                            },
+                          ];
+                        });
+                      }),
+                  );
+                  if (!result.ok) throw new SearchExportFailure(result);
+                  return { ids: result.ids, indexPending: result.indexPending, candidates: true };
+                },
+              }
+            : input.mode === "hierarchy"
+              ? input
+              : undefined;
       if (!request)
         return {
           kind: "search_error" as const,

@@ -44,6 +44,8 @@ export type VectorHit = {
   id: string;
   score: number;
   posts: Post[];
+  matchedIds: string[];
+  replyIds: string[];
   attachmentId?: string;
   at: Date;
 };
@@ -82,9 +84,9 @@ function rank(
     )
       return;
   } else if (!primary.size || refs.some((r) => r.role === "image")) return;
-  if (
-    condition &&
-    !refs.some(({ post }) => {
+  const matchedIds = refs
+    .filter(({ post }) => {
+      if (!condition) return true;
       const files = post.files
         .filter((f) => !attachmentId || attachmentId === f.id)
         .map((f) => ({ ...f, extensions: attachmentExtensions(f.name) }));
@@ -103,8 +105,8 @@ function rank(
         { deadline },
       );
     })
-  )
-    return;
+    .map(({ post }) => post.id);
+  if (!matchedIds.length) return;
   const posts = refs.map((r) => r.post).sort(compare);
   const last = posts.at(-1);
   if (!last) return;
@@ -113,6 +115,8 @@ function rank(
     hit: {
       id: unit.id,
       posts,
+      matchedIds,
+      replyIds: refs.filter((r) => r.role === "reply").map((r) => r.post.id),
       ...(attachmentId ? { attachmentId } : {}),
       score,
       at: last.createdAt,
@@ -139,6 +143,10 @@ function include(chosen: Ranked[], row: Ranked, limit: number) {
     if (match) {
       const all = new Map([...match.hit.posts, ...hit.posts].map((p) => [p.id, p]));
       match.hit.posts = [...all.values()].sort(compare);
+      for (const key of ["matchedIds", "replyIds"] as const) {
+        const ids = new Set([...match.hit[key], ...hit[key]]);
+        match.hit[key] = match.hit.posts.map((p) => p.id).filter((id) => ids.has(id));
+      }
       if (hit.at > match.hit.at) match.hit.at = hit.at;
       return;
     }

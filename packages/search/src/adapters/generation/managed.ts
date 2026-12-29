@@ -6,7 +6,13 @@ import type {
   Purpose,
   VisibleTarget,
 } from "../../application/model-settings.js";
-import { type Generation, type GenerationConfig, GenerationError, generation } from "./client.js";
+import {
+  type Generation,
+  type GenerationConfig,
+  GenerationError,
+  generation,
+  resolve,
+} from "./client.js";
 import { endpoint, transport } from "./endpoint.js";
 
 export { publicAddress } from "./endpoint.js";
@@ -23,7 +29,7 @@ const labels = { conversation: "会話", image: "画像", caption: "画像説明
 const photo = {
   mime: "image/png",
   bytes: Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
     "base64",
   ),
 };
@@ -56,27 +62,28 @@ function configOf(rows: ModelTarget[]): GenerationConfig {
 function initial() {
   const rows: ModelTarget[] = [];
   const path = process.env.GENERATION_CONFIG_FILE;
-  if (path)
+  if (!path) return rows;
+  let config: GenerationConfig;
+  try {
+    config = JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return rows;
+  }
+  for (const purpose of purposes) {
     try {
-      const config: GenerationConfig = JSON.parse(readFileSync(path, "utf8"));
-      for (const purpose of purposes) {
-        const t = config[purpose];
-        if (!t) continue;
-        const url = t.url ?? config.common?.url;
-        if (!url || typeof t.model !== "string" || typeof t.version !== "string") continue;
-        const key = t.key ?? (t.url === undefined ? config.common?.key : undefined);
-        rows.push({
-          purpose,
-          url: endpoint(url, [new URL(url).href.replace(/\/+$/, "")]),
-          model: t.model,
-          version: t.version,
-          dimensions: purpose === "caption" ? 0 : (t.dimensions ?? 0),
-          key,
-        });
-      }
+      const target = resolve(config, purpose);
+      rows.push({
+        purpose,
+        url: target.base,
+        model: target.model,
+        version: target.version,
+        dimensions: purpose === "caption" ? 0 : Number(target.dimensions),
+        key: target.key,
+      });
     } catch {
-      return [];
+      // An incomplete purpose must not redirect its credentials or disable other purposes.
     }
+  }
   return rows;
 }
 function audited(
@@ -196,7 +203,7 @@ export function managedGeneration(
           const url = endpoint(t.url, state.local);
           const old = state.rows.find((r) => r.purpose === purpose);
           const key =
-            t.key === undefined ? (old?.url === url ? old.key : undefined) : t.key || undefined;
+            t.key === undefined ? (old?.url === t.url ? old.key : undefined) : t.key || undefined;
           if (
             !purposes.includes(purpose) ||
             !t.model.trim() ||

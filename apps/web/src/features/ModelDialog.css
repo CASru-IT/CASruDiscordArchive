@@ -110,8 +110,6 @@
 .model-history article span[data-error="true"] {
   color: #ffaaaa;
 }
-.model-panel section,
-.model-fields,
 .model-history article,
 .model-panel .error {
   animation: model-enter var(--motion);
@@ -129,6 +127,73 @@
 @media (prefers-reduced-motion: reduce) {
   .model-panel * {
     animation: none;
+    transition: none;
+  }
+}
+.panel-dialog:has(.model-panel) .dialog-body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  height: min(570px, 60dvh);
+  padding-bottom: 12px;
+}
+.model-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.model-stack {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
+  flex: 1;
+}
+.model-page {
+  grid-area: 1 / 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  padding: 3px 6px 10px 3px;
+  transition:
+    opacity var(--motion),
+    transform var(--panel);
+}
+.model-page[inert] {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(3px);
+}
+.model-fold {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows var(--panel),
+    opacity var(--motion);
+}
+.model-fold[inert] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+.model-fold > div {
+  min-height: 0;
+  overflow: hidden;
+}
+.model-fold input:focus-visible {
+  outline-offset: -2px;
+}
+.model-submit[inert] {
+  opacity: 0;
+  pointer-events: none;
+}
+.model-panel .error {
+  max-height: 7em;
+  overflow: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .model-panel .model-page,
+  .model-panel .model-fold {
     transition: none;
   }
 }

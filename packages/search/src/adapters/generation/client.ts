@@ -18,7 +18,7 @@ export const maxImageBytes = 8 * 1024 * 1024;
 function valid(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
-function resolve(config: GenerationConfig, purpose: Purpose) {
+export function resolve(config: GenerationConfig, purpose: Purpose) {
   const target = config?.[purpose];
   const endpoint = target?.url === undefined ? config?.common : target;
   const key = target?.key ?? (target?.url === undefined ? endpoint?.key : undefined);

@@ -81,7 +81,19 @@ export function definition(s: Settings, version: Manifest, search: string) {
   return pin(compose, version);
 }
 
+export function validPassword(value: string) {
+  return value === value.trim() && value.length >= 16 && value.length <= 256;
+}
+
 async function install() {
+  const [admin, token] = readFileSync(0, "utf8").split("\n");
+  if (!admin || !validPassword(admin) || !token || /\s/.test(token)) {
+    console.error(
+      "管理パスワードは前後に空白のない16〜256文字、Botトークンは空白なしで入力してください。",
+    );
+    process.exitCode = 1;
+    return;
+  }
   const [dir, project, port, guilds, capacity, tag] = process.argv.slice(2);
   assert(dir && project && port && guilds && capacity && tag);
   const { version, search } = await load(tag);
@@ -109,8 +121,6 @@ async function install() {
   )) {
     execFileSync("docker", ["pull", image], { stdio: "inherit" });
   }
-  const [admin, token] = readFileSync(0, "utf8").split("\n");
-  assert(admin && admin.trim().length >= 16 && token && !/\s/.test(token));
   mkdirSync(dir, { mode: 0o700 });
   writeFileSync(join(dir, "admin_password"), admin, { flag: "wx" });
   writeFileSync(join(dir, "discord_token"), token, { flag: "wx" });

@@ -15,6 +15,12 @@ export {
 } from "./application/search.js";
 export { type Job, type Source, sync, type Write } from "./application/sync.js";
 export {
+  type VectorCriteria,
+  type VectorHit,
+  type VectorPorts,
+  vectorResults,
+} from "./application/vector-results.js";
+export {
   type Conversation,
   type VectorUnits,
   vectorUnits,

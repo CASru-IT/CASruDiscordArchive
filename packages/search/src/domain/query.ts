@@ -184,8 +184,8 @@ export function parseCondition(
 
 type Version = Extract<SearchDocument, { erased: false }>["versions"][number];
 
-function satisfies(
-  version: Version,
+export function satisfies(
+  version: Omit<Version, "at" | "revision" | "current">,
   condition: SearchCondition,
   options?: RegexMatchOptions,
 ): boolean {

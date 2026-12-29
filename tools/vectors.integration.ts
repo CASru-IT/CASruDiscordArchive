@@ -9,7 +9,9 @@ import {
 } from "@casru/archive/postgres";
 import { volume } from "@casru/archive/volume";
 import { connect } from "@casru/db";
-import { discover, enable, readGuild } from "@casru/scope/postgres";
+import { discover, enable, listGuilds, readGuild } from "@casru/scope/postgres";
+import { vectorResults } from "@casru/search";
+import * as index from "@casru/search/opensearch";
 import { vectorIndexName, writeVector } from "@casru/search/opensearch";
 
 if (process.env.APP_ENV !== "verify") throw Error("隔離環境専用");
@@ -105,7 +107,8 @@ try {
     refs: [ref(b), ref(d), { source: a, role: "reply" }],
   });
   assert(delayed);
-  const unrelated = await store.stage({ ...talk, refs: [ref(c), ref(d)] });
+  // The third conversation has primary posts d,c. Use b,c so these overlap by half.
+  const unrelated = await store.stage({ ...talk, refs: [ref(b), ref(c)] });
   assert(unrelated);
   await writeVector(base, unrelated, [0, 1, 0]);
   assert(await store.publish(unrelated.id));
@@ -115,10 +118,69 @@ try {
   assert.notEqual(vectorIndexName(image), vectorIndexName(talk));
   assert.notEqual(vectorIndexName(image), vectorIndexName({ ...image, profile: "b".repeat(64) }));
   assert.equal((await store.related(a.id)).length, 5);
+  async function results(kind: "conversation" | "image") {
+    const result = await vectorResults(
+      {
+        guilds: () => listGuilds(db),
+        model: {
+          profile: () => profile,
+          dimensions: () => dimensions,
+          query: async () => [1, 0, 0],
+        },
+        candidateIds: store.candidateIds,
+        erasureCount: store.erasureCount,
+        candidates: store.candidates,
+        scores: (space, query, ids, deadline) =>
+          index.vectorScores(base, space, query, ids, deadline),
+      },
+      {
+        scope: { selection: [{ guildId: place.guildId, nodeId: place.channelId }] },
+        kind,
+        text: "海",
+      },
+    );
+    assert(result.ok);
+    return result.hits;
+  }
+  const ranked = await results("conversation");
+  assert.equal(ranked.length, 4);
+  assert.equal(ranked.at(-1)?.id, unrelated.id);
+  const best = ranked[0];
+  assert(best);
+  const split = await index.vectorScores(
+    base,
+    talk,
+    [1, 0, 0],
+    [best.id, ...Array.from({ length: 499 }, () => crypto.randomUUID()), unrelated.id],
+    Date.now() + 30000,
+  );
+  assert.equal(split.size, 2);
+  assert.equal(split.get(best.id), best.score);
+  assert.equal(split.get(unrelated.id), ranked.at(-1)?.score);
+  const related = await store.candidates(
+    place,
+    talk,
+    ranked.map((r) => r.id),
+    [a.id],
+  );
+  assert.equal(related.length, 2);
+  assert.deepEqual(
+    (await results("conversation")).map((h) => h.id),
+    ranked.map((h) => h.id),
+  );
+  assert.equal((await results("image"))[0]?.attachmentId, "1");
   await save({ ...place, id: a.id, kind: "delete" });
+  assert((await results("image"))[0]?.posts[0]?.deletedAt);
   assert.equal((await store.ready(place, image))[0]?.caption, "合成画像の説明");
   assert((await store.sources(place))[0]?.deletedAt);
+  const beforeErase = await store.erasureCount();
   await erase(db, disk, place.guildId, place.channelId, a.id, false);
+  assert.equal(await store.erasureCount(), beforeErase + 1n);
+  assert.deepEqual(
+    (await results("conversation")).map((h) => h.id),
+    [unrelated.id],
+  );
+  assert.deepEqual(await results("image"), []);
   assert.equal((await store.ready(place, image)).length, 0);
   assert.deepEqual(
     (await store.ready(place, talk)).map((x) => x.id),

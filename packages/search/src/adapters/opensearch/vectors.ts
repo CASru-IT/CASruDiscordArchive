@@ -72,6 +72,48 @@ async function ensure(base: string, name: string, dimension: number) {
     throw Error("ベクトル索引の定義が異なります");
 }
 
+// Score every requested generation. A distant neighbour may still add a post to a top conversation.
+export async function vectorScores(
+  base: string,
+  space: Space,
+  vector: number[],
+  ids: string[],
+  deadline: number,
+) {
+  const name = vectorIndexName(space);
+  const scores = new Map<string, number>();
+  for (let start = 0; start < ids.length; start += 500) {
+    if (Date.now() > deadline) throw new DOMException("検索時間を超えました", "TimeoutError");
+    const values = ids.slice(start, start + 500);
+    const response = await send(new URL("/" + name + "/_search", base), "POST", {
+      size: values.length,
+      _source: false,
+      query: {
+        script_score: {
+          query: { bool: { filter: [{ ids: { values } }, { term: { erased: false } }] } },
+          script: {
+            source: "knn_score",
+            lang: "knn",
+            params: { field: "vector", query_value: vector, space_type: "cosinesimil" },
+          },
+        },
+      },
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw Error("ベクトルを検索できません");
+    }
+    const data = (await response.json()) as {
+      _shards: { failed: number };
+      timed_out: boolean;
+      hits: { hits: { _id: string; _score: number }[] };
+    };
+    if (data.timed_out !== false || data._shards.failed !== 0) throw Error("検索結果が不完全です");
+    for (const hit of data.hits.hits) scores.set(hit._id, hit._score);
+  }
+  return scores;
+}
+
 export async function indexedVectors(base: string, space: Space, ids: string[]) {
   const present = new Set<string>();
   if (!ids.length) return present;

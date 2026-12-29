@@ -3,6 +3,7 @@ import type { Database, Transaction } from "@casru/db";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { visible } from "./access.js";
 import {
+  erasures,
   files,
   links,
   messages,
@@ -21,7 +22,8 @@ type Unit = typeof vectorUnits.$inferSelect;
 type Space = Pick<Unit, "kind" | "profile" | "dimensions">;
 type Ref = typeof vectorRefs.$inferSelect;
 type Target = Space & { id: string };
-export type VectorSource = Awaited<ReturnType<typeof sources>>[number];
+type SearchSource = Awaited<ReturnType<typeof sources>>[number];
+export type VectorSource = Omit<SearchSource, "author" | "edited">;
 export type VectorPlan = Space & {
   inputHash?: string;
   refs: { source: VectorSource; role: Ref["role"]; attachmentId?: string }[];
@@ -34,6 +36,8 @@ async function sources(db: Database | Transaction, place: Place, ids?: string[])
     .select({
       id: messages.id,
       generation: messages.generation,
+      author: messages.author,
+      edited: sql<boolean>`${messages.current} > 1 OR ${revisions.at} <> ${messages.createdAt}`,
       inputAt: messages.inputAt,
       guildId: messages.guildId,
       channelId: messages.channelId,
@@ -76,9 +80,11 @@ async function sources(db: Database | Transaction, place: Place, ids?: string[])
   }
   return Array.from(grouped.values(), (post) => {
     // Discord deletion changes display state, not the saved embedding input.
-    const { deletedAt, inputAt, ...input } = post;
+    const { deletedAt, inputAt, author, edited, ...input } = post;
     return {
       ...input,
+      author,
+      edited,
       deletedAt,
       inputAt,
       fingerprint: createHash("sha256").update(JSON.stringify(input)).digest("hex"),
@@ -211,19 +217,38 @@ async function publish(tx: Transaction, id: string) {
   return rows.length === 1;
 }
 
-async function ready(tx: Transaction, place: Place, space: Space, ids?: string[]) {
+function published(place: Place, space: Space) {
+  return and(
+    eq(vectorUnits.guildId, place.guildId),
+    eq(vectorUnits.channelId, place.channelId),
+    eq(vectorUnits.kind, space.kind),
+    eq(vectorUnits.profile, space.profile),
+    eq(vectorUnits.dimensions, space.dimensions),
+    eq(vectorUnits.ready, true),
+  );
+}
+
+async function ready(
+  tx: Transaction,
+  place: Place,
+  space: Space,
+  ids?: string[],
+  current = new Map<string, SearchSource>(),
+  primary?: string[],
+) {
   const units = await tx
     .select()
     .from(vectorUnits)
     .where(
       and(
-        eq(vectorUnits.guildId, place.guildId),
-        eq(vectorUnits.channelId, place.channelId),
-        eq(vectorUnits.kind, space.kind),
-        eq(vectorUnits.profile, space.profile),
-        eq(vectorUnits.dimensions, space.dimensions),
-        eq(vectorUnits.ready, true),
+        published(place, space),
         ids ? sql`${vectorUnits.id} in (${unitIds(ids)})` : undefined,
+        primary
+          ? sql`${vectorUnits.id} in (
+          select unit_id from vector_refs where role='primary'
+          and message_id in (select jsonb_array_elements_text(${JSON.stringify(primary)}::jsonb))
+        )`
+          : undefined,
       ),
     );
   const refs = new Map<string, Ref[]>();
@@ -238,7 +263,7 @@ async function ready(tx: Transaction, place: Place, space: Space, ids?: string[]
     refs.set(row.unitId, list);
   }
   const keys = new Set(Array.from(refs.values()).flatMap((rows) => rows.map((r) => r.messageId)));
-  const current = new Map((await sources(tx, place, [...keys])).map((p) => [p.id, p]));
+  for (const post of await sources(tx, place, [...keys])) current.set(post.id, post);
   return units.flatMap((unit) => {
     const list = refs.get(unit.id);
     return list?.length && list.every((r) => matches(r, current.get(r.messageId)))
@@ -257,6 +282,13 @@ export function vectorStore(db: Database) {
     });
   }
   return {
+    async erasureCount() {
+      const [row] = await db
+        .select({ count: erasures.count })
+        .from(erasures)
+        .where(eq(erasures.id, 1));
+      return row?.count ?? 0n;
+    },
     sources: (place: Place, ids?: string[]) => sources(db, place, ids),
     related: (id: string) => related(db, id),
     stage: (plan: VectorPlan, guard?: Guard) => guarded((tx) => stage(tx, plan), guard),
@@ -322,6 +354,43 @@ export function vectorStore(db: Database) {
         return true;
       }, guard);
     },
+    async candidateIds(place: Place, space: Space) {
+      const rows = await db
+        .select({ id: vectorUnits.id })
+        .from(vectorUnits)
+        .where(published(place, space));
+      return rows.map((r) => r.id);
+    },
+    candidates: (place: Place, space: Space, ids: string[], primary?: string[]) =>
+      db.transaction(
+        async (tx) => {
+          const posts = new Map<string, SearchSource>();
+          const units = await ready(tx, place, space, ids, posts, primary);
+          return units.map(({ id, refs }) => ({
+            id,
+            refs: refs.map((ref) => {
+              const source = posts.get(ref.messageId);
+              if (!source) throw Error("生成元が見つかりません");
+              const { id, author, content, createdAt, deletedAt, edited, attachments } = source;
+              return {
+                role: ref.role,
+                attachmentId: ref.role === "image" ? ref.attachments[0] : undefined,
+                post: {
+                  ...place,
+                  id,
+                  author,
+                  content,
+                  createdAt,
+                  deletedAt,
+                  edited,
+                  files: attachments.map(({ id, name, size }) => ({ id, name, size })),
+                },
+              };
+            }),
+          }));
+        },
+        { isolationLevel: "repeatable read", accessMode: "read only" },
+      ),
     ready: (place: Place, space: Space, ids?: string[]) =>
       db.transaction((tx) => ready(tx, place, space, ids), {
         isolationLevel: "repeatable read",

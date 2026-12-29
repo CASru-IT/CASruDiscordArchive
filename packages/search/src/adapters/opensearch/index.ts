@@ -5,7 +5,7 @@ import type { SearchDocument } from "../../domain/document.js";
 import { definition } from "./mapping.js";
 
 export { buildVersionQuery } from "./query.js";
-export { vectorIndexName, writeVector } from "./vectors.js";
+export { vectorIndexName, vectorScores, writeVector } from "./vectors.js";
 
 type Notice = {
   kind: "transport" | "response" | "configuration" | "unavailable";

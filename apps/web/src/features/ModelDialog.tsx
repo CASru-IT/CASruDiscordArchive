@@ -1,3 +1,5 @@
+import { ArrowLeft, Cpu, History as HistoryIcon, Paperclip } from "lucide-react";
+import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../client";
 import { CrossfadeText } from "../components/CrossfadeText";
@@ -109,11 +111,17 @@ function failure(code: string) {
   );
 }
 export function ModelDialog({
-  back,
+  busy: saving,
+  done: saved,
+  children,
+  action,
   dismiss,
   fail,
 }: {
-  back: () => void;
+  busy: boolean;
+  done: boolean;
+  children: ReactNode;
+  action: ReactNode;
   dismiss: () => void;
   fail: Fail;
 }) {
@@ -123,18 +131,22 @@ export function ModelDialog({
   const [review, setReview] = useState<Review>();
   const [password, setPassword] = useState("");
   const [confirmed, setConfirmed] = useState(false);
-  const [history, setHistory] = useState(false);
+  const [page, setPage] = useState("policy");
+  const history = page === "history";
+  const policy = page === "policy";
+  const [started, start] = useState(false);
   const [historyVersion, setHistoryVersion] = useState(0);
   const [previous, setPrevious] = useState("");
   const [message, setMessage] = useState("");
   const [done, setDone] = useState(false);
   const notify = useToast();
   useEffect(() => {
+    if (!started) return;
     void run(api.models, (value) => {
       setView(value);
       setRows(drafts(value));
     });
-  }, [run]);
+  }, [run, started]);
   const [renew, setRenew] = useState(false);
   const selected = rows.filter((r) => r.enabled);
   const ready = selected.length > 0 && selected.every((r) => r.url.trim() && r.model.trim());
@@ -201,209 +213,244 @@ export function ModelDialog({
   });
   return (
     <Dialog
-      title="モデルAPI"
-      busy={busy}
-      done={done}
+      title="共通設定"
+      busy={busy || saving}
+      done={done || saved}
       dismiss={dismiss}
-      cancel="閉じる"
+      cancel="キャンセル"
       action={
-        <button
-          type="button"
-          className="primary model-submit"
-          inert={history}
-          aria-hidden={history}
-          disabled={busy || !view || (review ? !confirmed || !password : !ready)}
-          onClick={review ? apply : test}
-        >
-          <CrossfadeText>
-            {review
-              ? busy
-                ? "適用中…"
-                : "変更を適用"
-              : busy && view
-                ? "テスト中…"
-                : "接続テストを実行"}
-          </CrossfadeText>
-        </button>
-      }
-    >
-      <div className="model-panel">
-        <div className="model-nav">
-          <button type="button" className="quiet" disabled={busy} onClick={review ? reset : back}>
-            <CrossfadeText>{review ? "‹ 編集に戻る" : "‹ 共通設定"}</CrossfadeText>
-          </button>
-          {!review && (
+        <div className="pref-actions">
+          <div inert={!policy}>{action}</div>
+          <div inert={policy || history}>
             <button
               type="button"
-              className="quiet"
-              disabled={busy}
+              className="primary model-submit"
+              inert={history}
+              aria-hidden={history}
+              disabled={busy || !view || (review ? !confirmed || !password : !ready)}
+              onClick={review ? apply : test}
+            >
+              <CrossfadeText>
+                {review
+                  ? busy
+                    ? "適用中…"
+                    : "変更を適用"
+                  : busy && view
+                    ? "テスト中…"
+                    : "接続テストを実行"}
+              </CrossfadeText>
+            </button>
+          </div>
+        </div>
+      }
+    >
+      <div className="preferences">
+        <nav aria-label="設定の項目">
+          <small>一般</small>
+          {[
+            { id: "policy", name: "添付の保存", icon: Paperclip },
+            { id: "models", name: "モデルAPI", icon: Cpu },
+            { id: "history", name: "操作履歴", icon: HistoryIcon },
+          ].map(({ id, name, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              className={id === "models" ? "model-link" : undefined}
+              aria-current={page === id ? "page" : undefined}
+              disabled={busy || saving}
               onClick={() => {
-                if (!history) setHistoryVersion((n) => n + 1);
-                setHistory(!history);
+                if (id === page) return;
+                if (review) reset();
+                if (id === "models") start(true);
+                if (id === "history") setHistoryVersion((n) => n + 1);
+                setPage(id);
                 setMessage("");
               }}
             >
-              <CrossfadeText>{history ? "接続設定" : "操作履歴"}</CrossfadeText>
+              <Icon size={17} />
+              {name}
             </button>
-          )}
-        </div>
-        <div className="model-stack">
-          <div className="model-page scroll" inert={!history}>
-            <History key={historyVersion} active={history} fail={fail} />
+          ))}
+        </nav>
+        <div className="model-panel">
+          <div className="pref-heading">
+            <h3>
+              <CrossfadeText>
+                {policy
+                  ? "添付の保存設定"
+                  : history
+                    ? "モデルAPI の操作履歴"
+                    : review
+                      ? "変更内容の確認"
+                      : "モデルAPI"}
+              </CrossfadeText>
+            </h3>
+            <button type="button" inert={!review} disabled={busy} className="quiet" onClick={reset}>
+              <ArrowLeft size={15} />
+              編集に戻る
+            </button>
           </div>
-          <div className="model-page scroll" inert={!review}>
-            <section className="model-review">
-              <h3>接続テストに成功しました</h3>
-              <pre>{review?.changes ?? previous}</pre>
-              {rebuild.length > 0 && (
+          <div className="model-stack">
+            <div className="model-page scroll pref-policy" inert={!policy}>
+              {children}
+            </div>
+            <div className="model-page scroll" inert={!history}>
+              <History key={historyVersion} active={history} fail={fail} />
+            </div>
+            <div className="model-page scroll" inert={!review}>
+              <section className="model-review">
+                <h3>接続テストに成功しました</h3>
+                <pre>{review?.changes ?? previous}</pre>
+                {rebuild.length > 0 && (
+                  <p>
+                    再構築の対象　
+                    {rebuild
+                      .map((p) => (p === "caption" ? "画像説明を含む会話" : labels[p]))
+                      .join("、")}
+                    。必要な範囲をベクトル化の手動構築から更新してください。
+                  </p>
+                )}
                 <p>
-                  再構築の対象　
-                  {rebuild
-                    .map((p) => (p === "caption" ? "画像説明を含む会話" : labels[p]))
-                    .join("、")}
-                  。必要な範囲をベクトル化の手動構築から更新してください。
+                  次回の検索・構築から全サーバーに適用します。実行中の構築は変更前の設定を使います。
                 </p>
-              )}
-              <p>
-                次回の検索・構築から全サーバーに適用します。実行中の構築は変更前の設定を使います。
-              </p>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={confirmed}
-                  disabled={busy}
-                  onChange={(e) => setConfirmed(e.target.checked)}
-                />{" "}
-                自動更新を含め、会話・画像・検索語の送信先と費用への影響を確認しました
-              </label>
-              <label>
-                管理パスワードを再入力
-                <input
-                  type="password"
-                  autoComplete="current-password"
-                  maxLength={256}
-                  value={password}
-                  disabled={busy}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </label>
-            </section>
-          </div>
-          <div className="model-page scroll" inert={history || !!review}>
-            {view ? (
-              <section>
-                <p>
-                  全サーバー共通です。テストでは有効な用途の接続先に合成データを送信します。利用料が発生する場合があります。
-                </p>
-                <datalist id="model-local">
-                  {view.local.map((url) => (
-                    <option key={url} value={url} />
-                  ))}
-                </datalist>
-                {rows.map((row) => {
-                  const { purpose, url, model, enabled, secret, remove } = row;
-                  const old = view.targets.find((t) => t.purpose === purpose);
-                  const same = old?.url === url;
-                  return (
-                    <fieldset key={purpose} disabled={busy}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={confirmed}
+                    disabled={busy}
+                    onChange={(e) => setConfirmed(e.target.checked)}
+                  />{" "}
+                  自動更新を含め、会話・画像・検索語の送信先と費用への影響を確認しました
+                </label>
+                <label>
+                  管理パスワードを再入力
+                  <input
+                    type="password"
+                    autoComplete="current-password"
+                    maxLength={256}
+                    value={password}
+                    disabled={busy}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                </label>
+              </section>
+            </div>
+            <div className="model-page scroll" inert={policy || history || !!review}>
+              {view ? (
+                <section>
+                  <p>
+                    全サーバー共通です。テストでは有効な用途の接続先に合成データを送信します。利用料が発生する場合があります。
+                  </p>
+                  <datalist id="model-local">
+                    {view.local.map((url) => (
+                      <option key={url} value={url} />
+                    ))}
+                  </datalist>
+                  {rows.map((row) => {
+                    const { purpose, url, model, enabled, secret, remove } = row;
+                    const old = view.targets.find((t) => t.purpose === purpose);
+                    const same = old?.url === url;
+                    return (
+                      <fieldset key={purpose} disabled={busy}>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={enabled}
+                            onChange={(e) => change(row, { enabled: e.target.checked })}
+                          />
+                          {labels[purpose]}
+                        </label>
+                        <div className="model-fold" inert={!enabled}>
+                          <div>
+                            <div className="model-fields">
+                              <label>
+                                接続先URL
+                                <input
+                                  type="url"
+                                  list="model-local"
+                                  value={url}
+                                  maxLength={512}
+                                  autoComplete="off"
+                                  placeholder="https://example.com/v1"
+                                  onChange={(e) =>
+                                    change(row, { url: e.target.value, secret: "", remove: false })
+                                  }
+                                />
+                              </label>
+                              <label>
+                                モデル名
+                                <input
+                                  value={model}
+                                  maxLength={160}
+                                  autoComplete="off"
+                                  onChange={(e) => change(row, { model: e.target.value })}
+                                />
+                              </label>
+
+                              <label>
+                                APIキー（任意）
+                                <input
+                                  type="password"
+                                  autoComplete="new-password"
+                                  disabled={remove}
+                                  value={secret}
+                                  maxLength={2048}
+                                  placeholder={
+                                    old?.hasKey && same
+                                      ? "登録済み・空欄で維持"
+                                      : "認証が必要な場合に入力"
+                                  }
+                                  onChange={(e) => change(row, { secret: e.target.value })}
+                                />
+                              </label>
+                              {old?.hasKey &&
+                                (same ? (
+                                  <label>
+                                    <input
+                                      type="checkbox"
+                                      checked={remove}
+                                      onChange={(e) =>
+                                        change(row, { remove: e.target.checked, secret: "" })
+                                      }
+                                    />
+                                    登録済みのキーを削除
+                                  </label>
+                                ) : (
+                                  <p>変更前のAPIキーは引き継ぎません。</p>
+                                ))}
+                            </div>
+                          </div>
+                        </div>
+                      </fieldset>
+                    );
+                  })}
+                  {view.targets.length > 0 && (
+                    <fieldset disabled={busy}>
                       <label>
                         <input
                           type="checkbox"
-                          checked={enabled}
-                          onChange={(e) => change(row, { enabled: e.target.checked })}
+                          checked={renew}
+                          onChange={(e) => setRenew(e.target.checked)}
                         />
-                        {labels[purpose]}
+                        既存のベクトルを再利用しない
                       </label>
-                      <div className="model-fold" inert={!enabled}>
-                        <div>
-                          <div className="model-fields">
-                            <label>
-                              接続先URL
-                              <input
-                                type="url"
-                                list="model-local"
-                                value={url}
-                                maxLength={512}
-                                autoComplete="off"
-                                placeholder="https://example.com/v1"
-                                onChange={(e) =>
-                                  change(row, { url: e.target.value, secret: "", remove: false })
-                                }
-                              />
-                            </label>
-                            <label>
-                              モデル名
-                              <input
-                                value={model}
-                                maxLength={160}
-                                autoComplete="off"
-                                onChange={(e) => change(row, { model: e.target.value })}
-                              />
-                            </label>
-
-                            <label>
-                              APIキー（任意）
-                              <input
-                                type="password"
-                                autoComplete="new-password"
-                                disabled={remove}
-                                value={secret}
-                                maxLength={2048}
-                                placeholder={
-                                  old?.hasKey && same
-                                    ? "登録済み・空欄で維持"
-                                    : "認証が必要な場合に入力"
-                                }
-                                onChange={(e) => change(row, { secret: e.target.value })}
-                              />
-                            </label>
-                            {old?.hasKey &&
-                              (same ? (
-                                <label>
-                                  <input
-                                    type="checkbox"
-                                    checked={remove}
-                                    onChange={(e) =>
-                                      change(row, { remove: e.target.checked, secret: "" })
-                                    }
-                                  />
-                                  登録済みのキーを削除
-                                </label>
-                              ) : (
-                                <p>変更前のAPIキーは引き継ぎません。</p>
-                              ))}
-                          </div>
-                        </div>
-                      </div>
+                      <p>
+                        同名のモデルを差し替えた場合に選択します。全サーバーで再構築まで旧ベクトルを検索できなくなります。適用後、手動構築で全期間を選んでください。
+                      </p>
                     </fieldset>
-                  );
-                })}
-                {view.targets.length > 0 && (
-                  <fieldset disabled={busy}>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={renew}
-                        onChange={(e) => setRenew(e.target.checked)}
-                      />
-                      既存のベクトルを再利用しない
-                    </label>
-                    <p>
-                      同名のモデルを差し替えた場合に選択します。全サーバーで再構築まで旧ベクトルを検索できなくなります。適用後、手動構築で全期間を選んでください。
-                    </p>
-                  </fieldset>
-                )}
-              </section>
-            ) : (
-              !error && <p>読み込み中…</p>
-            )}
+                  )}
+                </section>
+              ) : (
+                !error && <p>読み込み中…</p>
+              )}
+            </div>
           </div>
+          {page === "models" && (message || error) && (
+            <p role="alert" className="error">
+              {message || error}
+            </p>
+          )}
         </div>
-        {(message || error) && (
-          <p role="alert" className="error">
-            {message || error}
-          </p>
-        )}
       </div>
     </Dialog>
   );

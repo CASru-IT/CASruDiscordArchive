@@ -1,5 +1,3 @@
-.model-link,
-.model-nav,
 .model-history article > div {
   display: flex;
   align-items: center;
@@ -7,23 +5,6 @@
   gap: 8px;
   flex-wrap: wrap;
 }
-.model-link {
-  width: 100%;
-  margin-bottom: 20px;
-  padding: 14px;
-  border-radius: 10px;
-  background: #121214;
-  border: 1px solid var(--line);
-  color: #fafafa;
-  transition:
-    background var(--motion),
-    border-color var(--motion);
-}
-.model-link:hover {
-  background: #1a1a1d;
-  border-color: #4a4a50;
-}
-.model-link span,
 .model-history small,
 .model-history > div[role="status"] {
   font-size: var(--caption-size);
@@ -33,9 +14,6 @@
   font-size: var(--label-size);
   line-height: 1.6;
   overflow-wrap: anywhere;
-}
-.model-nav {
-  margin: -6px -10px 10px;
 }
 .model-panel section,
 .model-fields,
@@ -129,8 +107,8 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  height: min(570px, 60dvh);
-  padding-bottom: 12px;
+  height: auto;
+  padding: 0;
 }
 .model-panel {
   display: flex;
@@ -190,5 +168,181 @@
   .model-panel .model-page,
   .model-panel .model-fold {
     transition: none;
+  }
+}
+.panel-dialog:has(.preferences) {
+  width: min(1120px, 96vw);
+  height: min(850px, 91dvh);
+  max-height: 94dvh;
+  background: #101012;
+}
+.panel-dialog:has(.preferences) > header {
+  border-bottom: 1px solid var(--line);
+  height: 56px;
+}
+.preferences {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  min-height: 0;
+  flex: 1;
+}
+.preferences nav {
+  background: #0a0a0c;
+  border-right: 1px solid var(--line);
+  padding: 24px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.preferences nav small {
+  margin: 0 12px 9px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.preferences nav button,
+.pref-heading,
+.pref-heading button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.preferences nav button {
+  padding: 11px 14px;
+  font-size: 14px;
+  border-radius: 7px;
+  color: #bcbcc5;
+  transition:
+    background var(--motion),
+    color var(--motion),
+    box-shadow var(--motion);
+}
+.preferences nav button:hover {
+  background: #19191c;
+}
+.preferences nav button[aria-current] {
+  background: #212633;
+  color: #dbe7ff;
+  box-shadow: inset 3px 0 #89adff;
+}
+.pref-heading {
+  justify-content: space-between;
+  padding: 16px 32px 12px;
+  min-height: 68px;
+}
+.pref-heading h3 {
+  font-size: 19px;
+  font-weight: 600;
+  color: #fafafa;
+}
+.pref-heading button,
+.pref-actions > div {
+  transition: opacity var(--motion);
+}
+.pref-heading [inert],
+.pref-actions > [inert] {
+  opacity: 0;
+  pointer-events: none;
+}
+.pref-actions {
+  display: grid;
+}
+.pref-actions > div {
+  grid-area: 1 / 1;
+  justify-self: end;
+}
+.preferences .model-page {
+  padding: 4px 24px 24px 32px;
+}
+.preferences .model-page section {
+  gap: 16px;
+}
+.preferences .model-panel fieldset {
+  background: transparent;
+  padding: 18px 0 2px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  margin: 0;
+}
+.preferences fieldset strong {
+  font-size: 15px;
+}
+.preferences .model-fields {
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 16px;
+}
+.preferences .model-fields label:first-child,
+.preferences .model-fields label:nth-child(n + 4),
+.preferences .model-fields p {
+  grid-column: 1 / -1;
+}
+.preferences .model-fields label {
+  color: #b8b8c3;
+  font-size: 13px;
+}
+.preferences .model-fields input {
+  font-size: 14px;
+}
+.preferences .model-review pre,
+.preferences .model-history article {
+  background: #171719;
+  padding: 18px;
+  line-height: 1.75;
+}
+.preferences .model-review pre {
+  white-space: pre-wrap;
+}
+.preferences .model-panel .error {
+  margin: 8px 32px 12px;
+}
+.pref-policy .policy-form {
+  margin-top: 24px;
+  display: grid;
+  gap: 22px;
+}
+.pref-policy .policy-status {
+  border-top: 1px solid var(--line);
+  padding: 18px 0;
+  color: var(--muted);
+}
+@media (max-width: 750px) {
+  .preferences {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .preferences nav {
+    flex-direction: row;
+    overflow: auto;
+    padding: 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .preferences nav small {
+    display: none;
+  }
+  .preferences nav button {
+    font-size: 13px;
+    white-space: nowrap;
+    gap: 5px;
+    padding: 9px;
+  }
+  .preferences nav button[aria-current] {
+    box-shadow: inset 0 -2px #89adff;
+  }
+  .preferences .model-page {
+    padding: 0 14px 16px;
+  }
+  .pref-heading {
+    padding: 10px 14px;
+    min-height: 54px;
+  }
+  .pref-heading h3 {
+    font-size: 16px;
+  }
+  .preferences .model-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .panel-dialog:has(.preferences) footer {
+    padding: 10px;
   }
 }

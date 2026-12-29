@@ -18,7 +18,7 @@ export const maxImageBytes = 8 * 1024 * 1024;
 function valid(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
-export function resolve(config: GenerationConfig, purpose: Purpose) {
+export function resolve(config: GenerationConfig, purpose: Purpose, detecting = false) {
   const target = config?.[purpose];
   const endpoint = target?.url === undefined ? config?.common : target;
   const key = target?.key ?? (target?.url === undefined ? endpoint?.key : undefined);
@@ -37,7 +37,11 @@ export function resolve(config: GenerationConfig, purpose: Purpose) {
   const parsed = new URL(url);
   if (parsed.username || parsed.password) throw new GenerationError("unconfigured");
   const dimensions = target.dimensions;
-  if (purpose !== "caption" && (!dimensions || !Number.isSafeInteger(dimensions) || dimensions < 1))
+  if (
+    !detecting &&
+    purpose !== "caption" &&
+    (!dimensions || !Number.isSafeInteger(dimensions) || dimensions < 1)
+  )
     throw new GenerationError("unconfigured");
   return {
     base: parsed.href.replace(/\/+$/, ""),
@@ -60,7 +64,7 @@ function object(x: unknown): Record<string, unknown> {
   if (!x || typeof x !== "object" || Array.isArray(x)) throw new GenerationError("invalid");
   return x as Record<string, unknown>;
 }
-function vectors(data: unknown, count: number, dimensions: number) {
+function vectors(data: unknown, count: number, dimensions: number | undefined) {
   if (!Array.isArray(data) || data.length !== count) throw new GenerationError("invalid");
   const output: number[][] = [];
   for (const item of data) {
@@ -72,7 +76,8 @@ function vectors(data: unknown, count: number, dimensions: number) {
       index >= count ||
       output[index] ||
       !Array.isArray(embedding) ||
-      embedding.length !== dimensions ||
+      (dimensions !== undefined && embedding.length !== dimensions) ||
+      (dimensions === undefined && embedding.length > 16000) ||
       !embedding.every(Number.isFinite)
     )
       throw new GenerationError("invalid");
@@ -88,14 +93,22 @@ function checkText(inputs: string[]) {
     throw new GenerationError("limit");
 }
 
-export function generation(config: GenerationConfig, request: typeof fetch = fetch) {
+export function generation(
+  config: GenerationConfig,
+  request: typeof fetch = fetch,
+  detecting = false,
+) {
   async function embed(purpose: Embedding, input: string | string[] | Photo, signal?: AbortSignal) {
-    const target = resolve(config, purpose);
+    const target = resolve(config, purpose, detecting);
     const text = typeof input === "string" || Array.isArray(input);
     if (text) checkText(typeof input === "string" ? [input] : input);
     const body = text ? { input } : { messages: [{ role: "user", content: [picture(input)] }] };
     const result = object(await post(request, target, "embeddings", body, signal));
-    return vectors(result.data, Array.isArray(input) ? input.length : 1, Number(target.dimensions));
+    const output = vectors(result.data, Array.isArray(input) ? input.length : 1, target.dimensions);
+    const entry = config[purpose];
+    if (detecting && entry && entry.dimensions === undefined)
+      entry.dimensions = output[0]?.length ?? 0;
+    return output;
   }
   return {
     dimensions(purpose: Embedding) {

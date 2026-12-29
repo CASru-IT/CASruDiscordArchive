@@ -7,13 +7,14 @@ export type ModelTarget = {
   dimensions: number;
   key?: string | undefined;
 };
-export type VisibleTarget = Omit<ModelTarget, "key"> & { hasKey: boolean };
+export type VisibleTarget = Omit<ModelTarget, "key" | "version"> & { hasKey: boolean };
 export type ModelSettings = {
   view(): Promise<{ revision: number; targets: VisibleTarget[]; local: string[] }>;
   test(
     actor: string,
     revision: number,
-    targets: ModelTarget[],
+    targets: Omit<ModelTarget, "version" | "dimensions">[],
+    reset?: boolean,
   ): Promise<{ token: string; error: string; targets: VisibleTarget[]; changes: string }>;
   apply(actor: string, token: string, verified: boolean): Promise<boolean>;
   history(before?: string): Promise<Record<string, string | number>[]>;

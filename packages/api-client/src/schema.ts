@@ -27,7 +27,6 @@ export interface paths {
                                 purpose: "conversation" | "image" | "caption";
                                 url: string;
                                 model: string;
-                                version: string;
                                 dimensions: number;
                                 hasKey: boolean;
                             }[];
@@ -194,12 +193,11 @@ export interface paths {
                 content: {
                     "application/json": {
                         revision: number;
+                        reset?: boolean;
                         targets: {
                             purpose: "conversation" | "image" | "caption";
                             url: string;
                             model: string;
-                            version: string;
-                            dimensions: number;
                             key?: string;
                         }[];
                     };
@@ -220,7 +218,6 @@ export interface paths {
                                 purpose: "conversation" | "image" | "caption";
                                 url: string;
                                 model: string;
-                                version: string;
                                 dimensions: number;
                                 hasKey: boolean;
                             }[];

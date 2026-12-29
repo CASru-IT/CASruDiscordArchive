@@ -34,7 +34,7 @@ const photo = {
   ),
 };
 function visible(rows: ModelTarget[]): VisibleTarget[] {
-  return rows.map(({ key, ...row }) => ({ ...row, hasKey: !!key }));
+  return rows.map(({ key, version: _, ...row }) => ({ ...row, hasKey: !!key }));
 }
 function describe(rows: ModelTarget[]) {
   return (
@@ -44,7 +44,7 @@ function describe(rows: ModelTarget[]) {
           labels[r.purpose],
           r.url,
           r.model,
-          "版" + r.version,
+
           r.dimensions ? r.dimensions + "次元" : "",
           "キー" + (r.hasKey ? "あり" : "なし"),
         ]
@@ -93,7 +93,7 @@ function audited(
   store: Store,
   testing = false,
 ): Generation {
-  const client = generation(config, request);
+  const client = generation(config, request, testing);
   async function run<T>(
     purpose: Purpose,
     operation: string,
@@ -185,7 +185,7 @@ export function managedGeneration(
       const { rows, local } = await current();
       return audited(configOf(rows), request ?? transport(local), actor, store);
     },
-    async test(actor, revision, targets) {
+    async test(actor, revision, targets, reset = false) {
       pending.delete(actor);
       const state = await current();
       const fail = async (error: string) => {
@@ -199,7 +199,7 @@ export function managedGeneration(
       const edits: string[] = [];
       try {
         for (const t of targets) {
-          const { purpose, dimensions } = t;
+          const { purpose } = t;
           const url = endpoint(t.url, state.local);
           const old = state.rows.find((r) => r.purpose === purpose);
           const key =
@@ -207,19 +207,16 @@ export function managedGeneration(
           if (
             !purposes.includes(purpose) ||
             !t.model.trim() ||
-            !t.version.trim() ||
-            /[\r\n]/.test(t.model + t.version) ||
-            (key && !/^[!-~]+$/.test(key)) ||
-            (purpose !== "caption" &&
-              (!Number.isSafeInteger(dimensions) || dimensions < 1 || dimensions > 16000))
+            /[\r\n]/.test(t.model) ||
+            (key && !/^[!-~]+$/.test(key))
           )
             throw Error();
           rows.push({
             purpose,
             url,
             model: t.model.trim(),
-            version: t.version.trim(),
-            dimensions: purpose === "caption" ? 0 : dimensions,
+            version: reset ? randomBytes(16).toString("hex") : (old?.version ?? "1"),
+            dimensions: 0,
             key,
           });
           if (old?.key !== key)
@@ -233,16 +230,27 @@ export function managedGeneration(
       for (const old of state.rows)
         if (old.key && !rows.some((r) => r.purpose === old.purpose))
           edits.push(labels[old.purpose] + "のキー削除");
-      const model = audited(configOf(rows), request ?? transport(state.local), actor, store, true);
-      for (const { purpose } of rows)
+      const probe = configOf(rows);
+      for (const purpose of ["image", "conversation"] as const) {
+        const target = probe[purpose];
+        if (target) delete target.dimensions;
+      }
+      if (reset) edits.push("全用途で既存のベクトル・画像説明を再利用しない");
+      const model = audited(probe, request ?? transport(state.local), actor, store, true);
+      for (const row of rows) {
+        const { purpose } = row;
         try {
           if (purpose === "caption") await model.caption(photo);
           if (purpose === "image") await model.image(photo);
           if (purpose === "conversation") await model.conversations(["接続確認"]);
-          if (purpose !== "caption") await model.query(purpose, "接続確認");
+          if (purpose !== "caption") {
+            await model.query(purpose, "接続確認");
+            row.dimensions = model.dimensions(purpose);
+          }
         } catch (e) {
           return fail(purpose + "." + (e instanceof GenerationError ? e.code : "unavailable"));
         }
+      }
       const token = randomBytes(32).toString("hex");
       const changes = ["変更前", describe(state.rows), "変更後", describe(rows), ...edits].join(
         "\n",

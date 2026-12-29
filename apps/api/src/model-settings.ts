@@ -13,14 +13,18 @@ const fields = {
   purpose: t.Union([t.Literal("conversation"), t.Literal("image"), t.Literal("caption")]),
   url: t.String({ maxLength: 512 }),
   model: t.String({ maxLength: 160 }),
-  version: t.String({ maxLength: 80 }),
-  dimensions: t.Integer({ minimum: 0, maximum: 16000 }),
 };
 const input = t.Object(
   { ...fields, key: t.Optional(t.String({ maxLength: 2048 })) },
   { additionalProperties: false },
 );
-const targets = t.Array(t.Object({ ...fields, hasKey: t.Boolean() }));
+const targets = t.Array(
+  t.Object({
+    ...fields,
+    dimensions: t.Integer({ minimum: 0, maximum: 16000 }),
+    hasKey: t.Boolean(),
+  }),
+);
 const revision = t.Integer({ minimum: 0 });
 const headers = t.Object({ "x-casru": t.Literal("1") });
 const errors = { 400: ok, 401: ok, 403: ok, 429: ok };
@@ -69,14 +73,18 @@ export function registerModels(
       bodyLimit: 12288,
       schema: {
         headers,
-        body: t.Object({ revision, targets: t.Array(input, { minItems: 1, maxItems: 3 }) }),
+        body: t.Object({
+          revision,
+          reset: t.Optional(t.Boolean()),
+          targets: t.Array(input, { minItems: 1, maxItems: 3 }),
+        }),
         response: {
           200: t.Object({ token: t.String(), error: t.String(), changes: t.String(), targets }),
           ...errors,
         },
       },
     },
-    (req) => manager().test(modelActor(), req.body.revision, req.body.targets),
+    (req) => manager().test(modelActor(), req.body.revision, req.body.targets, req.body.reset),
   );
   app.post(
     "/api/models/apply",

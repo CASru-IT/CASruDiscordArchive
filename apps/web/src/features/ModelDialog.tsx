@@ -18,8 +18,8 @@ function drafts(view: View): Draft[] {
       purpose,
       url: view.local[0] ?? "",
       model: "",
-      version: "1",
-      dimensions: purpose === "caption" ? 0 : 2048,
+
+      dimensions: 0,
       hasKey: false,
       ...saved,
       enabled: !!saved || (!view.targets.length && purpose === "conversation"),
@@ -98,13 +98,13 @@ function History({ fail, active }: { fail: Fail; active: boolean }) {
 function failure(code: string) {
   if (code === "conflict") return "他の操作で設定が変わりました。開き直して確認してください。";
   if (code === "invalid")
-    return "URL、モデル名、版、次元を確認してください。外部はHTTPS、内部は許可済みURLのみ利用できます。";
+    return "URLとモデル名を確認してください。外部はHTTPS、内部は許可済みURLのみ利用できます。";
   const [purpose, reason] = code.split(".");
   return (
     (labels[purpose as Target["purpose"]] ?? "接続") +
     "のテストに失敗しました。" +
     (reason === "invalid"
-      ? "応答形式と次元を確認してください。"
+      ? "応答形式が不正か、構築用と検索用の次元が一致しません。"
       : "接続先、認証、モデル名を確認してください。")
   );
 }
@@ -135,17 +135,9 @@ export function ModelDialog({
       setRows(drafts(value));
     });
   }, [run]);
+  const [renew, setRenew] = useState(false);
   const selected = rows.filter((r) => r.enabled);
-  const ready =
-    selected.length > 0 &&
-    selected.every(
-      (r) =>
-        r.url.trim() &&
-        r.model.trim() &&
-        r.version.trim() &&
-        (r.purpose === "caption" ||
-          (Number.isInteger(r.dimensions) && r.dimensions > 0 && r.dimensions <= 16000)),
-    );
+  const ready = selected.length > 0 && selected.every((r) => r.url.trim() && r.model.trim());
   function change(row: Draft, patch: Partial<Draft>) {
     setMessage("");
     setRows((old) => old.map((r) => (r === row ? { ...r, ...patch } : r)));
@@ -160,18 +152,15 @@ export function ModelDialog({
   function test() {
     if (!view || !ready || busy) return;
     setMessage("");
-    const targets = selected.map(
-      ({ purpose, url, model, version, dimensions, remove, secret }) => ({
-        purpose,
-        url,
-        model,
-        version,
-        dimensions,
-        ...(remove ? { key: "" } : secret ? { key: secret } : {}),
-      }),
-    );
+    const targets = selected.map(({ purpose, url, model, remove, secret }) => ({
+      purpose,
+      url,
+      model,
+
+      ...(remove ? { key: "" } : secret ? { key: secret } : {}),
+    }));
     void run(
-      () => api.testModels({ revision: view.revision, targets }),
+      () => api.testModels({ revision: view.revision, targets, reset: renew }),
       (value) => {
         setHistoryVersion((n) => n + 1);
         if (value.token) setReview(value);
@@ -208,7 +197,7 @@ export function ModelDialog({
   const rebuild = kinds.filter((p) => {
     const a = view?.targets.find((r) => r.purpose === p),
       b = review?.targets.find((r) => r.purpose === p);
-    return a?.model !== b?.model || a?.version !== b?.version || a?.dimensions !== b?.dimensions;
+    return a?.model !== b?.model || (renew && !!b) || a?.dimensions !== b?.dimensions;
   });
   return (
     <Dialog
@@ -312,7 +301,7 @@ export function ModelDialog({
                   ))}
                 </datalist>
                 {rows.map((row) => {
-                  const { purpose, url, model, version, dimensions, enabled, secret, remove } = row;
+                  const { purpose, url, model, enabled, secret, remove } = row;
                   const old = view.targets.find((t) => t.purpose === purpose);
                   const same = old?.url === url;
                   return (
@@ -351,30 +340,7 @@ export function ModelDialog({
                                 onChange={(e) => change(row, { model: e.target.value })}
                               />
                             </label>
-                            <div className="model-pair">
-                              <label>
-                                版
-                                <input
-                                  value={version}
-                                  maxLength={80}
-                                  onChange={(e) => change(row, { version: e.target.value })}
-                                />
-                              </label>
-                              {purpose !== "caption" && (
-                                <label>
-                                  次元
-                                  <input
-                                    type="number"
-                                    min={1}
-                                    max={16000}
-                                    value={dimensions || ""}
-                                    onChange={(e) =>
-                                      change(row, { dimensions: Number(e.target.value) })
-                                    }
-                                  />
-                                </label>
-                              )}
-                            </div>
+
                             <label>
                               APIキー（任意）
                               <input
@@ -412,6 +378,21 @@ export function ModelDialog({
                     </fieldset>
                   );
                 })}
+                {view.targets.length > 0 && (
+                  <fieldset>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={renew}
+                        onChange={(e) => setRenew(e.target.checked)}
+                      />
+                      既存のベクトルを再利用しない
+                    </label>
+                    <p>
+                      同名のモデルを差し替えた場合に選択します。全サーバーで再構築まで旧ベクトルを検索できなくなります。適用後、手動構築で全期間を選んでください。
+                    </p>
+                  </fieldset>
+                )}
               </section>
             ) : (
               !error && <p>読み込み中…</p>

@@ -35,7 +35,6 @@
                           "purpose",
                           "url",
                           "model",
-                          "version",
                           "dimensions",
                           "hasKey"
                         ],
@@ -69,10 +68,6 @@
                           "model": {
                             "type": "string",
                             "maxLength": 160
-                          },
-                          "version": {
-                            "type": "string",
-                            "maxLength": 80
                           },
                           "dimensions": {
                             "type": "integer",
@@ -300,6 +295,9 @@
                     "type": "integer",
                     "minimum": 0
                   },
+                  "reset": {
+                    "type": "boolean"
+                  },
                   "targets": {
                     "type": "array",
                     "items": {
@@ -307,9 +305,7 @@
                       "required": [
                         "purpose",
                         "url",
-                        "model",
-                        "version",
-                        "dimensions"
+                        "model"
                       ],
                       "properties": {
                         "purpose": {
@@ -341,15 +337,6 @@
                         "model": {
                           "type": "string",
                           "maxLength": 160
-                        },
-                        "version": {
-                          "type": "string",
-                          "maxLength": 80
-                        },
-                        "dimensions": {
-                          "type": "integer",
-                          "minimum": 0,
-                          "maximum": 16000
                         },
                         "key": {
                           "type": "string",
@@ -410,7 +397,6 @@
                           "purpose",
                           "url",
                           "model",
-                          "version",
                           "dimensions",
                           "hasKey"
                         ],
@@ -444,10 +430,6 @@
                           "model": {
                             "type": "string",
                             "maxLength": 160
-                          },
-                          "version": {
-                            "type": "string",
-                            "maxLength": 80
                           },
                           "dimensions": {
                             "type": "integer",

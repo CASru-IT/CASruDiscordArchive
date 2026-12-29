@@ -62,11 +62,6 @@
   margin-top: 12px;
   gap: 10px;
 }
-.model-pair {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
 .model-panel input:not([type="checkbox"]) {
   display: block;
   width: 100%;

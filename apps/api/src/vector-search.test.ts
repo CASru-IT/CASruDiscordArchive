@@ -68,8 +68,9 @@ it("同じ投稿の画像を別々に数え、全ページの順で再検索しZ
   });
   const port = {
     listGuilds: guilds,
-    readMessage: async () => ({
+    readMessage: async (id: string) => ({
       ...post,
+      id,
       reference: null,
       versions: [
         {
@@ -82,12 +83,25 @@ it("同じ投稿の画像を別々に数え、全ページの順で再検索しZ
       ],
     }),
     exists: async () => true,
+    prepareErasureGuard: async () => {
+      const selected = new Set<string>();
+      return {
+        select: async (ids: AsyncIterable<string>) => {
+          for await (const id of ids) selected.add(id);
+        },
+        async *ids() {
+          yield* selected;
+        },
+        check: async () => false,
+        close: async () => {},
+      };
+    },
     zipper: {
       open: () => ({
-        async *output() {
+        output: (async function* () {
           await done;
           yield Buffer.from("zip");
-        },
+        })(),
         async addEntry(name: string, content: string | AsyncIterable<Uint8Array>) {
           let text = "";
           if (typeof content === "string") text = content;
@@ -156,6 +170,13 @@ it("同じ投稿の画像を別々に数え、全ページの順で再検索しZ
     expect(conversation.groups).toEqual([
       { id: "unit1", messageIds: ["8", "9"], matchedIds: ["9"], replyIds: ["8"] },
     ]);
+    expect((await send("/api/exports", { mode: "search", ...scope, ...talk })).statusCode).toBe(
+      200,
+    );
+    expect(JSON.parse(entries.get("results.json") ?? "null")).toEqual(conversation.groups);
+    expect(
+      JSON.parse(entries.get("messages.json") ?? "null").map((p: typeof post) => p.id),
+    ).toEqual(["8", "9"]);
     expect((await send("/api/search", { ...query, cursor: "bad" })).statusCode).toBe(422);
     vectors.model.query = async () => {
       throw Error("停止");

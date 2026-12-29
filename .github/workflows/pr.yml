@@ -49,6 +49,7 @@ jobs:
       selection: ${{ needs.plan.outputs.selection }}
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: true
       matrix:
         suite: ${{ fromJSON(needs.plan.outputs.suites) }}
     timeout-minutes: 25
@@ -140,7 +141,7 @@ jobs:
           retention-days: 7
   coverage:
     # The record is taken only when the server code changed.
-    if: always() && github.event_name == 'pull_request' && (needs.validate.outputs.selection == '"all"' || contains(needs.validate.outputs.selection, '"coverage":true'))
+    if: always() && !cancelled() && github.event_name == 'pull_request' && (needs.validate.outputs.selection == '"all"' || contains(needs.validate.outputs.selection, '"coverage":true'))
     needs: [validate]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -201,6 +202,7 @@ jobs:
           RESULT: ${{ needs.validate.result }}
         run: |
           test "$PLAN" = success
+          test -n "$SELECTION"
           case "$SELECTION" in
             '"docs"'|'"same"') test "$GITHUB_EVENT_NAME" = pull_request && test "$RESULT" = skipped ;;
             *) test "$RESULT" = success ;;

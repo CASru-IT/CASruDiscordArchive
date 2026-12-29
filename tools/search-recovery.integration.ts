@@ -65,7 +65,7 @@ export async function verifySearch(
     (
       await fetch(root + "/channels/401/messages/" + original.id + "/erasure", {
         method: "POST",
-        headers,
+        headers: { ...headers, "x-casru-execute": "1" },
       })
     ).status,
     200,

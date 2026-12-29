@@ -11,10 +11,23 @@ When("管理者が保存済みの1件を「{word}」で削除する", async ({ a
     },
   });
   try {
-    const reply = await app.inject({
+    const target = {
       ...adminRequest,
-      method: personal ? "POST" : "DELETE",
+      method: personal ? ("POST" as const) : ("DELETE" as const),
       url: "/api/guilds/1/channels/11/messages/123" + (personal ? "/erasure" : ""),
+    };
+    const preview = await app.inject(target);
+    expect(preview.json()).toEqual({
+      guildId: "1",
+      channelId: "11",
+      messageId: "123",
+      prevent: personal,
+      execute: false,
+    });
+    expect(archive.results).toEqual([]);
+    const reply = await app.inject({
+      ...target,
+      headers: { ...adminRequest.headers, "x-casru-execute": "1" },
     });
     expect(reply.statusCode).toBe(200);
     archive.results.push(reply.json().blocked ? "不可" : "可能");

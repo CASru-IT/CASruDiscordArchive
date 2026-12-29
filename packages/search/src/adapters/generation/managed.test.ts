@@ -9,8 +9,6 @@ const target = {
   purpose: "conversation" as const,
   url: "https://models.example/v1",
   model: "embed",
-  version: "1",
-  dimensions: 2,
   key: "secret-value",
 };
 function fixture() {
@@ -85,7 +83,8 @@ it("内部宛先・認証情報入りURLと次元不一致を適用しない", a
     expect((await manager.test("s", 0, [{ ...target, url }])).token).toBe("");
   }
   expect(request).not.toHaveBeenCalled();
-  expect((await manager.test("s", 0, [{ ...target, dimensions: 3 }])).token).toBe("");
+  request.mockResolvedValueOnce(Response.json({ data: [{ index: 0, embedding: [1, 0, 0] }] }));
+  expect((await manager.test("s", 0, [target])).token).toBe("");
 });
 it("画像テストにはCRCの正しいPNGを送る", async () => {
   const { manager, request } = fixture();
@@ -118,7 +117,7 @@ it("ファイルの不正な用途を共通URLで代用せず正常な用途は�
         common: { url: target.url },
         image: { ...target, url: null },
         caption: { ...target, url: "bad" },
-        conversation: target,
+        conversation: { ...target, version: "legacy", dimensions: 2 },
       }),
     );
     const settings = await manager.view();
@@ -128,4 +127,32 @@ it("ファイルの不正な用途を共通URLで代用せず正常な用途は�
     unlinkSync(path);
     rmdirSync(dir);
   }
+});
+it("応答から次元を決め、移設時は互換性を保ち全再構築時だけ同名でも切り替える", async () => {
+  const { manager, request } = fixture();
+  const save = async (revision: number, reset = false) => {
+    const r = await manager.test(
+      "s",
+      revision,
+      [{ ...target, url: revision ? "https://other.example/v1" : target.url }],
+      reset,
+    );
+    expect(r.token).toBeTruthy();
+    expect(r.changes).not.toContain("版");
+    expect(await manager.apply("s", r.token, true)).toBe(true);
+    return manager.model("bot");
+  };
+  const first = await save(0);
+  expect(first.dimensions("conversation")).toBe(2);
+  const moved = await save(1);
+  expect(moved.profile("conversation")).toBe(first.profile("conversation"));
+  const rebuilt = await save(2, true);
+  expect(rebuilt.profile("conversation")).not.toBe(first.profile("conversation"));
+  request.mockImplementation(async () =>
+    Response.json({ data: [{ index: 0, embedding: [1, 0, 0] }] }),
+  );
+  await expect(rebuilt.query("conversation", "確認")).rejects.toThrow();
+  const changed = await save(3);
+  expect(changed.dimensions("conversation")).toBe(3);
+  expect(changed.profile("conversation")).not.toBe(rebuilt.profile("conversation"));
 });

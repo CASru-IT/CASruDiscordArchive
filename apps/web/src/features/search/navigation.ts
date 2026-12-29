@@ -1,5 +1,5 @@
 import { searchScope } from "../../../../../packages/scope/src/index.js";
-import { parseSearchInput } from "./query.js";
+import { methodOf, parseSearchInput } from "./query.js";
 import type {
   Candidate,
   PlaceInfo,
@@ -37,6 +37,16 @@ export function describePlace(
       .join(" / "),
   };
 }
+const methods = [
+  ["semantic:", '意味検索　例　semantic:"予算" from:佐藤'],
+  ["image:", '画像検索　例　image:"海"'],
+] as const;
+const options = [
+  ["limit:", "上位の件数（1〜100）"],
+  ["sort:relevance", "関連度順"],
+  ["sort:newest", "新しい順"],
+  ["sort:oldest", "古い順"],
+] as const;
 const filters = [
   ["from:", "投稿者"],
   ["after:", "開始日時"],
@@ -229,6 +239,19 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
       listed = input;
       const fragment = lastFragment(input);
       const prefix = input.slice(0, input.length - fragment.length);
+      const vector = methodOf(prefix) !== "plain";
+      const extra = (vector ? options : methods)
+        .filter(
+          ([key, description]) =>
+            key.startsWith(fragment.toLowerCase()) ||
+            description.split("　")[0]?.startsWith(fragment),
+        )
+        .map(([label, description]) => ({
+          kind: "filter" as const,
+          key: "filter/" + label,
+          label,
+          description,
+        }));
       const filterItems = filters
         .filter(([key]) => key.toLowerCase().startsWith(fragment.toLowerCase()))
         .map(([key, description]) => ({
@@ -254,7 +277,7 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
       state.draft.query = prefix + fragment;
       state.candidates = {
         open: true,
-        items: [...authorItems, ...places, ...filterItems],
+        items: [...authorItems, ...extra, ...places, ...filterItems],
         activeIndex: 0,
       };
       const kept = state.candidates.items.findIndex((item) => item.key === chosen);
@@ -284,7 +307,9 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
         const value =
           c.kind === "author"
             ? `from:${/[\s()"\\]/.test(c.label) ? JSON.stringify(c.label) : c.label} `
-            : `${c.label}${c.label.endsWith(":") ? "" : " "}`;
+            : methods.some(([key]) => key === c.label)
+              ? c.label + '""'
+              : `${c.label}${c.label.endsWith(":") ? "" : " "}`;
         updateDraft({ query: prefix + value });
       }
       state.candidates.open = false;

@@ -247,6 +247,17 @@ export function Search({
       }
       refresh();
     });
+  const completeCandidate = () => {
+    nav.selectCandidate();
+    const next = nav.snapshot().draft.query;
+    refresh();
+    const field = searchInput.current;
+    field?.focus({ preventScroll: true });
+    if (/(?:semantic|image):""$/.test(next))
+      requestAnimationFrame(() => {
+        if (field?.value === next) field.setSelectionRange(next.length - 1, next.length - 1);
+      });
+  };
   const canReturn = view.canReturn && view.mode === "conversation";
   return (
     <div className="search-panel">
@@ -273,12 +284,25 @@ export function Search({
               ? `search-candidate-${view.candidates.activeIndex}`
               : undefined
           }
+          onClick={() => {
+            if (!input) {
+              nav.openCandidates("");
+              refresh();
+            }
+          }}
           onChange={(e) => {
             nav.updateDraft({ query: e.target.value });
             nav.openCandidates(e.target.value);
             refresh();
           }}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === "ArrowDown" && !showingCandidates && !input) {
+              e.preventDefault();
+              nav.openCandidates("");
+              refresh();
+              return;
+            }
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault();
               nav.moveCandidate(e.key === "ArrowDown" ? 1 : -1);
@@ -289,8 +313,7 @@ export function Search({
               view.candidates.items.length > 0
             ) {
               e.preventDefault();
-              nav.selectCandidate();
-              refresh();
+              completeCandidate();
             } else if (e.key === "Escape" && !e.nativeEvent.isComposing) {
               e.preventDefault();
               if (showingCandidates) {
@@ -337,8 +360,7 @@ export function Search({
                   type="button"
                   onClick={() => {
                     while (nav.snapshot().candidates.activeIndex !== i) nav.moveCandidate(1);
-                    nav.selectCandidate();
-                    refresh();
+                    completeCandidate();
                   }}
                 >
                   {item.kind === "filter" ? (

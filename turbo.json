@@ -18,6 +18,20 @@
     "@casru/archive#test": {
       "dependsOn": ["^build", "@casru/zipper#native"],
       "outputs": []
+    },
+    "@casru/zipper#toolchain": {
+      "cache": false
+    },
+    "@casru/zipper#native": {
+      "outputs": ["target/release/zipper"],
+      "dependsOn": ["toolchain"]
+    },
+    "@casru/zipper#typecheck": {
+      "dependsOn": ["^build", "toolchain"]
+    },
+    "@casru/zipper#test": {
+      "dependsOn": ["^build", "toolchain"],
+      "outputs": []
     }
   },
   "globalPassThroughEnv": ["CARGO_HOME", "RUSTUP_HOME"],

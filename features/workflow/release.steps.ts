@@ -102,19 +102,9 @@ Then("mainの同じコミットで全体検査に成功した未配布の版だ�
     { onMain: false },
     { tagSha: "b".repeat(40) },
     { versions: [tag] },
-    { jobs: jobs.slice(1) },
-    { jobs: jobs.map((j) => ({ ...j, conclusion: "skipped" })) },
-  ])
-    expect(() => gate({ ...input, ...changes })).toThrow();
-  for (const changes of [
-    { head_sha: "b".repeat(40) },
-    { event: "pull_request" },
-    { status: "in_progress" },
-    { head_branch: "dev" },
-    { path: "other" },
-    { conclusion: "failure" },
-  ])
-    expect(() => gate({ ...input, run: { ...run, ...changes } })).toThrow();
+    { tested: "" },
+    { tested: "b".repeat(40) },
+  ]) expect(() => gate({ ...input, ...changes })).toThrow();
 });
 
 Then(

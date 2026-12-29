@@ -904,7 +904,7 @@ export async function buildApp(runtime?: Runtime) {
     {
       bodyLimit: 1024 * 1024,
       schema: {
-        headers: writeHeaders,
+        headers: t.Object({ ...writeHeaders.properties, "x-casru-export": t.Literal("1") }),
         body: exportRequest,
         response: {
           200: t.Unsafe<Readable>({

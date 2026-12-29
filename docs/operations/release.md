@@ -32,13 +32,13 @@ v0.1.0 の新規導入は [README の一行コマンド](../../README.md#配布�
 Windows と Mac は Docker Desktop を起動する。Windows は Linux コンテナを選び、PowerShell を使う。Linux は Docker Engine と Compose を使う。確認環境は Engine 29.10.2、Compose v2.40.3。名前付きボリュームのサブディレクトリをマウントできる環境が必要。ホストの Node.js、systemd、Docker ソケットの共有は不要。
 
 1. [配布ページ](https://github.com/CASru-IT/CASruDiscordArchive/releases)から対象版の `compose.json` を専用フォルダに保存し、そこでターミナルを開く。v0.1.0 の公開時にはこのファイルは付属していない。別途生成した v0.1.0 用ファイルを使う場合、Apple Silicon では amd64 エミュレーションが必要。以降のマルチアーキテクチャ版は Linux amd64 と arm64 を自動選択する。
-2. `docker compose -f compose.json run --rm setup` を実行する。許可済みのサーバー ID（複数はカンマ区切り）、管理パスワード（16〜256文字、前後の空白なし）、Bot トークンの順に入力する。後の2つは表示されない。DB パスワードは自動生成する。設定済みなら上書きしない。
+2. `docker compose -f compose.json run --rm setup` を実行する。認証設定対応版では管理パスワード（16〜256文字、前後の空白なし）のみ入力する。v0.1.0 はサーバー ID、管理パスワード、Bot トークンの順に入力する。DB パスワードは自動生成する。設定済みなら上書きしない。
 3. `docker compose -f compose.json up -d --wait --wait-timeout 300 web search` を実行する。起動できなければ `docker compose -f compose.json ps -a` で確認する。移行用の migrate は終了コード 0 で正常。初期設定に成功していれば起動だけ再試行できる。
-4. [管理画面](http://127.0.0.1:4100)にログインし、保存対象を選ぶ。停止は `docker compose -f compose.json stop`、再開は手順3を使う。
+4. [管理画面](http://127.0.0.1:4100)にログインし、[認証設定](admin.md#認証設定)でBotトークンを登録して保存対象を選ぶ。新規サーバーの保存は初期状態で無効。停止は `docker compose -f compose.json stop`、再開は手順3を使う。
 
 プロジェクト名は既定で `casru-archive`。同名の既存環境があれば、全コマンドで `compose` の直後に `-p 別の名前` を指定する。設定・DB・添付・索引は名前付きボリュームに残る。設定には認証情報が含まれるため、Docker の管理者を限定し、バックアップと保存先を保護する。`down -v` は保存データも消すので使わない。ホストの更新サービスを登録しないため、管理画面と専用 CLI での更新は利用できない。
 
-ID やトークンを訂正するときは `docker compose -f compose.json stop` で停止し、次のうち変更する項目だけを実行して手順3で再開する。DB パスワード、管理パスワード、保存済みの投稿は維持される。秘密はコマンドに含めず、表示される入力欄に入れる。
+以下は v0.1.0 の操作。認証設定対応版で変更したトークンは管理画面から更新する。旧環境の明示的なID制限は自動では解除しない。v0.1.0 で ID やトークンを訂正するときは `docker compose -f compose.json stop` で停止し、次のうち変更する項目だけを実行して手順3で再開する。DB パスワード、管理パスワード、保存済みの投稿は維持される。秘密はコマンドに含めず、表示される入力欄に入れる。
 
 - サーバー ID 一覧を差し替えるには `docker compose -f compose.json run --rm -e CHANGE=guilds setup`
 - Bot トークンを差し替えるには `docker compose -f compose.json run --rm -e CHANGE=discord_token setup`
@@ -56,7 +56,7 @@ tar -xzf casru-discord-archive.tar.gz &&
 sudo bash install.sh
 ```
 
-インストーラーは配置先、Composeプロジェクト、固定ポート、対象サーバーID、容量しきい値、管理パスワード（16〜256文字、前後の空白なし）とBotトークンを尋ねる。DBパスワードは自動生成する。秘密は管理者のみが入れるディレクトリに保管し、必要なコンテナだけに個別にマウントする。初回起動でDB移行を実行する。1ホスト1環境を想定し、既存配置を上書きしない。失敗時は構築済みの設定とボリュームを確認し、初回起動で失敗したときは原因を解消して `sudo bash install.sh --resume` を実行する。取得・入力確認の失敗で配置先をまだ作成していない場合は通常の導入からやり直す。
+インストーラーは配置先、Composeプロジェクト、固定ポート、容量しきい値、管理パスワード（16〜256文字、前後の空白なし）を尋ねる。DBパスワードは自動生成する。秘密は管理者のみが入れるディレクトリに保管し、必要なコンテナだけに個別にマウントする。初回起動でDB移行を実行する。1ホスト1環境を想定し、既存配置を上書きしない。失敗時は構築済みの設定とボリュームを確認し、初回起動で失敗したときは原因を解消して `sudo bash install.sh --resume` を実行する。取得・入力確認の失敗で配置先をまだ作成していない場合は通常の導入からやり直す。
 
 Webの既定は `http://127.0.0.1:4100`。別端末からは[SSHで転送](admin.md)する。初回ログインで保存対象を選ぶ。初回導入と更新にGit、GitHubのログイン、ソースのビルドは不要。運用ツールは `/opt/casru-discord-archive`、設定は既定で `/etc/casru-discord-archive`、更新サービスは `casru-discord-archive.service`。
 
@@ -69,6 +69,8 @@ sudo python3 -I ./compose.py discord-archive check
 sudo python3 -I ./compose.py discord-archive ps
 sudo python3 -I ./compose.py discord-archive logs bot
 ```
+
+認証設定対応版は更新プロトコル2を使う。既存のUbuntu環境では更新前に処理中の更新がないことを確認し、更新サービスを停止する。配布元とチェックサムを確認した対象版のアーカイブから、`/opt/casru-discord-archive/tools/` の release.ts、deploy.ts、updater.ts、archive-cli.ts を揃えて更新し、サービスを再開する。旧ツールは初回の管理パスワードでログインするため、変更後の更新確認には使用できない。新ツールは新APIの疎通にDB経由で対象の読み取り専用の認証を発行し、30秒以内の1回だけ許可する。確認後は破棄する。古い認証情報の復活を避けるため、プロトコルをまたぐ更新失敗時は自動切り戻しを行わない。
 
 単体・共通ともに `compose.json` が版の指定元となる。`environment.private.json` は空の非公開変数マップ（0600）で秘密はファイルマウントを使う。更新時は配置ファイルの手動編集・共通基盤からの変更操作を止める。共通側で古い配置定義を再配布しない。切り替え中は定義を `compose.held` に一時退避して共通コマンドの新規操作を防ぐ。既に開始した操作は終了を待ってから更新する。更新処理は切り替え前後に実際のイメージと配置を照合する。
 

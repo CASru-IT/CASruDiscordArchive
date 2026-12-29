@@ -80,6 +80,9 @@ export function credentialStore(sql: SQL, secret: string, initial: string) {
     async reject(row: Access) {
       await sql`update admin_access set state='failed',candidate=null where singleton and revision=${row.revision}`;
     },
+    async online() {
+      await sql`update admin_access set state='connected' where singleton and state='offline'`;
+    },
     async offline() {
       await sql`update admin_access set state='offline' where singleton and state='connected'`;
     },

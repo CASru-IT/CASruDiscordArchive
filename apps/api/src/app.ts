@@ -246,6 +246,19 @@ export async function buildApp(runtime?: Runtime) {
     const route = req.routeOptions.url;
     if (route === healthRoute || (route === loginRoute && req.method === "POST")) return;
     const token = req.cookies[cookieName(host)];
+    if (token?.startsWith("probe.")) {
+      if (
+        req.method === "GET" &&
+        /^\/api\/guilds(?:\/[0-9]+\/channels\/[0-9]+\/messages\/[0-9]+)?$/.test(req.url)
+      ) {
+        const id = "probe:" + digest(req.url + ":" + token);
+        const consumed = await getRuntime().db.execute(
+          sql`delete from admin_sessions where digest=${id} and expires_at>clock_timestamp() returning digest`,
+        );
+        if (consumed.length === 1) return;
+      }
+      return reply.code(401).send({ ok: false });
+    }
     if (token) {
       const [session] = await getRuntime()
         .db.select()

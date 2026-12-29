@@ -251,9 +251,13 @@ async function maintain() {
   try {
     const row = await access.read();
     if (connection && !row.candidate) {
-      if (connection.connected()) return;
+      if (connection.connected()) {
+        if (row.state === "offline") await access.online();
+        nextAttempt = 0;
+        return;
+      }
       disconnected = true;
-      await access.offline();
+      if (row.state === "connected") await access.offline();
       if (!nextAttempt) {
         nextAttempt = Date.now() + 60000;
         return;

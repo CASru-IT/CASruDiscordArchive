@@ -367,3 +367,20 @@
     grid-column: auto;
   }
 }
+
+.notice-template textarea {
+  display: block;
+  width: 100%;
+  margin: 8px 0;
+  resize: vertical;
+  font: inherit;
+  background: #040405;
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 10px;
+}
+.notice-template [role="status"] {
+  min-height: 1.6em;
+  color: var(--muted);
+}

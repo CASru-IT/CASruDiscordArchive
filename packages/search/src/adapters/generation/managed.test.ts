@@ -1,3 +1,7 @@
+import { mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { crc32 } from "node:zlib";
 import { expect, it, vi } from "vitest";
 import { managedGeneration, publicAddress } from "./managed.js";
 
@@ -82,4 +86,46 @@ it("内部宛先・認証情報入りURLと次元不一致を適用しない", a
   }
   expect(request).not.toHaveBeenCalled();
   expect((await manager.test("s", 0, [{ ...target, dimensions: 3 }])).token).toBe("");
+});
+it("画像テストにはCRCの正しいPNGを送る", async () => {
+  const { manager, request } = fixture();
+  await manager.test("a", 0, [{ ...target, purpose: "image" }]);
+  const content = JSON.parse(String(request.mock.calls[0]?.[1]?.body)).messages[0].content;
+  const png = Buffer.from(content[0].image_url.url.split(",")[1], "base64");
+  for (let i = 8; i < png.length; ) {
+    const end = i + 8 + png.readUInt32BE(i);
+    expect(crc32(png.subarray(i + 4, end))).toBe(png.readUInt32BE(end));
+    i = end + 4;
+  }
+});
+it("入力したURLが変われば末尾のスラッシュだけでもキーを引き継がない", async () => {
+  const { manager, request } = fixture();
+  const a = await manager.test("one", 0, [target]);
+  await manager.apply("one", a.token, true);
+  const { key: _, ...rest } = target;
+  await manager.test("one", 1, [{ ...rest, url: target.url + "/" }]);
+  expect(new Headers(request.mock.calls.at(-1)?.[1]?.headers).has("authorization")).toBe(false);
+});
+it("ファイルの不正な用途を共通URLで代用せず正常な用途は維持する", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "generation-"));
+  const path = join(dir, "fixture.json");
+  try {
+    vi.stubEnv("GENERATION_CONFIG_FILE", path);
+    const { manager } = fixture();
+    writeFileSync(
+      path,
+      JSON.stringify({
+        common: { url: target.url },
+        image: { ...target, url: null },
+        caption: { ...target, url: "bad" },
+        conversation: target,
+      }),
+    );
+    const settings = await manager.view();
+    expect(settings.targets.map((t) => t.purpose)).toEqual(["conversation"]);
+  } finally {
+    vi.unstubAllEnvs();
+    unlinkSync(path);
+    rmdirSync(dir);
+  }
 });

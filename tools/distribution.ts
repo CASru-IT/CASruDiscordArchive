@@ -1,0 +1,131 @@
+import { strict as assert } from "node:assert";
+import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { load, overlay, pin, repository } from "./deploy.ts";
+import type { Manifest } from "./release.ts";
+
+type Settings = { dir: string; project: string; port: number; guilds: string; capacity: string };
+export function definition(s: Settings, version: Manifest, search: string) {
+  const { dir, project, port, guilds, capacity } = s;
+  assert(/^\/[a-zA-Z0-9_./-]+$/.test(dir) && !dir.includes(".."));
+  assert(/^[a-z0-9][a-z0-9_-]*$/.test(project));
+  assert(Number.isInteger(port) && port >= 1024 && port <= 65535);
+  assert(/^\d+(,\d+)*$/.test(guilds));
+  const limits = capacity.split(",").map(Number);
+  assert(
+    limits.length === 3 &&
+      limits.every((x, i) => Number.isInteger(x) && x > (limits[i - 1] ?? 0) && x <= 100),
+  );
+  const prefix = `ghcr.io/${repository}/search@sha256:`;
+  assert(
+    typeof search === "string" &&
+      search.startsWith(prefix) &&
+      /^[0-9a-f]{64}$/.test(search.slice(prefix.length)),
+  );
+  const compose = JSON.parse(
+    execFileSync(
+      "docker",
+      [
+        "compose",
+        "--env-file",
+        "/dev/null",
+        "-p",
+        project,
+        "-f",
+        "compose.yaml",
+        "-f",
+        "compose.discord.yaml",
+        "-f",
+        "-",
+        "config",
+        "--format",
+        "json",
+      ],
+      {
+        cwd: dirname(import.meta.dirname),
+        encoding: "utf8",
+        input: overlay(version),
+        env: {
+          PATH: process.env.PATH,
+          HOME: process.env.HOME,
+          SECRETS_DIR: dir,
+          DISCORD_GUILDS: guilds,
+          CAPACITY_LIMITS: capacity,
+          LOCAL_IMAGE: "archive:setup",
+        },
+      },
+    ),
+  );
+  const services = compose.services;
+  delete services.search.build;
+  delete services.search.pull_policy;
+  services.search.image = search;
+  delete compose.configs;
+  delete services.web.configs;
+  services.web.ports = [`127.0.0.1:${port}:80`];
+  services.api.volumes.push({
+    type: "bind",
+    source: join(dir, "bridge"),
+    target: "/run/archive-update",
+    read_only: true,
+  });
+  for (const key of ["bot", "api", "web", "db", "search"]) services[key].restart = "unless-stopped";
+  return pin(compose, version);
+}
+
+async function install() {
+  const [dir, project, port, guilds, capacity, tag] = process.argv.slice(2);
+  assert(dir && project && port && guilds && capacity && tag);
+  const { version, search } = await load(tag);
+  const config = definition(
+    { dir, project, port: Number(port), guilds, capacity },
+    version,
+    search,
+  );
+  assert(!existsSync(join(dir, "compose.json")));
+  const admin = readFileSync(join(dir, "admin_password"), "utf8").trim();
+  assert(admin.length >= 16 && readFileSync(join(dir, "discord_token"), "utf8").trim());
+  const existing = execFileSync(
+    "docker",
+    ["ps", "-aq", "--filter", `label=com.docker.compose.project=${project}`],
+    { encoding: "utf8" },
+  );
+  assert(!existing.trim(), "同名の環境があります");
+  const write = (name: string, value: unknown) =>
+    writeFileSync(join(dir, name), JSON.stringify(value, null, 2), { flag: "wx", mode: 0o600 });
+  mkdirSync(join(dir, "bridge"), { mode: 0o755 });
+  chmodSync(join(dir, "bridge"), 0o755);
+  writeFileSync(join(dir, "db_password"), randomBytes(32).toString("hex"), { flag: "wx" });
+  // The parent is root-only. Compose bind mounts individual files for non-root processes.
+  for (const secret of ["db_password", "admin_password", "discord_token"])
+    chmodSync(join(dir, secret), 0o444);
+  write("environment.private.json", {});
+  write("environment.json", { project, minimum: 1024 ** 3, discord: true });
+  write("compose.json", config);
+  const compose = (...args: string[]) =>
+    execFileSync(
+      "docker",
+      [
+        "compose",
+        "--env-file",
+        "/dev/null",
+        "-p",
+        project,
+        "-f",
+        join(dir, "compose.json"),
+        ...args,
+      ],
+      { stdio: "inherit", cwd: dir },
+    );
+  compose("config", "--quiet");
+  compose("pull");
+  compose("up", "--wait", "--wait-timeout", "300", "web", "search");
+  console.log(version.tag, `http://127.0.0.1:${port}`);
+}
+if (import.meta.main)
+  await install().catch(() => {
+    console.error("導入を完了できません。入力、配布版、Dockerの状態を確認してください。");
+    process.exitCode = 1;
+  });

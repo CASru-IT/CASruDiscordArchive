@@ -2,6 +2,10 @@
 
 CASるのDiscordサーバーにあるメッセージを保存し、管理者が閲覧・検索・エクスポートできるようにするプロジェクトです。将来はAIボットからの参照も想定しています。
 
+## 配布版の利用
+
+公開安定版の導入は[初回導入と更新](docs/operations/release.md#初回導入)を参照してください。リポジトリのクローンは不要です。管理画面かホストの `casru-discord-archive` で更新します。初回公開前は以下の開発環境を使用します。
+
 ## 開発環境の確認
 
 Windows・macOS・Linux ともに Linux の Dev Container を使います。Windows は WSL を使わず Docker Desktop の Docker VMM を選べます。[初回の準備、CLI での画面表示、停止方法](docs/operations/local.md)を参照してください。

@@ -2,6 +2,7 @@ import type { Selection } from "@casru/scope";
 import { scopeNames } from "./query.js";
 import type { SearchGuild } from "./types.js";
 
+const locationId = /^#(\d+)\/(\d+|\*)$/;
 function locations(guilds: SearchGuild[]) {
   return guilds.flatMap((g) => [
     { guildId: g.id, nodeId: null as string | null, name: g.name, path: g.name },
@@ -17,7 +18,9 @@ export function scopeToken(guilds: SearchGuild[], root: Selection) {
   const all = locations(guilds);
   const row = all.find((r) => r.guildId === root.guildId && r.nodeId === root.nodeId);
   const value =
-    row && all.filter((r) => r.path === row.path || r.name === row.path).length === 1
+    row &&
+    !locationId.test(row.path) &&
+    all.filter((r) => r.path === row.path || r.name === row.path).length === 1
       ? row.path
       : "#" + root.guildId + "/" + (root.nodeId ?? "*");
   return "in:" + JSON.stringify(value);
@@ -28,7 +31,7 @@ export function textRoots(guilds: SearchGuild[], input: string, currentGuild: st
   const all = locations(guilds);
   const roots: Selection[] = [];
   for (const name of names) {
-    const id = /^#(\d+)\/(\d+|\*)$/.exec(name);
+    const id = locationId.exec(name);
     let matches = all.filter((r) =>
       id ? r.guildId === id[1] && (r.nodeId ?? "*") === id[2] : r.name === name || r.path === name,
     );

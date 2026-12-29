@@ -170,17 +170,15 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
   let sequence = 0;
   let request: SearchRequest | null = null;
   let submittedDraft: SearchDraft | null = null;
-  const updateDraft = (patch: Partial<SearchDraft>) => {
+  const updateDraft = (patch: Partial<SearchDraft>, locationChanged = false) => {
     const previous = state.draft.query;
     state.draft = { ...state.draft, ...patch };
     if (patch.query !== undefined) {
       const parsed = patch.query ? parseSearchInput(patch.query) : null;
       state.validationError = parsed && !parsed.ok ? parsed.message : null;
-      if (patch.roots === undefined && patch.query !== previous) {
+      if (patch.roots === undefined && (locationChanged || patch.query !== previous)) {
         try {
-          const roots = textRoots(guilds, patch.query, current.guildId);
-          if (roots || state.draft.roots?.length === 0 || /\bin:/i.test(previous))
-            state.draft.roots = roots;
+          state.draft.roots = textRoots(guilds, patch.query, current.guildId);
         } catch (error) {
           state.draft.roots = [];
           state.validationError = error instanceof Error ? error.message : "範囲を確認してください";
@@ -275,8 +273,10 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
         }));
     },
     setCurrentLocation: (guildId, nodeId) => {
-      if (guildId !== current.guildId || nodeId !== current.nodeId) state.mode = "conversation";
+      if (guildId === current.guildId && nodeId === current.nodeId) return;
+      state.mode = "conversation";
       current = { guildId, nodeId };
+      updateDraft({ query: state.draft.query }, true);
     },
     updateDraft,
     setAuthors: (values) => {

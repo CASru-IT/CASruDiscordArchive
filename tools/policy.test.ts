@@ -102,11 +102,14 @@ it("資料の許可範囲を限定し削除・設定・未知のパスを軽量�
 });
 it("予定したすべての担当が1回ずつ成功したときだけ集約する", async () => {
   const { planned, complete } = await import("./suite.ts");
-  expect(planned("docs")).toEqual(["check"]);
+  for (const mode of ["docs", "same"] as const) {
+    expect(planned(mode)).toEqual([]);
+    expect(complete(mode, [])).toBe(true);
+  }
   const jobs = planned("all").map((s) => ({ name: "validate (" + s + ")", conclusion: "success" }));
   expect(jobs).toHaveLength(7);
   expect(complete("all", jobs)).toBe(true);
-  expect(complete("docs", jobs.slice(0, 1))).toBe(true);
+  expect(complete("docs", jobs.slice(0, 1))).toBe(false);
   for (const bad of [
     [],
     jobs.slice(1),

@@ -65,16 +65,18 @@ function inspect(): Selection {
       return "same";
   }
   const show = (path: string) => command("git", "show", `${base.sha}:${path}`);
-  const records = files.some((file) => /^(apps\/(api|bot)|packages\/[^/]+)\/src\//.test(file))
-    ? fetchRecords(command, repository, base.sha, resolve(".local/records"))
-    : undefined;
-  return impact(
+  const selection = impact(
     files,
     commits.some((c) => c.parents.length !== 1 || c.removed.length > 0) ||
       command("git", "merge-base", base.sha, head.sha) !== base.sha,
     show,
-    records && { records, change: changesSince(base.sha) },
+    () => {
+      const records = fetchRecords(command, repository, base.sha, resolve(".local/records"));
+      return records && { records, change: changesSince(base.sha) };
+    },
   );
+  if (selection === "docs") command("git", "diff", "--check", base.sha, head.sha);
+  return selection;
 }
 function passed(repository: string, pr: number, base: string, sha: string) {
   const tree = command("git", "rev-parse", "HEAD^{tree}");
@@ -109,10 +111,7 @@ const selection = ci ? parseSelection(process.env.SELECTION ?? "") : inspect();
 if (ci && (!process.env.SUITE || !planned(selection).includes(process.env.SUITE)))
   throw Error("計画外の検査です");
 const run = suite(ci ? process.env.SUITE : undefined);
-if (selection === "same") {
-  console.log("同じコミットの検査に成功しているため、記述だけを確かめました");
-  process.exit(0);
-}
+if (selection === "same" || selection === "docs") process.exit(0);
 // Main records what each feature ran, for later pull requests to choose from. The review reads
 // the lines no scenario reached, which only a pull request has.
 const pullRequest = process.env.GITHUB_EVENT_NAME === "pull_request";
@@ -123,44 +122,38 @@ const coverage =
 const plan = typeof selection === "string" ? undefined : selection;
 // No later step needs access to GitHub.
 delete process.env.GH_TOKEN;
-if (selection === "docs") {
-  console.log("許可した資料のみ。共通検査と開発ツールを実行します");
-  pnpm("lint");
-  pnpm("arch");
-  pnpm("exec", "turbo", "run", "build", "--filter=@casru/search");
-  pnpm("test:tools");
-  process.exit(0);
-}
 if (run.check) {
   const roots = plan?.check;
-  if (!roots || roots.some((root) => !existsSync(`${root}/package.json`))) {
+  const full = !roots || roots.some((root) => !existsSync(`${root}/package.json`));
+  if (full) {
     console.log("通常検査の全体");
-    pnpm("check");
+    pnpm("check:base");
+  } else if (!roots.length) {
+    if (plan.tools === "all" || !plan.tools.length) throw Error("ツール試験がありません");
+    pnpm("exec", "biome", "check", ...plan.tools);
+    // The tool tests import search and its dependencies. Integration scripts need API/Bot too.
+    pnpm("exec", "turbo", "run", "build", "--filter=@casru/search");
+    pnpm("exec", "tsc", "-p", "tools/tsconfig.tests.json");
+    pnpm("test:tools", ...plan.tools);
   } else {
-    const filters = roots.map((dir) => `--filter=...{./${dir}}`);
+    const filters = roots.map((dir) => `--filter={./${dir}}`);
     console.log("影響範囲の検査", roots);
     pnpm("arch");
-    // rebuild.test imports the search adapter and its workspace dependencies from dist.
-    pnpm("exec", "turbo", "run", "build", "--filter=@casru/search");
-    pnpm("test:tools");
     pnpm("exec", "biome", "check", ...roots);
     pnpm("exec", "turbo", "run", "typecheck", "build", "test", ...filters);
-    if (plan.bdd) {
-      // The scenarios load the API, which a change to the screens or the Bot does not build.
-      pnpm("exec", "turbo", "run", "build", "--filter=@casru/api");
-      pnpm("test:bdd");
-    }
-    if (roots.some((dir) => dir === "apps/api" || dir.startsWith("packages/"))) pnpm("api:verify");
+    if (plan.tools !== "all" && plan.tools.length) pnpm("test:tools", ...plan.tools);
+    if (roots.includes("apps/api"))
+      execFileSync(process.execPath, ["tools/contract.ts"], { stdio: "inherit" });
+    else if (roots.includes("packages/api-client")) pnpm("api:verify");
+    else if (plan.bdd) pnpm("exec", "turbo", "run", "build", "--filter=@casru/api");
   }
-}
-if (run.check && coverage && pullRequest) {
-  // Repeat after the checks passed: measuring must never change their result.
-  const finished = attempt(coverage, () => {
-    pnpm("build:maps");
-    process.env.GHERKIN_COVERAGE = coverage;
+  if (full || plan.bdd) {
+    if (coverage && pullRequest) {
+      if (attempt(coverage, () => pnpm("build:maps"))) process.env.GHERKIN_COVERAGE = coverage;
+      else console.warn("::warning::シナリオの通過を計測できませんでした");
+    }
     pnpm("test:bdd");
-  });
-  if (!finished) console.warn("::warning::シナリオの通過を計測できませんでした");
+  }
 }
 if (coverage && (run.ui || run.integration)) process.env.GHERKIN_COVERAGE = coverage;
 const { ui, integration, verify } = work(selection, ci ? process.env.SUITE : undefined);

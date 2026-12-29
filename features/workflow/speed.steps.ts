@@ -34,22 +34,37 @@ Then(
       "integration-2/2",
       "dev-verify",
     ]);
-    expect(strategy["fail-fast"]).toBe(false);
+    expect(strategy["fail-fast"]).toBe(true);
     expect(steps.find((s) => s.run?.includes("node tools/ci.ts"))?.env?.SUITE).toContain(
       "matrix.suite",
     );
   },
 );
-Then("どの検査も失敗、中断、スキップを成功扱いにしない", () => {
+Then("計画した検査の失敗、中断、スキップを成功扱いにしない", () => {
   expect(gate.needs).toContain("validate");
   expect(gate.if).toBe("always()");
   expect(validate["continue-on-error"]).toBeFalsy();
   const [step] = gate.steps;
   expect(step.env.RESULT).toContain("needs.validate.result");
-  function run(RESULT: string) {
-    return () => execFileSync("bash", ["-ec", step.run], { env: { RESULT } });
+  function run(
+    RESULT: string,
+    SELECTION = '"all"',
+    PLAN = "success",
+    GITHUB_EVENT_NAME = "pull_request",
+  ) {
+    return () =>
+      execFileSync("bash", ["-ec", step.run], {
+        env: { RESULT, SELECTION, PLAN, GITHUB_EVENT_NAME },
+      });
   }
   expect(run("success")).not.toThrow();
+  expect(run("success", "")).toThrow();
+  for (const kind of ['"docs"', '"same"']) {
+    expect(run("skipped", kind)).not.toThrow();
+    expect(run("skipped", kind, "failure")).toThrow();
+    expect(run("skipped", kind, "success", "push")).toThrow();
+    for (const result of ["failure", "cancelled"]) expect(run(result, kind)).toThrow();
+  }
   for (const state of ["failure", "cancelled", "skipped"]) expect(run(state)).toThrow();
 });
 Then("依存の変更はキャッシュに反映し、復元後もロックファイルとの一致を確認する", () => {
@@ -90,48 +105,53 @@ Then("シナリオの通過結果は、合否を決めずに別の担当がま�
     expect(readFileSync(file, "utf8")).not.toContain("NODE_V8_COVERAGE");
 });
 
-Then("資料だけは共通検査、混在・削除・改名は追加検査が必要で、計画の欠落は拒否する", async () => {
-  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
-  const { join } = await import("node:path");
-  const { impact } = await import("../../tools/policy.ts");
-  const { readHistory } = await import("../../tools/history.ts");
-  const { complete } = await import("../../tools/suite.ts");
-  const cwd = mkdtempSync(join(tmpdir(), "docs-plan-"));
-  const git = (...args: string[]) =>
-    execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
-  try {
-    git("init", "-b", "main");
-    git("config", "user.name", "fixture");
-    git("config", "user.email", "fixture@example.invalid");
-    const save = () => {
-      git("add", "-A");
-      git("commit", "-m", "docs: 合成例");
-      return git("rev-parse", "HEAD");
-    };
-    writeFileSync(join(cwd, "README.md"), "one");
-    let base = save();
-    function next() {
-      const head = save();
-      const [row] = readHistory(base, head, cwd);
-      base = head;
-      if (!row) throw Error("履歴なし");
-      return impact(row.files, row.removed.length > 0);
+Then(
+  "資料だけは計画で完結し、混在・削除・改名は追加検査が必要で、計画の欠落は拒否する",
+  async () => {
+    const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { impact } = await import("../../tools/policy.ts");
+    const { readHistory } = await import("../../tools/history.ts");
+    const { complete } = await import("../../tools/suite.ts");
+    const cwd = mkdtempSync(join(tmpdir(), "docs-plan-"));
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+    try {
+      git("init", "-b", "main");
+      git("config", "user.name", "fixture");
+      git("config", "user.email", "fixture@example.invalid");
+      const save = () => {
+        git("add", "-A");
+        git("commit", "-m", "docs: 合成例");
+        return git("rev-parse", "HEAD");
+      };
+      writeFileSync(join(cwd, "README.md"), "one");
+      let base = save();
+      function next() {
+        const head = save();
+        const [row] = readHistory(base, head, cwd);
+        base = head;
+        if (!row) throw Error("履歴なし");
+        return impact(row.files, row.removed.length > 0);
+      }
+      writeFileSync(join(cwd, "README.md"), "two");
+      const docs = next();
+      expect(docs).toBe("docs");
+      expect(planned(docs)).toEqual([]);
+      expect(complete(docs, [])).toBe(true);
+      expect(complete("all", [])).toBe(false);
+      git("mv", "README.md", "AGENTS.md");
+      expect(next()).toBe("all");
+      git("rm", "AGENTS.md");
+      expect(next()).toBe("all");
+      expect(planned(impact(["README.md", "apps/web/src/index.ts"]))).toContain("ui-1/3");
+      expect(impact(["README.md", "Dockerfile"])).toBe("all");
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
     }
-    writeFileSync(join(cwd, "README.md"), "two");
-    const docs = next();
-    expect(planned(docs)).toEqual(["check"]);
-    expect(complete(docs, [])).toBe(false);
-    git("mv", "README.md", "AGENTS.md");
-    expect(next()).toBe("all");
-    git("rm", "AGENTS.md");
-    expect(next()).toBe("all");
-    expect(planned(impact(["README.md", "apps/web/src/index.ts"]))).toContain("ui-1/3");
-    expect(impact(["README.md", "Dockerfile"])).toBe("all");
-  } finally {
-    rmSync(cwd, { recursive: true, force: true });
-  }
-});
+  },
+);
 
 const manifest = () => JSON.parse(readFileSync("package.json", "utf8"));
 /** The base side of package.json, as if the change under test had not been made yet. */

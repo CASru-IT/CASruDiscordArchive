@@ -40,3 +40,29 @@ it("変更に必要なヘッダーと認証エラーを契約に含める", asyn
     await app.close();
   }
 });
+
+it("更新確認と開始はログイン必須で、変更用ヘッダーも必要", async () => {
+  const app = await buildApp();
+  try {
+    await app.ready();
+    const path = "/api/updates";
+    expect(app.swagger().paths?.[path]).toMatchObject({
+      get: expect.anything(),
+      post: expect.anything(),
+    });
+    for (const method of ["GET", "POST"] as const) {
+      const r = await app.inject({
+        method,
+        url: path,
+        headers: { host: "127.0.0.1:4100", "x-casru": "1" },
+      });
+      expect(r.statusCode).toBe(401);
+    }
+    expect(
+      (await app.inject({ method: "POST", url: path, headers: { host: "127.0.0.1:4100" } }))
+        .statusCode,
+    ).toBe(403);
+  } finally {
+    await app.close();
+  }
+});

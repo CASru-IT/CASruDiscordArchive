@@ -71,6 +71,9 @@ Then("画像が表示され、ほかのファイルは受け取れて、失敗�
   await cover.click();
   await expect(spoiler).toHaveCSS("filter", "none");
   await expect(cover).toHaveCount(0);
+  await expect(spoiler.locator("..")).toHaveCSS("pointer-events", "auto");
+  await spoiler.click();
+  await expect(page.getByRole("dialog", { name: "SPOILER_end.png" })).toBeVisible();
 });
 
 Then("画像がまだない間は名前を表示し、次の反映で画像に変わる", async ({ page }) => {

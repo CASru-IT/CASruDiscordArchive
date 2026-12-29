@@ -22,7 +22,7 @@ it("階層選択をAPIに送りZIPを順次保存し欠損情報は未確認と�
     expect.objectContaining({
       method: "POST",
       signal,
-      headers: { "content-type": "application/json", "x-casru": "1" },
+      headers: { "content-type": "application/json", "x-casru-export": "1", "x-casru": "1" },
       body: JSON.stringify({ mode: "hierarchy", selection: [{ guildId: "g", nodeId: "c" }] }),
     }),
   );

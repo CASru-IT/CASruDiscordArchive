@@ -36,7 +36,7 @@ const guilds = async () => [
   },
 ];
 const vector = { kind: "image", text: "海", limit: 21 };
-const headers = { host: "127.0.0.1:8123", "x-casru": "1" };
+const headers = { "x-casru-export": "1", host: "127.0.0.1:8123", "x-casru": "1" };
 const cookies = { casru_session_8123: "synthetic" };
 
 it("同じ投稿の画像を別々に数え、全ページの順で再検索しZIPに投稿を一度だけ入れる", async () => {

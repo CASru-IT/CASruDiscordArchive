@@ -171,7 +171,7 @@ try {
   assert.ok(cookie);
   const res = await fetch("http://127.0.0.1:3000/api/exports", {
     method: "POST",
-    headers: { "content-type": "application/json", "x-casru": "1", cookie },
+    headers: { "x-casru-export": "1", "content-type": "application/json", "x-casru": "1", cookie },
     body: JSON.stringify({
       mode: "hierarchy",
       selection: [{ guildId, nodeId: channelId }],
@@ -259,7 +259,12 @@ try {
   try {
     const liveResponse = fetch("http://127.0.0.1:3000/api/exports", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-casru": "1", cookie },
+      headers: {
+        "x-casru-export": "1",
+        "content-type": "application/json",
+        "x-casru": "1",
+        cookie,
+      },
       body: JSON.stringify({
         mode: "hierarchy",
         selection: [{ guildId, nodeId: channelId }],

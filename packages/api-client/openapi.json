@@ -6934,6 +6934,17 @@
             "in": "header",
             "name": "x-casru",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "in": "header",
+            "name": "x-casru-export",
+            "required": true
           }
         ],
         "responses": {

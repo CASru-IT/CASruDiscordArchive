@@ -591,7 +591,7 @@ try {
   assert.ok(!expected.includes("97993"), "古い索引の再取得禁止済み投稿を除くこと");
   const response = await fetch("http://127.0.0.1:3000/api/exports", {
     method: "POST",
-    headers: { "content-type": "application/json", "x-casru": "1", cookie },
+    headers: { "x-casru-export": "1", "content-type": "application/json", "x-casru": "1", cookie },
     body: JSON.stringify({ mode: "search", ...scope, condition }),
   });
   assert.equal(response.status, 200);
@@ -627,7 +627,7 @@ try {
     });
     const zipResponse: Response = await fetch("http://127.0.0.1:3000/api/exports", {
       method: "POST",
-      headers,
+      headers: { ...headers, "x-casru-export": "1" },
       body: JSON.stringify({ mode: "search", ...testScope, condition: testCondition }),
     });
     assert.equal(listResponse.status, 422);
@@ -649,7 +649,7 @@ try {
   );
   const inflectedExport = await fetch("http://127.0.0.1:3000/api/exports", {
     method: "POST",
-    headers: { "content-type": "application/json", "x-casru": "1", cookie },
+    headers: { "x-casru-export": "1", "content-type": "application/json", "x-casru": "1", cookie },
     body: JSON.stringify({ mode: "search", ...scope, condition: inflected }),
   });
   assert.equal(inflectedExport.status, 200);
@@ -675,7 +675,12 @@ try {
     const result = (await searchResponse.json()) as { hits: { id: string }[] };
     const exportResponse: Response = await fetch("http://127.0.0.1:3000/api/exports", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-casru": "1", cookie },
+      headers: {
+        "x-casru-export": "1",
+        "content-type": "application/json",
+        "x-casru": "1",
+        cookie,
+      },
       body: JSON.stringify({
         mode: "search",
         ...historyScope,
@@ -716,7 +721,7 @@ try {
   assert.deepEqual(splitHits.hits, []);
   const splitExport = await fetch("http://127.0.0.1:3000/api/exports", {
     method: "POST",
-    headers: { "content-type": "application/json", "x-casru": "1", cookie },
+    headers: { "x-casru-export": "1", "content-type": "application/json", "x-casru": "1", cookie },
     body: JSON.stringify({
       mode: "search",
       ...historyScope,
@@ -770,7 +775,12 @@ try {
     } while (next !== null);
     const output: Response = await fetch("http://127.0.0.1:3000/api/exports", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-casru": "1", cookie },
+      headers: {
+        "x-casru-export": "1",
+        "content-type": "application/json",
+        "x-casru": "1",
+        cookie,
+      },
       body: JSON.stringify({
         mode: "search",
         ...caseScope,
@@ -906,6 +916,7 @@ try {
       method: "POST",
       signal: controller.signal,
       headers: {
+        "x-casru-export": "1",
         "content-type": "application/json",
         "x-casru": "1",
         cookie: `casru_session_${controlledPort}=${token}`,
@@ -952,6 +963,7 @@ try {
       method: "POST",
       signal: controller.signal,
       headers: {
+        "x-casru-export": "1",
         "content-type": "application/json",
         "x-casru": "1",
         cookie: `casru_session_${controlledPort}=${token}`,
@@ -1024,6 +1036,7 @@ try {
         method: "POST",
         signal: controller.signal,
         headers: {
+          "x-casru-export": "1",
           "content-type": "application/json",
           "x-casru": "1",
           cookie: `casru_session_${new URL(regexEndpoint).port}=${token}`,
@@ -1190,6 +1203,7 @@ try {
         method: "POST",
         signal: disconnect.signal,
         headers: {
+          "x-casru-export": "1",
           "content-type": "application/json",
           "x-casru": "1",
           cookie: `casru_session_${httpPort}=${token}`,

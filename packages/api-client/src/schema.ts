@@ -3439,6 +3439,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-casru": "1";
+                    "x-casru-export": "1";
                 };
                 path?: never;
                 cookie?: never;

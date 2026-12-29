@@ -255,10 +255,15 @@ export function completionAt(input: string, caret = input.length) {
   }
   return { start, end: input.length, fragment: input.slice(start, caret) };
 }
-export function hasMethod(input: string) {
+export function searchSettings(input: string) {
+  const used = new Set<string>();
   try {
-    return tokensOf(input).some((t) => /^(semantic|image):/i.test(t));
+    for (const token of tokensOf(input)) {
+      const key = /^(semantic|image|limit|sort|history|threads):/i.exec(token)?.[0];
+      if (key) used.add(key.toLowerCase());
+    }
   } catch {
-    return false;
+    // Keep offering completions while another quoted term is unfinished.
   }
+  return used;
 }

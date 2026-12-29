@@ -4,8 +4,10 @@ import {
   ArrowRight,
   AtSign,
   Hash,
+  ImageIcon,
   ListFilter,
   Search as Magnifier,
+  MessagesSquare,
   X,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -107,6 +109,7 @@ export function Search({
       selection: NonNullable<typeof view.draft.roots>;
       includeThreads: boolean;
     };
+    if (!scope.selection.length) return;
     const timer = window.setTimeout(() => {
       void searchAuthors(scope.selection, scope.includeThreads, match[1] ?? "", controller.signal)
         .then((authors) => {
@@ -216,15 +219,19 @@ export function Search({
       }
       refresh();
     });
+  const moved = useRef(false);
   const suggest = (field: HTMLInputElement) => {
     const pos = field.selectionStart ?? field.value.length;
+    moved.current = false;
     setCursor(pos);
     nav.openCandidates(field.value, pos);
     refresh();
   };
-  const completeCandidate = () => {
-    const pos = nav.selectCandidate();
+  const completeCandidate = (index?: number) => {
+    const pos = nav.selectCandidate(index);
     const next = nav.snapshot().draft.query;
+    moved.current = false;
+    if (pos && next[pos - 1] === ":") nav.openCandidates(next, pos);
     refresh();
     const field = searchInput.current;
     field?.focus({ preventScroll: true });
@@ -241,6 +248,15 @@ export function Search({
         .getElementById("search-candidate-" + view.candidates.activeIndex)
         ?.scrollIntoView({ block: "nearest" });
   }, [showingCandidates, view.candidates.activeIndex]);
+  const enterCompletes = () => {
+    if (moved.current) return true;
+    const { fragment } = completionAt(input, cursor);
+    const item = view.candidates.items[view.candidates.activeIndex];
+    if (!fragment || !item) return false;
+    if (item.kind === "filter")
+      return /^[a-z]/i.test(fragment) && item.label.toLowerCase() !== fragment.toLowerCase();
+    return item.kind === "author" || /^in:/i.test(fragment);
+  };
   const canReturn = view.canReturn && view.mode === "conversation";
   return (
     <div className="search-panel">
@@ -255,10 +271,15 @@ export function Search({
           ref={searchInput}
           label="投稿を検索"
           aria-description={`検索範囲 ${activeRoots.length}件 ${activeRoots.map((r) => (r.nodeId ? (describePlace(guilds, r.guildId, r.nodeId)?.breadcrumb ?? r.nodeId) : guilds.find((g) => g.id === r.guildId)?.name)).join("、")}`}
-          placeholder="投稿を検索"
+          placeholder="投稿を検索　Ctrl + Space で候補"
+          aria-autocomplete="list"
+          onBlur={() => {
+            nav.closeCandidates();
+            refresh();
+          }}
           autoComplete="off"
           reserveHint
-          error={view.validationError ?? ""}
+          error={showingCandidates ? "" : (view.validationError ?? "")}
           value={view.draft.query}
           role="combobox"
           aria-expanded={showingCandidates}
@@ -282,6 +303,21 @@ export function Search({
           }}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return;
+            const field = e.currentTarget;
+            const pos = field.selectionStart;
+            if (
+              pos !== null &&
+              pos === field.selectionEnd &&
+              input[pos] === '"' &&
+              (e.key === '"' || (e.key === "Tab" && !e.shiftKey)) &&
+              /^(semantic|image):"/i.test(completionAt(input, pos).fragment) &&
+              !input.slice(0, pos).endsWith("\\")
+            ) {
+              e.preventDefault();
+              field.setSelectionRange(pos + 1, pos + 1);
+              suggest(field);
+              return;
+            }
             if (
               (e.key === "ArrowDown" && !showingCandidates) ||
               (e.ctrlKey && e.code === "Space")
@@ -292,10 +328,11 @@ export function Search({
             }
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault();
+              moved.current = true;
               nav.moveCandidate(e.key === "ArrowDown" ? 1 : -1);
               refresh();
             } else if (
-              (e.key === "Enter" || (e.key === "Tab" && !e.shiftKey)) &&
+              ((e.key === "Enter" && enterCompletes()) || (e.key === "Tab" && !e.shiftKey)) &&
               view.candidates.open &&
               view.candidates.items.length > 0
             ) {
@@ -345,13 +382,18 @@ export function Search({
               >
                 <button
                   type="button"
-                  onClick={() => {
-                    while (nav.snapshot().candidates.activeIndex !== i) nav.moveCandidate(1);
-                    completeCandidate();
-                  }}
+                  tabIndex={-1}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => completeCandidate(i)}
                 >
                   {item.kind === "filter" ? (
-                    <ListFilter size={15} />
+                    item.label === "semantic:" ? (
+                      <MessagesSquare size={15} />
+                    ) : item.label === "image:" ? (
+                      <ImageIcon size={15} />
+                    ) : (
+                      <ListFilter size={15} />
+                    )
                   ) : item.kind === "author" ? (
                     <AtSign size={15} />
                   ) : (
@@ -366,6 +408,17 @@ export function Search({
               <CrossfadeText>{candidateError}</CrossfadeText>
             </p>
           </SmoothHeight>
+          <div className="candidate-help" aria-hidden="true">
+            <span>
+              <kbd>↑</kbd> <kbd>↓</kbd> 移動
+            </span>
+            <span>
+              <kbd>Tab</kbd> 補完
+            </span>
+            <span>
+              <kbd>Esc</kbd> 閉じる
+            </span>
+          </div>
         </div>
       </form>
       <div className="search-tools">

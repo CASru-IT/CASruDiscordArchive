@@ -139,7 +139,7 @@
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  width: max(100%, 350px);
+  width: min(calc(100vw - 36px), max(100%, 440px));
   background: #121214;
   border: 1px solid #323236;
   border-radius: 10px;
@@ -196,9 +196,32 @@
 .search-candidates button:hover {
   background: #ffffff09;
 }
+.search-candidates button > svg {
+  flex: none;
+  color: #a9afbd;
+}
 .search-candidates button > span {
+  flex-shrink: 0;
+  max-width: 64%;
   color: #eee;
   font-weight: 500;
+}
+.candidate-help {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 9px 5px;
+  border-top: 1px solid #ffffff14;
+  color: #b4b4bc;
+  font-size: var(--caption-size);
+}
+.candidate-help kbd {
+  font: inherit;
+  border-radius: 4px;
+  padding: 1px 5px;
+  color: #dedee5;
+  background: #ffffff0d;
+  border: 1px solid #ffffff1c;
 }
 .search-candidates small {
   color: #abaeb7;

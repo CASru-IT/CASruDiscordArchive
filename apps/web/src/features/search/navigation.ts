@@ -1,5 +1,5 @@
 import { searchScope } from "../../../../../packages/scope/src/index.js";
-import { completionAt, hasMethod, parseSearchInput } from "./query.js";
+import { completionAt, parseSearchInput, searchSettings } from "./query.js";
 import { scopeToken, textRoots } from "./scope.js";
 import type {
   Candidate,
@@ -44,15 +44,15 @@ const methods = [
 ] as const;
 const options = [
   ["limit:", "上位の件数（1〜100）"],
-  ["sort:relevance", "関連度順"],
-  ["sort:newest", "新しい順"],
-  ["sort:oldest", "古い順"],
+  ["sort:relevance", "並び順・関連度順"],
+  ["sort:newest", "並び順・新しい順"],
+  ["sort:oldest", "並び順・古い順"],
 ] as const;
 const filters = [
-  ["in:", "検索範囲・サーバー・チャンネル・スレッド"],
-  ["from:", "投稿者"],
-  ["after:", "開始日時"],
-  ["before:", "終了日時"],
+  ["in:", "場所・検索範囲・サーバー・チャンネル・スレッド"],
+  ["from:", "投稿者・送信者"],
+  ["after:", "期間の開始日付"],
+  ["before:", "期間の終了日付"],
   ["has:attachment", "添付あり"],
   ["ext:", "添付の拡張子"],
   ["file:", "添付ファイル名"],
@@ -82,9 +82,28 @@ const values = [
   ["threads:true", "スレッドを含める"],
   ["history:false", "最新版のみ"],
 ] as const;
+function dateChoices(fragment: string) {
+  const field = /^(after|before):/i.exec(fragment)?.[0].toLowerCase();
+  if (!field) return [];
+  const now = new Date();
+  const midnight = (day: number) => new Date(now.getFullYear(), now.getMonth(), day).toISOString();
+  const day = now.getDate();
+  const choices = new Map<string, string>();
+  for (const [offset, label] of [
+    [day, "今日"],
+    [day - 1, "昨日"],
+    [day - 7, "7日前"],
+    [1, "今月初日"],
+    [day - 30, "30日前"],
+  ] as const) {
+    const key = field + midnight(offset);
+    if (!choices.has(key)) choices.set(key, label + " 0時（現地時間）");
+  }
+  return [...choices.entries()];
+}
 export function suggestCandidates(guilds: SearchGuild[], input: string): Candidate[] {
   return guilds.flatMap((g) => {
-    const guild: Candidate[] = g.name.includes(input)
+    const guild: Candidate[] = g.name.toLowerCase().includes(input.toLowerCase())
       ? [
           {
             kind: "place",
@@ -97,7 +116,11 @@ export function suggestCandidates(guilds: SearchGuild[], input: string): Candida
         ]
       : [];
     const nodes: Candidate[] = g.nodes
-      .filter((n) => n.name.includes(input))
+      .filter((n) =>
+        (input.includes("/") ? g.name + "/" + n.name : n.name)
+          .toLowerCase()
+          .includes(input.toLowerCase()),
+      )
       .map((n) => {
         const parent = g.nodes.find((p) => p.id === n.parentId);
         const category =
@@ -156,7 +179,8 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
       if (patch.roots === undefined && patch.query !== previous) {
         try {
           const roots = textRoots(guilds, patch.query, current.guildId);
-          if (roots || /\bin:/i.test(previous)) state.draft.roots = roots;
+          if (roots || state.draft.roots?.length === 0 || /\bin:/i.test(previous))
+            state.draft.roots = roots;
         } catch (error) {
           state.draft.roots = [];
           state.validationError = error instanceof Error ? error.message : "範囲を確認してください";
@@ -268,12 +292,19 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
       range = completionAt(input, caret);
       const { start, end, fragment } = range;
       const prefix = input.slice(0, start);
-      const vector = hasMethod(prefix + input.slice(end));
+      const used = searchSettings(prefix + input.slice(end));
+      const vector = used.has("image:") || used.has("semantic:");
       const scope = /^in:/i.test(fragment);
       const needle = fragment.toLowerCase();
-      const choices = [...(vector ? options : methods), ...filters, ...values];
+      const choices = [
+        ...(vector ? options : methods),
+        ...filters,
+        ...values,
+        ...dateChoices(fragment),
+      ];
       const filterItems = choices
         .filter(([key, description]) => {
+          if (used.has(key.split(":")[0] + ":")) return false;
           if (vector && key.startsWith("history:")) return false;
           if (
             values.some(([v]) => v === key) &&
@@ -322,8 +353,8 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
       const c = state.candidates;
       if (c.items.length) c.activeIndex = (c.activeIndex + delta + c.items.length) % c.items.length;
     },
-    selectCandidate: () => {
-      const c = state.candidates.items[state.candidates.activeIndex];
+    selectCandidate: (index = state.candidates.activeIndex) => {
+      const c = state.candidates.items[index];
       const { start, end, fragment } = range;
       const prefix = state.draft.query.slice(0, start);
       const suffix = state.draft.query.slice(end);

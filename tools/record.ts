@@ -132,13 +132,16 @@ export function fetchRecords(
   repository: string,
   sha: string,
   dir: string,
+  validatedRun?: number,
 ): Records | undefined {
   try {
     // What an earlier run left must not stand in for this one.
     rmSync(dir, { recursive: true, force: true });
     const runs = `repos/${repository}/actions/workflows/pr.yml/runs`;
     const query = `?event=push&branch=main&status=success&head_sha=${sha}`;
-    const [found] = JSON.parse(run("gh", "api", runs + query)).workflow_runs;
+    const found = validatedRun
+      ? { id: validatedRun }
+      : JSON.parse(run("gh", "api", runs + query)).workflow_runs[0];
     if (!found) throw Error("比較元の成功した main の実行がありません");
     const id = String(found.id);
     run("gh", "run", "download", id, "-R", repository, "-n", "scenario-records", "-D", dir);

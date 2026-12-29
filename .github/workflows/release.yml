@@ -26,8 +26,18 @@ jobs:
       - run: node tools/release.ts verify
         env:
           GH_TOKEN: ${{ github.token }}
-  publish:
+  validation:
     needs: verify
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      issues: read
+      pull-requests: read
+    uses: ./.github/workflows/pr.yml
+  publish:
+    needs: validation
+    if: needs.validation.outputs.tested == github.sha
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -52,6 +62,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       - run: node tools/release.ts publish
         env:
+          TESTED_SHA: ${{ needs.validation.outputs.tested }}
           GH_TOKEN: ${{ github.token }}
       - if: always()
         run: docker logout ghcr.io

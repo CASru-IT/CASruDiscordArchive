@@ -19,7 +19,7 @@ export type Plan = {
   coverage: boolean;
 };
 
-const documents =
+export const documents =
   /^(README\.md|CLAUDE\.md|docs\/.+\.md|(?:apps\/web\/|features\/)?AGENTS\.md|\.agents\/skills\/casru-(?:development|preview)\/SKILL\.md|\.github\/(?:pull_request_template\.md|ISSUE_TEMPLATE\/[\w.-]+))$/;
 // Read only by the common check or by a developer's own tools.
 const commonOnly =

@@ -41,7 +41,7 @@ export function suite(name: string | undefined) {
   };
 }
 
-export type Selection = "all" | "docs" | "same" | Plan;
+export type Selection = "all" | "docs" | "direct" | "same" | Plan;
 /** Playwright file filters for one runner. A narrowed scope with none needs no runner. */
 export function targets(scope: Scope, name: string | undefined) {
   const [shard] = suite(name).shard;
@@ -68,7 +68,7 @@ export function work(selection: Selection, name: string | undefined) {
   };
 }
 export function planned(selection: Selection) {
-  if (selection === "docs" || selection === "same") return [];
+  if (selection === "docs" || selection === "direct" || selection === "same") return [];
   const all = selection === "all";
   const ui = ["ui-1/3", "ui-2/3", "ui-3/3"];
   const integration = ["integration-1/2", "integration-2/2"];
@@ -82,6 +82,17 @@ export function planned(selection: Selection) {
 /** The scenario record only means something when every scenario reaches the changed server code. */
 export function measured(selection: Selection) {
   return selection === "all" || (typeof selection === "object" && selection.coverage);
+}
+export function recording(selection: Selection, event?: string, ref?: string) {
+  const pull = event === "pull_request";
+  const records =
+    (pull || (event === "push" && ref === "branch")) &&
+    (selection === "all" ||
+      (typeof selection === "object" &&
+        selection.coverage &&
+        selection.ui === "all" &&
+        selection.integration === "all"));
+  return { records, coverage: records || (pull && measured(selection)) };
 }
 export function complete(selection: Selection, jobs: unknown[]) {
   const expected = planned(selection).map((s) => `validate (${s})`);
@@ -118,6 +129,13 @@ function isPlan(value: unknown): value is Plan {
 }
 export function parseSelection(raw: string): Selection {
   const value = JSON.parse(raw);
-  if (value === "all" || value === "docs" || value === "same" || isPlan(value)) return value;
+  if (
+    value === "all" ||
+    value === "docs" ||
+    value === "direct" ||
+    value === "same" ||
+    isPlan(value)
+  )
+    return value;
   throw Error("検査計画が不正です");
 }

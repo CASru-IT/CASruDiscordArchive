@@ -51,18 +51,20 @@ Then("計画した検査の失敗、中断、スキップを成功扱いにし�
     SELECTION = '"all"',
     PLAN = "success",
     GITHUB_EVENT_NAME = "pull_request",
+    GITHUB_REF = "refs/pull/1/merge",
   ) {
     return () =>
       execFileSync("bash", ["-ec", step.run], {
-        env: { RESULT, SELECTION, PLAN, GITHUB_EVENT_NAME },
+        env: { RESULT, SELECTION, PLAN, GITHUB_EVENT_NAME, GITHUB_REF },
       });
   }
   expect(run("success")).not.toThrow();
   expect(run("success", "")).toThrow();
-  for (const kind of ['"docs"', '"same"']) {
+  for (const kind of ['"docs"', '"same"', '"direct"']) {
     expect(run("skipped", kind)).not.toThrow();
     expect(run("skipped", kind, "failure")).toThrow();
-    expect(run("skipped", kind, "success", "push")).toThrow();
+    expect(run("skipped", kind, "success", "push", "refs/tags/v1.2.3")).toThrow();
+    expect(run("skipped", kind, "success", "push", "refs/heads/main")).not.toThrow();
     for (const result of ["failure", "cancelled"]) expect(run(result, kind)).toThrow();
   }
   for (const state of ["failure", "cancelled", "skipped"]) expect(run(state)).toThrow();

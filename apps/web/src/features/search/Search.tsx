@@ -10,12 +10,12 @@ import {
   MessagesSquare,
   X,
 } from "lucide-react";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api } from "../../client";
 import { CrossfadeText } from "../../components/CrossfadeText";
 import { PageEdge } from "../../components/PageEdge";
 import { SmoothHeight } from "../../components/SmoothHeight";
-import { switchView } from "../../components/switchView";
+import { stopSwitch, switchView } from "../../components/switchView";
 import { TextField } from "../../components/TextField";
 import { Content } from "../Content";
 import { useExport } from "../export/ExportContext";
@@ -24,6 +24,24 @@ import { buildSearchCriteria, searchAuthors, searchGateway } from "./gateway";
 import { createSearchNavigation, describePlace } from "./navigation";
 import { completionAt, parseSearchInput, searchIncludesThreads } from "./query";
 import "./Search.css";
+
+const SearchContent = memo(Content);
+const ResultImage = memo(function ResultImage({ src, name }: { src: string; name: string }) {
+  const [loaded, setLoaded] = useState(false);
+  return (
+    <span className="media">
+      <img
+        loading="lazy"
+        decoding="async"
+        src={src}
+        alt={name}
+        data-loaded={loaded}
+        onLoad={() => setLoaded(true)}
+        onError={() => setLoaded(false)}
+      />
+    </span>
+  );
+});
 
 type Props = {
   guilds: Guild[];
@@ -58,6 +76,12 @@ export function Search({
   );
   const [view, setView] = useState(nav.snapshot);
   const [candidateError, setCandidateError] = useState("");
+  const [loadingAuthors, setLoadingAuthors] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const awaitingFirst =
+    opening && view.loading && view.result.kind === "idle" && view.mode === "results";
+  const visible = view.mode === "results" && !awaitingFirst;
+  const authorScope = useRef("");
   const list = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const [cursor, setCursor] = useState(0);
@@ -86,18 +110,24 @@ export function Search({
     const input = view.draft.query;
     const match = /^from:(.*)$/i.exec(completionAt(input, cursor).fragment);
     if (!view.candidates.open || !match) {
+      authorScope.current = "";
+      setLoadingAuthors(false);
       setCandidateError("");
       return;
     }
     const controller = new AbortController();
-    nav.setAuthors([]);
-    nav.openCandidates(input, cursor);
-    setView(nav.snapshot());
+    if (authorScope.current !== scopeKey) {
+      nav.setAuthors([]);
+      nav.openCandidates(input, cursor);
+      setView(nav.snapshot());
+      authorScope.current = scopeKey;
+    }
     setCandidateError("");
     const scope = JSON.parse(scopeKey) as {
       selection: NonNullable<typeof view.draft.roots>;
       includeThreads: boolean;
     };
+    setLoadingAuthors(!!scope.selection.length);
     if (!scope.selection.length) return;
     const timer = window.setTimeout(() => {
       void searchAuthors(scope.selection, scope.includeThreads, match[1] ?? "", controller.signal)
@@ -105,12 +135,17 @@ export function Search({
           if (controller.signal.aborted) return;
           const current = nav.snapshot();
           if (!current.candidates.open || current.draft.query !== input) return;
+          setLoadingAuthors(false);
           nav.setAuthors(authors);
           nav.openCandidates(input, cursor);
           setView(nav.snapshot());
         })
         .catch((error: unknown) => {
           if (controller.signal.aborted) return;
+          setLoadingAuthors(false);
+          nav.setAuthors([]);
+          nav.openCandidates(input, cursor);
+          setView(nav.snapshot());
           if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
             nav.invalidateSession();
             onUnauthorized();
@@ -127,17 +162,25 @@ export function Search({
   useEffect(() => () => nav.invalidateSession(), [nav]);
   useLayoutEffect(() => {
     if (removedId) {
+      stopSwitch();
       nav.removeMessage(removedId.id);
       setView(nav.snapshot());
     }
   }, [nav, removedId]);
-  const run = async () => {
+  const run = () => {
     pendingRestore.current = null;
     exporter.clearSearch();
+    const first = view.mode !== "results" || awaitingFirst;
+    setOpening(first);
     const task = nav.submit();
-    refresh();
-    await task;
-    refresh();
+    // Superseding the visual transition must never discard a completed search.
+    void task.then(refresh);
+    const show = () => {
+      if (list.current) list.current.scrollTop = 0;
+      refresh();
+    };
+    if (!first) switchView("results", show);
+    else show();
   };
   useLayoutEffect(() => {
     const position = pendingRestore.current;
@@ -160,7 +203,7 @@ export function Search({
       setView(nav.snapshot());
     });
   const searchStatus =
-    view.loading && view.result.kind !== "ok"
+    view.loading && view.result.kind !== "ok" && !awaitingFirst
       ? "検索中…"
       : view.result.kind === "ok"
         ? view.result.indexLag
@@ -183,7 +226,23 @@ export function Search({
     else refresh();
   };
   const showingCandidates =
-    view.candidates.open && (view.candidates.items.length > 0 || !!candidateError);
+    view.candidates.open &&
+    (view.candidates.items.length > 0 || loadingAuthors || !!candidateError);
+  const [lastFilters, setLastFilters] = useState<typeof view.candidates.items>([]);
+  const items = view.candidates.items;
+  if (
+    showingCandidates &&
+    items.length &&
+    items !== lastFilters &&
+    items.every((item) => item.kind === "filter")
+  )
+    setLastFilters(items);
+  if (
+    lastFilters.length &&
+    showingCandidates &&
+    (!items.length || items.some((item) => item.kind !== "filter"))
+  )
+    setLastFilters([]);
   const canClear = !!view.draft.query || !!view.draft.roots || view.canReturn;
   const submitted = view.exportScope?.draft.query;
   const parsed = submitted && parseSearchInput(submitted);
@@ -194,7 +253,10 @@ export function Search({
       ? `${view.result.hits.length}件${view.result.nextCursor || view.result.indexLag ? "を表示" : ""}`
       : "";
   const input = view.draft.query;
-  const channels = new Map(guilds.flatMap((g) => g.nodes.map((n) => [n.id, n.name] as const)));
+  const channels = useMemo(
+    () => new Map(guilds.flatMap((g) => g.nodes.map((n) => [n.id, n.name] as const))),
+    [guilds],
+  );
   const visit = (hit: { id: string; guildId: string }, memberId?: string) =>
     switchView(hit.guildId === guild.id ? "channel" : "server", () => {
       memberFocus.current = memberId;
@@ -255,7 +317,7 @@ export function Search({
         onSubmit={(e) => {
           e.preventDefault();
           nav.closeCandidates();
-          void run();
+          run();
         }}
       >
         <TextField
@@ -349,6 +411,11 @@ export function Search({
         >
           <X size={14} />
         </button>
+        {awaitingFirst && (
+          <span className="search-progress" role="status">
+            <span className="sr-only">検索中…</span>
+          </span>
+        )}
         <button type="submit" aria-label="検索" title="検索">
           <Magnifier size={16} />
         </button>
@@ -357,12 +424,16 @@ export function Search({
           role="listbox"
           aria-label="検索候補"
           className="search-candidates"
+          onTransitionEnd={(e) => {
+            if (e.target === e.currentTarget && !showingCandidates && lastFilters.length)
+              setLastFilters([]);
+          }}
           data-open={showingCandidates}
           inert={!showingCandidates}
           aria-hidden={!showingCandidates}
         >
           <SmoothHeight>
-            {view.candidates.items.map((item, i) => (
+            {(!showingCandidates && !items.length ? lastFilters : items).map((item, i) => (
               <div
                 key={item.key}
                 id={`search-candidate-${i}`}
@@ -395,6 +466,12 @@ export function Search({
                 </button>
               </div>
             ))}
+            {loadingAuthors && !view.candidates.items.length && (
+              <p className="candidate-wait enter" role="status">
+                <AtSign size={15} />
+                投稿者を検索中…
+              </p>
+            )}
             <p role="status">
               <CrossfadeText>{candidateError}</CrossfadeText>
             </p>
@@ -432,19 +509,23 @@ export function Search({
         ref={list}
         tabIndex={-1}
         aria-label="検索結果"
-        data-open={view.mode === "results"}
-        inert={view.mode !== "results"}
-        aria-hidden={view.mode !== "results"}
+        data-search-pending={view.loading && view.result.kind === "idle"}
+        data-open={visible}
+        data-opening={opening}
+        onTransitionEnd={(e) => {
+          if (e.currentTarget === e.target && e.propertyName === "opacity" && visible)
+            setOpening(false);
+        }}
+        inert={!visible}
+        aria-hidden={!visible}
       >
         <div className="results-title">
-          <h3>
-            検索結果 <CrossfadeText>{count}</CrossfadeText>
-          </h3>
-          {view.result.kind === "ok" && !view.loading && view.exportScope && (
+          <h3>検索結果 {count && <CrossfadeText>{count}</CrossfadeText>}</h3>
+          {view.result.kind === "ok" && view.exportScope && (
             <button
               type="button"
               className="export-results"
-              disabled={exporter.snapshot().pending}
+              disabled={view.loading || exporter.snapshot().pending}
               onClick={() => {
                 const scope = view.exportScope;
                 if (!scope || view.result.kind !== "ok") return;
@@ -490,11 +571,7 @@ export function Search({
               const members = group?.members ?? [hit];
               const last = previous?.group?.members.at(-1) ?? previous;
               return (
-                <div
-                  key={hit.id}
-                  data-result={group ? hit.id : undefined}
-                  className="result-run enter"
-                >
+                <div key={hit.id} data-result={group ? hit.id : undefined} className="result-run">
                   {members.map((member, i) => {
                     const before = i === 0 ? last : members[i - 1];
                     const changedPlace =
@@ -546,7 +623,7 @@ export function Search({
                             </span>
                             {member.snippet && (
                               <span className="hit-snippet">
-                                <Content
+                                <SearchContent
                                   text={member.snippet}
                                   channels={channels}
                                   searchTerm={term}
@@ -559,18 +636,15 @@ export function Search({
                                   <span className="result-file" key={file.id} data-file={file.id}>
                                     {!file.name.startsWith("SPOILER_") &&
                                       /\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(file.name) && (
-                                        <span className="media">
-                                          <img
-                                            loading="lazy"
-                                            src={api.attachment(
-                                              member.guildId,
-                                              member.channelId,
-                                              member.id,
-                                              file.id,
-                                            )}
-                                            alt={file.name}
-                                          />
-                                        </span>
+                                        <ResultImage
+                                          src={api.attachment(
+                                            member.guildId,
+                                            member.channelId,
+                                            member.id,
+                                            file.id,
+                                          )}
+                                          name={file.name}
+                                        />
                                       )}
                                     <small>{file.name}</small>
                                   </span>

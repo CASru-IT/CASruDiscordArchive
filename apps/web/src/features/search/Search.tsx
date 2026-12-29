@@ -17,6 +17,7 @@ import { PageEdge } from "../../components/PageEdge";
 import { SmoothHeight } from "../../components/SmoothHeight";
 import { stopSwitch, switchView } from "../../components/switchView";
 import { TextField } from "../../components/TextField";
+import { AttachmentImage } from "../Attachments";
 import { Content } from "../Content";
 import { useExport } from "../export/ExportContext";
 import { Avatar, PostIdentity } from "../PostIdentity";
@@ -26,23 +27,6 @@ import { completionAt, parseSearchInput, searchIncludesThreads } from "./query";
 import "./Search.css";
 
 const SearchContent = memo(Content);
-const ResultImage = memo(function ResultImage({ src, name }: { src: string; name: string }) {
-  const [loaded, setLoaded] = useState(false);
-  return (
-    <span className="media">
-      <img
-        loading="lazy"
-        decoding="async"
-        src={src}
-        alt={name}
-        data-loaded={loaded}
-        onLoad={() => setLoaded(true)}
-        onError={() => setLoaded(false)}
-      />
-    </span>
-  );
-});
-
 type Props = {
   guilds: Guild[];
   guild: Guild;
@@ -636,15 +620,17 @@ export function Search({
                                   <span className="result-file" key={file.id} data-file={file.id}>
                                     {!file.name.startsWith("SPOILER_") &&
                                       /\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(file.name) && (
-                                        <ResultImage
-                                          src={api.attachment(
-                                            member.guildId,
-                                            member.channelId,
-                                            member.id,
-                                            file.id,
-                                          )}
-                                          name={file.name}
-                                        />
+                                        <span className="media">
+                                          <AttachmentImage
+                                            src={api.attachment(
+                                              member.guildId,
+                                              member.channelId,
+                                              member.id,
+                                              file.id,
+                                            )}
+                                            name={file.name}
+                                          />
+                                        </span>
                                       )}
                                     <small>{file.name}</small>
                                   </span>

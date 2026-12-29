@@ -1,6 +1,6 @@
 import type { Message } from "@casru/api-client";
 import { Paperclip } from "lucide-react";
-import { useState } from "react";
+import { memo, useState } from "react";
 import { api } from "../client";
 import { fileStates } from "./MessageHistory";
 
@@ -67,6 +67,33 @@ export function Attachments({ guild, channel, post, files }: Props) {
   );
 }
 
+export const AttachmentImage = memo(function AttachmentImage({
+  src,
+  name,
+}: {
+  src: string;
+  name: string;
+}) {
+  return (
+    <img
+      key={src}
+      src={src}
+      loading="lazy"
+      decoding="async"
+      alt={name}
+      onLoad={async (e) => {
+        const image = e.currentTarget;
+        try {
+          await image.decode();
+        } catch {
+          if (!image.naturalWidth) return;
+        }
+        if (image.isConnected) image.dataset.loaded = "true";
+      }}
+    />
+  );
+});
+
 type MediaProps = {
   kind: "image" | "video" | "audio";
   source: string;
@@ -77,7 +104,7 @@ type MediaProps = {
 // Covered media shows nothing that can be followed or played.
 function Media({ kind, source, name, covered }: MediaProps) {
   if (kind === "image") {
-    const image = <img src={source} alt={name} loading="lazy" />;
+    const image = <AttachmentImage src={source} name={name} />;
     return covered ? (
       <span className="media">{image}</span>
     ) : (

@@ -89,7 +89,8 @@ export function switchView(kind: "server" | "channel" | "search" | "results", up
         const effect = animation.effect;
         if (!(effect instanceof KeyframeEffect) || effect.getComputedTiming().endTime === Infinity)
           continue;
-        if (effect.target?.matches(".tab-page, .management-pane")) continue;
+        if (effect.target?.matches(".tab-page, .management-pane, .attachments .media img"))
+          continue;
         animation.finish();
       }
     }

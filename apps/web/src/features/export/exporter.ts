@@ -92,9 +92,12 @@ export const createExporter: ExporterModule["createExporter"] = ({
       places: places.map((place) => ({ ...place, label: label(place, all) })),
       problem,
       caution:
-        source === "search" && search?.indexPending
-          ? "索引の反映待ちのため検索に出ない投稿があります"
-          : null,
+        source === "search" && search?.vector
+          ? (search.indexPending ? "反映待ちがあります。" : "") +
+            "同じ条件で再検索し、結果に含まれる投稿の全版とすべての保存済み添付を書き出します。"
+          : source === "search" && search?.indexPending
+            ? "索引の反映待ちのため検索に出ない投稿があります"
+            : null,
       pending: pending !== null,
       result: result ? { ...result } : null,
     };
@@ -131,6 +134,7 @@ export const createExporter: ExporterModule["createExporter"] = ({
               kind: "search" as const,
               selection: search.selection,
               condition: search.condition,
+              ...(search.vector ? { vector: search.vector } : {}),
               places: search.places,
               includeThreads: search.includeThreads,
               includeHistory: search.includeHistory,

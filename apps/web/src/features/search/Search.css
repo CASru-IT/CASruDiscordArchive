@@ -458,3 +458,71 @@
 .search-scopes .smooth-height > div {
   max-height: calc(min(55vh, 390px) - 14px);
 }
+.method-row,
+.method-options {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 6px 6px;
+}
+.method-row button {
+  flex: 1;
+  justify-content: center;
+  padding: 8px 4px;
+  background: #202023;
+  transition:
+    background var(--motion),
+    color var(--motion);
+}
+.method-row button[aria-pressed="true"] {
+  background: #35353d;
+  color: white;
+}
+.method-options {
+  justify-content: space-between;
+  padding-top: 6px;
+}
+.method-options input,
+.method-options select {
+  border: 1px solid #343438;
+  border-radius: 6px;
+  background: #1d1d20;
+  color: inherit;
+  padding: 6px;
+  font: inherit;
+}
+.method-options input {
+  width: 64px;
+}
+.method-options small,
+.vector-hit small {
+  color: var(--muted);
+}
+.vector-hit {
+  border-bottom: 1px solid #343437;
+  padding: 12px 0;
+}
+.vector-hit header {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 6px 18px;
+  color: var(--muted);
+  font-size: var(--caption-size);
+}
+.vector-hit header span,
+.vector-hit .match-label {
+  color: #a9c8ff;
+}
+.vector-hit .search-hit {
+  border: 0;
+  padding-block: 9px;
+}
+.vector-image {
+  width: min(100%, 420px);
+  height: 190px;
+  object-fit: contain;
+  object-position: left center;
+  border-radius: 6px;
+  background: #121214;
+}

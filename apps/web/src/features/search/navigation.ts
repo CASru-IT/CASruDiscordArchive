@@ -169,7 +169,11 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
       const seen = new Set(previous.map((hit) => hit.id));
       if (append && outcome.nextCursor === next.cursor) return false;
       for (const hit of outcome.hits)
-        if (!removedIds.has(hit.id) && !seen.has(hit.id)) {
+        if (
+          !removedIds.has(hit.id) &&
+          !hit.group?.members.some((p) => removedIds.has(p.id)) &&
+          !seen.has(hit.id)
+        ) {
           seen.add(hit.id);
           hits.push({ ...hit, place: describePlace(guilds, hit.guildId, hit.channelId) });
         }
@@ -333,11 +337,17 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
         return false;
       return execute({ ...request, cursor: state.result.nextCursor }, true);
     },
-    openHit: (hitId, scrollTop) => {
+    openHit: (hitId, scrollTop, memberId) => {
       if (state.result.kind !== "ok") return null;
       const hit = state.result.hits.find((h) => h.id === hitId);
       if (!hit) return null;
-      const target = { guildId: hit.guildId, channelId: hit.channelId, messageId: hit.id };
+      const messageId = hit.group
+        ? hit.group.members.find((p) =>
+            memberId ? p.id === memberId : hit.group?.matchedIds.includes(p.id),
+          )?.id
+        : hit.id;
+      if (!messageId) return null;
+      const target = { guildId: hit.guildId, channelId: hit.channelId, messageId };
       state.mode = "conversation";
       state.highlighted = target;
       state.scrollTop = scrollTop;
@@ -366,13 +376,16 @@ export const createSearchNavigation: SearchNavigationModule["createSearchNavigat
       );
       if (state.highlighted?.messageId === id) state.highlighted = null;
       if (state.result.kind === "ok") {
-        const hits = state.result.hits.filter((h) => h.id !== id);
+        const hits = state.result.hits.filter(
+          (h) => h.id !== id && !h.group?.members.some((p) => p.id === id),
+        );
         state.result = {
           ...state.result,
           hits,
           empty: !hits.length && state.result.nextCursor === null && !state.result.indexLag,
         };
-        if (state.focusedHitId === id) state.focusedHitId = hits[0]?.id ?? null;
+        if (state.focusedHitId && !hits.some((h) => h.id === state.focusedHitId))
+          state.focusedHitId = hits[0]?.id ?? null;
       }
     },
     closeSearch: () => reset(),

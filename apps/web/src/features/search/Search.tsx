@@ -10,7 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ApiError } from "../../client";
+import { ApiError, api } from "../../client";
 import { CrossfadeText } from "../../components/CrossfadeText";
 import { PageEdge } from "../../components/PageEdge";
 import { SmoothHeight } from "../../components/SmoothHeight";
@@ -20,7 +20,7 @@ import { useExport } from "../export/ExportContext";
 import { Avatar, PostIdentity } from "../PostIdentity";
 import { buildSearchCriteria, searchAuthors, searchGateway } from "./gateway";
 import { createSearchNavigation, describePlace } from "./navigation";
-import { parseSearchInput, searchIncludesThreads } from "./query";
+import { methodOf, parseSearchInput, searchIncludesThreads, setMethod, setOption } from "./query";
 import "./Search.css";
 
 function Snippet({ text, term }: { text: string; term: string }) {
@@ -207,11 +207,33 @@ export function Search({
   const submitted = view.exportScope?.draft.query;
   const parsed = submitted && parseSearchInput(submitted);
   const term =
-    parsed && parsed.ok && parsed.condition.type === "text" ? parsed.condition.value : "";
+    parsed && parsed.ok && parsed.condition?.type === "text" ? parsed.condition.value : "";
   const count =
     view.result.kind === "ok"
       ? `${view.result.hits.length}件${view.result.nextCursor || view.result.indexLag ? "を表示" : ""}`
       : "";
+  const input = view.draft.query;
+  const method = methodOf(input);
+  const settings = parseSearchInput(input);
+  const vector = settings.ok ? settings.vector : undefined;
+  const change = (query: string) => {
+    nav.updateDraft({ query });
+    nav.closeCandidates();
+    refresh();
+  };
+  const visit = (hit: { id: string; guildId: string }, memberId?: string) =>
+    switchView(hit.guildId === guild.id ? "channel" : "server", () => {
+      const target = nav.openHit(hit.id, list.current?.scrollTop ?? 0, memberId);
+      if (target) {
+        const g = guilds.find((g) => g.id === target.guildId);
+        const n = g?.nodes.find((n) => n.id === target.channelId);
+        if (g && n) {
+          openMessage(target.guildId, target.channelId, target.messageId);
+          select(g, n);
+        }
+      }
+      refresh();
+    });
   const canReturn = view.canReturn && view.mode === "conversation";
   return (
     <div className="search-panel">
@@ -330,6 +352,8 @@ export function Search({
             className="scope-trigger"
             type="button"
             aria-label={`検索範囲を確認 ${activeRoots.length}件`}
+            title="検索方法と範囲"
+            aria-description="通常検索・意味検索・画像検索の切り替え、件数と表示順"
             aria-controls="search-scopes"
             aria-expanded={showScopes}
             onKeyDown={(event) => {
@@ -341,7 +365,10 @@ export function Search({
               setShowScopes(!showScopes);
             }}
           >
-            範囲 <CrossfadeText>{`${activeRoots.length}件`}</CrossfadeText>
+            <CrossfadeText>
+              {method === "plain" ? "通常" : method === "image" ? "画像" : "意味"}
+            </CrossfadeText>{" "}
+            <CrossfadeText>{`${activeRoots.length}件`}</CrossfadeText>
             <ChevronDown size={13} />
           </button>
           <section
@@ -352,6 +379,57 @@ export function Search({
             aria-hidden={!showScopes}
           >
             <SmoothHeight>
+              <strong>検索方法</strong>
+              <div className="method-row">
+                {(["plain", "semantic", "image"] as const).map((kind) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    aria-pressed={method === kind}
+                    onClick={() => {
+                      const next = setMethod(input, kind);
+                      change(next);
+                      if (kind === "plain" || next.includes(':""')) {
+                        const field = searchInput.current;
+                        field?.focus({ preventScroll: true });
+                        const start = next.indexOf(':""') + 2;
+                        if (start > 1)
+                          requestAnimationFrame(() => {
+                            if (field?.value === next) field.setSelectionRange(start, start);
+                          });
+                      }
+                    }}
+                  >
+                    {kind === "plain" ? "通常検索" : kind === "semantic" ? "意味検索" : "画像検索"}
+                  </button>
+                ))}
+              </div>
+              {method !== "plain" && (
+                <div className="method-options enter">
+                  <label>
+                    上位{" "}
+                    <input
+                      aria-label="検索件数"
+                      type="number"
+                      min="1"
+                      max="100"
+                      value={/\blimit:(\d*)/i.exec(input)?.[1] ?? 20}
+                      onChange={(e) => change(setOption(input, "limit", e.target.value))}
+                    />{" "}
+                    件
+                  </label>
+                  <select
+                    aria-label="表示順"
+                    value={vector?.order ?? "relevance"}
+                    onChange={(e) => change(setOption(input, "sort", e.target.value))}
+                  >
+                    <option value="relevance">関連度順</option>
+                    <option value="newest">新しい順</option>
+                    <option value="oldest">古い順</option>
+                  </select>
+                  <small>最新版のみ</small>
+                </div>
+              )}
               <strong>検索範囲</strong>
               {activeRoots.length === 0 && (
                 <p>検索欄にチャンネル名を入力して候補から選択してください。</p>
@@ -457,41 +535,83 @@ export function Search({
         </p>
         {view.result.kind === "ok" && (
           <>
-            {view.result.hits.map((hit) => (
-              <button
-                className="search-hit enter"
-                data-hit={hit.id}
-                key={hit.id}
-                type="button"
-                onClick={() =>
-                  switchView(hit.guildId === guild.id ? "channel" : "server", () => {
-                    const target = nav.openHit(hit.id, list.current?.scrollTop ?? 0);
-                    if (target) {
-                      const g = guilds.find((g) => g.id === target.guildId);
-                      const n = g?.nodes.find((n) => n.id === target.channelId);
-                      if (g && n) {
-                        openMessage(target.guildId, target.channelId, target.messageId);
-                        select(g, n);
-                      }
-                    }
-                    refresh();
-                  })
-                }
-              >
-                <Avatar author={hit.author} avatar={hit.avatar ?? null} />
-                <span className="hit-content">
-                  <PostIdentity post={hit} />
-                  <span className="hit-snippet">
-                    <Snippet text={hit.snippet} term={term} />
-                  </span>
-                  <small className="hit-path">
-                    <Hash size={12} />
+            {view.result.hits.map((hit, index) =>
+              hit.group ? (
+                <article className="vector-hit enter" key={hit.id} data-result={hit.id}>
+                  <header>
+                    <span>
+                      {index + 1} · {hit.group.attachmentId ? "画像" : "会話"}
+                    </span>
                     {hit.place?.breadcrumb}
-                  </small>
-                </span>
-                <ArrowRight size={15} className="hit-open" />
-              </button>
-            ))}
+                  </header>
+                  {hit.group.members.map((member, i) => {
+                    const group = hit.group!;
+                    const file = member.files?.find((f) => f.id === group.attachmentId);
+                    const matched = group.matchedIds.includes(member.id);
+                    return (
+                      <button
+                        type="button"
+                        className="search-hit"
+                        key={member.id}
+                        data-hit={i === 0 ? hit.id : undefined}
+                        data-message={member.id}
+                        onClick={() => visit(hit, member.id)}
+                      >
+                        <Avatar author={member.author} avatar={member.avatar ?? null} />
+                        <span className="hit-content">
+                          <PostIdentity post={member} />
+                          {group.replyIds.includes(member.id) && <small>返信元</small>}
+                          {matched && parsed && parsed.ok && parsed.condition && (
+                            <small className="match-label">条件に一致</small>
+                          )}
+                          {file && !file.name.startsWith("SPOILER_") && (
+                            <img
+                              className="vector-image"
+                              loading="lazy"
+                              src={api.attachment(
+                                member.guildId,
+                                member.channelId,
+                                member.id,
+                                file.id,
+                              )}
+                              alt={file.name}
+                            />
+                          )}
+                          <span className="hit-snippet">{member.snippet}</span>
+                          {(file ? [file] : member.files)?.map((f) => (
+                            <small key={f.id} data-file={f.id}>
+                              {f.name}
+                            </small>
+                          ))}
+                        </span>
+                        <ArrowRight size={15} className="hit-open" />
+                      </button>
+                    );
+                  })}
+                </article>
+              ) : (
+                <button
+                  className="search-hit enter"
+                  data-hit={hit.id}
+                  key={hit.id}
+                  type="button"
+                  onClick={() => visit(hit)}
+                >
+                  <Avatar author={hit.author} avatar={hit.avatar ?? null} />
+                  <span className="hit-content">
+                    <PostIdentity post={hit} />
+                    <span className="hit-snippet">
+                      <Snippet text={hit.snippet} term={term} />
+                    </span>
+                    <small className="hit-path">
+                      <Hash size={12} />
+                      {hit.place?.breadcrumb}
+                    </small>
+                  </span>
+                  <ArrowRight size={15} className="hit-open" />
+                </button>
+              ),
+            )}
             {view.result.nextCursor && (
               <PageEdge
                 key={view.result.nextCursor}

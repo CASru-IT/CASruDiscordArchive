@@ -53,6 +53,13 @@ export type SearchHit = Pick<
 > &
   CapturePlace & {
     snippet: string;
+    files?: { id: string; name: string; size: number }[];
+    group?: {
+      members: SearchHit[];
+      matchedIds: string[];
+      replyIds: string[];
+      attachmentId?: string;
+    };
   };
 
 // Gateway boundary: kept decoupled from #84 HTTP route, pagination wire format, and error schema.
@@ -117,7 +124,11 @@ export type SearchNavigation = {
   closeCandidates: () => void;
   submit: () => Promise<boolean>;
   loadMore: () => Promise<boolean>;
-  openHit: (hitId: string, scrollTop: number) => (CapturePlace & { messageId: string }) | null;
+  openHit: (
+    hitId: string,
+    scrollTop: number,
+    memberId?: string,
+  ) => (CapturePlace & { messageId: string }) | null;
   returnToResults: () => { scrollTop: number; focusedHitId: string | null } | null;
   removeMessage: (messageId: string) => void;
   closeSearch: () => void;

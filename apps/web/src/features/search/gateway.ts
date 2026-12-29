@@ -8,7 +8,8 @@ export function buildSearchCriteria(request: SearchRequest) {
   const clauses: object[] = [];
   const parsed = draft.query ? parseSearchInput(draft.query) : null;
   if (parsed && !parsed.ok) throw new Error(parsed.message);
-  if (parsed?.ok) clauses.push(parsed.condition);
+  const vector = parsed?.ok ? parsed.vector : undefined;
+  if (parsed?.ok && parsed.condition) clauses.push(parsed.condition);
   if (draft.author) clauses.push({ type: "author", value: draft.author });
   if (draft.messageId) clauses.push({ type: "messageId", value: draft.messageId });
   if (draft.from || draft.to)
@@ -28,14 +29,19 @@ export function buildSearchCriteria(request: SearchRequest) {
   if (draft.state?.deleted !== undefined)
     clauses.push({ type: "deleted", value: draft.state.deleted });
 
-  if (!clauses.length) throw new Error("検索する条件を入力してください。");
+  if (!clauses.length && !vector) throw new Error("検索する条件を入力してください。");
 
   return {
     selection:
       draft.roots ?? request.places.map((p) => ({ guildId: p.guildId, nodeId: p.channelId })),
-    condition: clauses.length === 1 ? clauses[0] : { type: "and", clauses },
+    ...(vector ? { vector } : {}),
+    condition: !clauses.length
+      ? null
+      : clauses.length === 1
+        ? clauses[0]
+        : { type: "and", clauses },
     includeThreads: draft.includeThreads && (parsed?.ok ? parsed.includeThreads : true),
-    includeHistory: draft.history || (parsed?.ok ? parsed.history : false),
+    includeHistory: vector ? false : draft.history || (parsed?.ok ? parsed.history : false),
   };
 }
 
@@ -56,6 +62,7 @@ export async function searchGateway(request: SearchRequest): Promise<SearchOutco
       body: JSON.stringify({
         scope: { selection: criteria.selection, includeThreads: criteria.includeThreads },
         condition: criteria.condition,
+        vector: criteria.vector,
         includeHistory: criteria.includeHistory,
         ...(request.cursor ? { cursor: request.cursor } : {}),
       }),
@@ -84,9 +91,23 @@ export async function searchGateway(request: SearchRequest): Promise<SearchOutco
     if (!response.ok) return { status: "unavailable" };
     const data =
       (await response.json()) as paths["/api/search"]["post"]["responses"][200]["content"]["application/json"];
+    const posts = data.hits.map(({ content, ...hit }) => ({ ...hit, snippet: content }));
+    const byId = new Map(posts.map((p) => [p.id, p]));
+    if (criteria.vector && !data.groups) throw Error();
+    const hits =
+      data.groups?.map((group) => {
+        const members = group.messageIds.map((id) => {
+          const p = byId.get(id);
+          if (!p) throw Error();
+          return p;
+        });
+        const main = members.find((p) => group.matchedIds.includes(p.id)) ?? members[0];
+        if (!main) throw Error();
+        return { ...main, id: group.id, group: { ...group, members } };
+      }) ?? posts;
     return {
       status: "ok",
-      hits: data.hits.map(({ content, ...hit }) => ({ ...hit, snippet: content })),
+      hits,
       nextCursor: data.nextCursor,
       indexLag: data.indexPending,
     };

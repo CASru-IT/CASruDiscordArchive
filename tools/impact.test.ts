@@ -216,6 +216,19 @@ it("追加した資料の置き場所も資料だけの計画にする", () => {
     expect(impact([file]), file).toBe("docs");
 });
 
+it("独立したツール試験の修正では製品試験を起動しない", () => {
+  const plan = impact(["tools/rebuild.test.ts", "README.md"]);
+  expect(parseSelection(JSON.stringify(plan))).toEqual({
+    check: [],
+    tools: ["tools/rebuild.test.ts"],
+    bdd: false,
+    ui: [],
+    integration: [],
+    verify: false,
+    coverage: false,
+  });
+});
+
 it("製品を直接または間接に使うツール試験だけを残す", () => {
   expect(impact(["apps/web/src/main.tsx"])).toMatchObject({ tools: [] });
   expect(impact(["packages/search/src/index.ts"])).toMatchObject({

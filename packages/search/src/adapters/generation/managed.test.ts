@@ -108,6 +108,7 @@ it("入力したURLが変われば末尾のスラッシュだけでもキーを�
 it("ファイルの不正な用途を共通URLで代用せず正常な用途は維持する", async () => {
   const dir = mkdtempSync(join(tmpdir(), "generation-"));
   const path = join(dir, "fixture.json");
+  const legacy = { ...target, version: "legacy", dimensions: 2 };
   try {
     vi.stubEnv("GENERATION_CONFIG_FILE", path);
     const { manager } = fixture();
@@ -115,9 +116,9 @@ it("ファイルの不正な用途を共通URLで代用せず正常な用途は�
       path,
       JSON.stringify({
         common: { url: target.url },
-        image: { ...target, url: null },
-        caption: { ...target, url: "bad" },
-        conversation: { ...target, version: "legacy", dimensions: 2 },
+        image: { ...legacy, url: null },
+        caption: { ...legacy, url: "bad" },
+        conversation: legacy,
       }),
     );
     const settings = await manager.view();

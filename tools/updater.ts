@@ -1,15 +1,8 @@
 import { fork } from "node:child_process";
-import {
-  chmodSync,
-  existsSync,
-  readFileSync,
-  renameSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, existsSync, readFileSync, unlinkSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { canStart, configuration, confirmBackup, load, notice } from "./deploy.ts";
+import { canStart, configuration, confirmBackup, load, progress } from "./deploy.ts";
 import { services } from "./release.ts";
 
 // Only the read-only socket directory is mounted into the API container.
@@ -17,15 +10,8 @@ export function start(dir: string) {
   const file = (name: string) => join(dir, name);
   const { project } = JSON.parse(readFileSync(file("environment.json"), "utf8"));
   const socket = file("bridge/control");
-  let busy = false;
+
   let latest: Awaited<ReturnType<typeof load>> | undefined;
-  const result = file("result.json");
-  let message = existsSync(result) ? JSON.parse(readFileSync(result, "utf8")).message : "";
-  function record(text: string) {
-    message = text;
-    writeFileSync(file("result.next"), JSON.stringify({ message }), { flush: true, mode: 0o600 });
-    renameSync(file("result.next"), result);
-  }
   async function refresh() {
     try {
       latest = await load();
@@ -36,7 +22,7 @@ export function start(dir: string) {
   function status() {
     const { current } = configuration(dir);
     const target = latest?.version;
-    const locked = existsSync(file("deploy.lock"));
+
     let backup: Parameters<typeof confirmBackup>[0]["backup"] | undefined;
     try {
       backup = JSON.parse(readFileSync(file("backup.json"), "utf8"));
@@ -54,9 +40,7 @@ export function start(dir: string) {
       changed: available ? services.filter((n) => target.images[n] !== current.images[n]) : [],
       migration: !!available && target.migrations.length > current.migrations.length,
       backup: !!backup,
-      busy,
-      blocked: locked && !busy,
-      message: locked && !busy ? notice("stopped").text : message,
+      ...progress(dir),
     };
   }
   function run(tag: string, sha: string) {
@@ -73,32 +57,22 @@ export function start(dir: string) {
       !canStart(
         { current, target, backup, project, now: Date.now() },
         { tag, sha },
-        busy || existsSync(file("deploy.lock")),
+        existsSync(file("deploy.lock")),
       )
     )
       return false;
-    record("更新前の確認中");
+
     const child = fork(join(import.meta.dirname, "deploy.ts"), [tag, sha], {
       env: { ...process.env, DEPLOY_DIR: dir },
       stdio: ["ignore", "ignore", "ignore", "ipc"],
     });
-    busy = true;
-    let final = "";
-    child.on("message", (data: unknown) => {
-      if (typeof data === "string") record(data);
-      else if (data && typeof data === "object" && "text" in data && typeof data.text === "string")
-        final = data.text;
+    return new Promise<boolean>((resolve) => {
+      child.once("message", (data) => resolve(data === "accepted"));
+      child.once("error", () => resolve(false));
+      child.once("close", () => resolve(false));
     });
-    child.on("error", () => {
-      final = notice("rejected").text;
-    });
-    child.once("close", () => {
-      busy = false;
-      record(final || notice("stopped").text);
-    });
-    return true;
   }
-  const server = createServer({ maxHeaderSize: 2048 }, (request, reply) => {
+  const server = createServer({ maxHeaderSize: 2048 }, async (request, reply) => {
     try {
       if (request.method === "GET" && request.url === "/") {
         reply.end(JSON.stringify(status()));
@@ -106,7 +80,7 @@ export function start(dir: string) {
       }
       const m = request.url?.match(/^\/apply\/(v\d+\.\d+\.\d+)\/([a-f0-9]{40})$/);
       if (request.method === "POST" && m?.[1] && m[2]) {
-        reply.writeHead(run(m[1], m[2]) ? 202 : 409).end();
+        reply.writeHead((await run(m[1], m[2])) ? 202 : 409).end();
         return;
       }
       reply.writeHead(400).end();

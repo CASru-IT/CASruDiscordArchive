@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
-import { readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { type Manifest, manifest, type Service, services } from "./release.ts";
 
@@ -242,7 +242,10 @@ export async function load(tag?: string) {
   return { version, search: value.search, notes: String(meta.body ?? "").slice(0, 1500) };
 }
 export function configuration(dir: string) {
-  const config = JSON.parse(readFileSync(join(dir, "compose.json"), "utf8"));
+  const path = join(dir, "compose.json");
+  const config = JSON.parse(
+    readFileSync(existsSync(path) ? path : join(dir, "compose.held"), "utf8"),
+  );
   const version: Manifest = config["x-archive"];
   assert.equal(version.repository, repository);
   const current = manifest(version, version.images, version.migrationRequired);
@@ -384,7 +387,7 @@ async function execute(dir: string, tag: string): Promise<Outcome> {
       minimum > 0 &&
       space().every((n) => Number.isSafeInteger(n) && n >= minimum),
   );
-  process.send?.("イメージを取得中");
+  record(dir, "イメージを取得中");
   for (const name of services)
     if (target.images[name] !== current.images[name]) docker("pull", target.images[name]);
   const entries = migrations(target);
@@ -407,7 +410,8 @@ async function execute(dir: string, tag: string): Promise<Outcome> {
       entries.slice(0, count).map(({ hash, when }) => ({ hash, when })),
     );
   let applied = false;
-  return deploy(s, {
+  const held = file("compose.held");
+  const result = await deploy(s, {
     prepare() {
       assert.deepEqual(active(), current.images);
     },
@@ -422,16 +426,20 @@ async function execute(dir: string, tag: string): Promise<Outcome> {
           db: history(),
           active: active(),
         });
+        // Keep compose.py from reading a stale definition during the switch.
+        assert(!existsSync(held));
+        assert.deepEqual(configuration(dir).config, config);
+        renameSync(file("compose.json"), held);
         applied = true;
       }
     },
     migrate() {
-      process.send?.("データベースを更新中");
+      record(dir, "データベースを更新中");
       compose(target, "run", "--rm", "-T", "--no-deps", "migrate");
       confirmed(entries.length);
     },
     apply(version, names) {
-      process.send?.(version === current ? "直前の版に復帰中" : "サービスを切り替え中");
+      record(dir, version === current ? "直前の版に復帰中" : "サービスを切り替え中");
       compose(
         version,
         "up",
@@ -446,7 +454,7 @@ async function execute(dir: string, tag: string): Promise<Outcome> {
       );
     },
     check(version, count) {
-      process.send?.("動作を確認中");
+      record(dir, "動作を確認中");
       confirmed(count);
       assert.deepEqual(active(), version.images);
     },
@@ -457,35 +465,79 @@ async function execute(dir: string, tag: string): Promise<Outcome> {
         mode: 0o600,
         flush: true,
       });
+      assert.deepEqual(active(), version.images);
+      assert(!existsSync(file("compose.json")));
       renameSync(file("compose.next"), file("compose.json"));
+      unlinkSync(held);
     },
   });
+  if (result === "recovered") {
+    if (existsSync(file("compose.json"))) return "stopped";
+    renameSync(held, file("compose.json"));
+  }
+  return result;
+}
+function record(dir: string, message: string) {
+  const next = join(dir, "result.next");
+  writeFileSync(next, JSON.stringify({ message }), { flush: true, mode: 0o600 });
+  renameSync(next, join(dir, "result.json"));
+}
+export function progress(dir: string) {
+  const lock = join(dir, "deploy.lock");
+  const result = join(dir, "result.json");
+  let busy = false;
+  let blocked = false;
+  if (existsSync(lock)) {
+    try {
+      const pid = Number(readFileSync(lock, "utf8"));
+      assert(Number.isSafeInteger(pid) && pid > 0);
+      process.kill(pid, 0);
+      busy = true;
+    } catch {
+      blocked = existsSync(lock);
+    }
+  }
+  return {
+    busy,
+    blocked,
+    message: blocked
+      ? notice("stopped").text
+      : existsSync(result)
+        ? JSON.parse(readFileSync(result, "utf8")).message
+        : "",
+  };
 }
 async function main() {
   // biome-ignore lint/suspicious/noUndeclaredEnvVars: only read by the uncached operator CLI
   const dir = process.env.DEPLOY_DIR;
   if (!dir || !isAbsolute(dir) || ![3, 4].includes(process.argv.length)) return notice("rejected");
-  return withLock(dir, () => execute(dir, process.argv[2] ?? ""));
+  return withLock(dir, () => execute(dir, process.argv[2] ?? ""), true);
 }
-export async function withLock(dir: string, operation: () => Promise<Outcome>) {
+export async function withLock(dir: string, operation: () => Promise<Outcome>, persist = false) {
   const lock = join(dir, "deploy.lock");
   try {
-    writeFileSync(lock, "pending\n", { flag: "wx", mode: 0o600, flush: true });
+    writeFileSync(lock, String(process.pid), { flag: "wx", mode: 0o600, flush: true });
   } catch {
     return { code: 1, text: "更新中または前回中断。管理者が状態を確認してください" };
   }
   let result: Outcome;
   try {
+    if (persist) {
+      record(dir, "更新前の確認中");
+      process.send?.("accepted");
+    }
     result = await operation();
   } catch {
-    result = "rejected";
+    result = existsSync(join(dir, "compose.held")) ? "stopped" : "rejected";
   }
-  if (result !== "stopped") unlinkSync(lock);
+  if (persist) record(dir, notice(result).text);
+  if (result === "stopped") writeFileSync(lock, "stopped");
+  else unlinkSync(lock);
   return notice(result);
 }
 if (import.meta.main) {
   const message = await main().catch(() => notice("stopped"));
-  process.send?.(message);
+
   if (message.code) console.error(message.text);
   else console.log(message.text);
   process.exitCode = message.code;

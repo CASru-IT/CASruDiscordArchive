@@ -12,11 +12,15 @@ export function definition(s: Settings, version: Manifest, search: string) {
   assert(/^\/[a-zA-Z0-9_./-]+$/.test(dir) && !dir.includes(".."));
   assert(/^[a-z0-9][a-z0-9_-]*$/.test(project));
   assert(Number.isInteger(port) && port >= 1024 && port <= 65535);
-  assert(/^\d+(,\d+)*$/.test(guilds));
+  assert(
+    guilds
+      .split(",")
+      .every((id) => /^[1-9]\d{0,19}$/.test(id) && BigInt(id) <= 18446744073709551615n),
+  );
   const limits = capacity.split(",").map(Number);
   assert(
     limits.length === 3 &&
-      limits.every((x, i) => Number.isInteger(x) && x > (limits[i - 1] ?? 0) && x <= 100),
+      limits.every((x, i) => Number.isInteger(x) && x > (limits[i - 1] ?? 0) && x < 100),
   );
   const prefix = `ghcr.io/${repository}/search@sha256:`;
   assert(
@@ -58,6 +62,8 @@ export function definition(s: Settings, version: Manifest, search: string) {
       },
     ),
   );
+  delete compose["x-runtime"];
+  delete compose["x-storage"];
   const services = compose.services;
   delete services.search.build;
   delete services.search.pull_policy;
@@ -84,15 +90,30 @@ async function install() {
     version,
     search,
   );
-  assert(!existsSync(join(dir, "compose.json")));
-  const admin = readFileSync(join(dir, "admin_password"), "utf8").trim();
-  assert(admin.length >= 16 && readFileSync(join(dir, "discord_token"), "utf8").trim());
-  const existing = execFileSync(
-    "docker",
-    ["ps", "-aq", "--filter", `label=com.docker.compose.project=${project}`],
-    { encoding: "utf8" },
-  );
-  assert(!existing.trim(), "同名の環境があります");
+  assert(!existsSync(dir));
+  for (const kind of ["ps", "volume", "network"]) {
+    const args = kind === "ps" ? ["ps", "-aq"] : [kind, "ls", "-q"];
+    const match = execFileSync(
+      "docker",
+      [...args, "--filter", `label=com.docker.compose.project=${project}`],
+      { encoding: "utf8" },
+    );
+    assert(!match.trim(), "同名の環境があります");
+  }
+  const volumes = execFileSync("docker", ["volume", "ls", "-q"], { encoding: "utf8" }).split("\n");
+  for (const volume of Object.values(config.volumes) as { name: string }[])
+    assert(!volumes.includes(volume.name));
+  // Pull before creating persistent state so a failed download is retryable.
+  for (const image of new Set(
+    Object.values(config.services).map((service) => (service as { image: string }).image),
+  )) {
+    execFileSync("docker", ["pull", image], { stdio: "inherit" });
+  }
+  const [admin, token] = readFileSync(0, "utf8").split("\n");
+  assert(admin && admin.trim().length >= 16 && token && !/\s/.test(token));
+  mkdirSync(dir, { mode: 0o700 });
+  writeFileSync(join(dir, "admin_password"), admin, { flag: "wx" });
+  writeFileSync(join(dir, "discord_token"), token, { flag: "wx" });
   const write = (name: string, value: unknown) =>
     writeFileSync(join(dir, name), JSON.stringify(value, null, 2), { flag: "wx", mode: 0o600 });
   mkdirSync(join(dir, "bridge"), { mode: 0o755 });
@@ -104,25 +125,6 @@ async function install() {
   write("environment.private.json", {});
   write("environment.json", { project, minimum: 1024 ** 3, discord: true });
   write("compose.json", config);
-  const compose = (...args: string[]) =>
-    execFileSync(
-      "docker",
-      [
-        "compose",
-        "--env-file",
-        "/dev/null",
-        "-p",
-        project,
-        "-f",
-        join(dir, "compose.json"),
-        ...args,
-      ],
-      { stdio: "inherit", cwd: dir },
-    );
-  compose("config", "--quiet");
-  compose("pull");
-  compose("up", "--wait", "--wait-timeout", "300", "web", "search");
-  console.log(version.tag, `http://127.0.0.1:${port}`);
 }
 if (import.meta.main)
   await install().catch(() => {

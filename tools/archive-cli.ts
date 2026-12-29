@@ -1,8 +1,8 @@
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { configuration, load } from "./deploy.ts";
+import { configuration, load, progress } from "./deploy.ts";
 
 async function main() {
   const [action, arg, ...rest] = process.argv.slice(2);
@@ -12,7 +12,16 @@ async function main() {
   const compose = (...args: string[]) =>
     execFileSync(
       "docker",
-      ["compose", "--env-file", "/dev/null", "-p", config.name, "-f", "compose.json", ...args],
+      [
+        "compose",
+        "--env-file",
+        "/dev/null",
+        "-p",
+        config.name,
+        "-f",
+        existsSync("compose.json") ? "compose.json" : "compose.held",
+        ...args,
+      ],
       { stdio: "inherit" },
     );
   switch (action) {
@@ -22,9 +31,7 @@ async function main() {
     case "status":
       console.log("指定版", current.tag);
       compose("ps", "--all");
-      try {
-        console.log(JSON.parse(readFileSync("result.json", "utf8")).message);
-      } catch {}
+      console.log(progress(dir).message);
       return;
     case "logs":
       assert(!arg || ["api", "bot", "web", "db", "search"].includes(arg));

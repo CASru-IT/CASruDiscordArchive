@@ -10,6 +10,10 @@ name=casru-discord-archive
 root=/opt/$name
 unit=/etc/systemd/system/$name.service
 bin=/usr/local/bin/$name
+if [[ ${1:-} == --resume ]]; then
+  [[ -f "$root/pending" ]] || { echo '再開できる導入はありません'; exit 1; }
+  dir=$(cat "$root/pending")
+else
 read -rp '配置先 [/etc/casru-discord-archive]（IT班は共通管理先の discord-archive を指定）: ' dir
 dir=${dir:-/etc/casru-discord-archive}
 [[ "$dir" =~ ^/[a-zA-Z0-9_./-]+$ && "$dir" != *..* && ! -e "$dir" && ! -e "$root" && ! -e "$bin" && ! -e "$unit" ]] || { echo '配置先が不正か既に導入されています';exit 1; }
@@ -20,14 +24,16 @@ read -rp '容量のしきい値（%） [80,90,95]: ' capacity
 read -rsp '管理パスワード（16文字以上）: ' admin; echo
 read -rsp 'Discord Botトークン: ' token; echo
 [[ ${#admin} -ge 16 && -n "$token" && -n "$guilds" ]] || { echo '入力を確認してください';exit 1; }
-mkdir -m 700 "$dir"
-printf '%s' "$admin" >"$dir/admin_password"
-printf '%s' "$token" >"$dir/discord_token"
+printf '%s\n%s\n' "$admin" "$token" | node tools/distribution.ts "$dir" "${project:-discord-archive}" "${port:-4100}" "$guilds" "${capacity:-80,90,95}" "$(cat VERSION)"
 unset admin token
 mkdir -m 700 "$root" "$root/tools"
-cp tools/{release,deploy,distribution,updater,archive-cli}.ts "$root/tools/"
-cp compose.yaml compose.discord.yaml "$root/"
-node "$root/tools/distribution.ts" "$dir" "${project:-discord-archive}" "${port:-4100}" "$guilds" "${capacity:-80,90,95}" "$(cat VERSION)"
+printf '%s' "$dir" >"$root/pending"
+cp tools/{release,deploy,updater,archive-cli}.ts "$root/tools/"
+fi
+trap 'echo "導入が中断しました。原因を解消し、sudo bash install.sh --resume で再開してください。"' ERR
+compose=(docker compose --env-file /dev/null --project-directory "$dir" -f "$dir/compose.json")
+"${compose[@]}" config --quiet
+"${compose[@]}" up --no-build --pull never --wait --wait-timeout 300 web search
 nodebin=$(command -v node)
 cat >"$bin" <<EOF
 #!/bin/sh
@@ -51,4 +57,6 @@ EOF
 chmod 644 "$unit"
 systemctl daemon-reload
 systemctl enable --now "$name"
-echo "導入が完了しました。sudo $name status"
+address=$("${compose[@]}" port web 80)
+unlink "$root/pending"
+echo "導入が完了しました。http://$address  sudo $name status"

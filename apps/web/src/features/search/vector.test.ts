@@ -58,23 +58,21 @@ it("同じ投稿の画像を両方残し元投稿に戻り、消去でどちら�
       { id: "2", name: "b.png", size: 1 },
     ],
   };
-  const fetcher = vi
-    .spyOn(globalThis, "fetch")
-    .mockImplementation(async () =>
-      Response.json({
-        ok: true,
-        hits: [hit],
-        groups: ["1", "2"].map((id) => ({
-          id: "unit" + id,
-          attachmentId: id,
-          messageIds: ["9"],
-          matchedIds: ["9"],
-          replyIds: [],
-        })),
-        nextCursor: null,
-        indexPending: false,
-      }),
-    );
+  const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+    Response.json({
+      ok: true,
+      hits: [hit],
+      groups: ["1", "2"].map((id) => ({
+        id: "unit" + id,
+        attachmentId: id,
+        messageIds: ["9"],
+        matchedIds: ["9"],
+        replyIds: [],
+      })),
+      nextCursor: null,
+      indexPending: false,
+    }),
+  );
   try {
     const nav = createSearchNavigation({
       guilds: [
@@ -110,4 +108,19 @@ it("同じ投稿の画像を両方残し元投稿に戻り、消去でどちら�
   } finally {
     fetcher.mockRestore();
   }
+});
+
+it("引用内の件数を指定にせず入力途中の表示順を保つ", () => {
+  const controls = (query as unknown as { methodControls: (input: string) => unknown })
+    .methodControls;
+  expect(controls('image:"hello limit:90" limit:15')).toMatchObject({ limit: "15" });
+  expect(controls('image:"" sort:oldest')).toMatchObject({ order: "oldest" });
+});
+it("通常検索に戻しても検索語を条件と取り違えない", () => {
+  const select = (query as unknown as { setMethod: (input: string, method: string) => string })
+    .setMethod;
+  expect(buildSearchCriteria(request(select("image:from:佐藤", "plain"))).condition).toEqual({
+    type: "text",
+    value: "from:佐藤",
+  });
 });

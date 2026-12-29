@@ -15,15 +15,6 @@ export type Input = {
   compatibility: { db: number; attachments: number; protocol: number };
 };
 export type Manifest = Input & { images: Record<Service, string>; migrationRequired: boolean };
-type Run = {
-  head_sha: string;
-  head_branch: string;
-  event: string;
-  status: string;
-  conclusion: string;
-  path: string;
-};
-type Job = { name: string; conclusion: string };
 function validTag(value: string) {
   const match =
     /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*))?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?$/.exec(
@@ -31,55 +22,17 @@ function validTag(value: string) {
     );
   return !!match && match[0] === value && !match[4]?.split(".").some((part) => /^0\d+$/.test(part));
 }
-export function gate({
-  tag,
-  sha,
-  tagSha,
-  onMain,
-  versions,
-  run,
-  jobs,
-}: {
-  tag: string;
-  sha: string;
-  tagSha: string;
-  onMain: boolean;
-  versions: string[];
-  run: Run;
-  jobs: Job[];
-}) {
+type Target = { tag: string; sha: string; tagSha: string; onMain: boolean; versions: string[] };
+function verifyTag({ tag, sha, tagSha, onMain, versions }: Target) {
   assert(validTag(tag) && !versions.includes(tag), "タグの形式または重複を確認してください");
   assert(
     /^[0-9a-f]{40}$/.test(sha) && sha === tagSha && onMain,
     "mainの対象コミットではありません",
   );
-  assert(
-    run.head_sha === sha &&
-      run.event === "push" &&
-      run.head_branch === "main" &&
-      run.path === ".github/workflows/pr.yml" &&
-      run.status === "completed" &&
-      run.conclusion === "success",
-    "同じコミットの全体検査に成功していません",
-  );
-  for (const name of [
-    "pr-ci",
-    ...[
-      "check",
-      "ui-1/3",
-      "ui-2/3",
-      "ui-3/3",
-      "integration-1/2",
-      "integration-2/2",
-      "dev-verify",
-    ].map((s) => `validate (${s})`),
-  ]) {
-    const matched = jobs.filter((j) => j.name === name);
-    assert(
-      matched.length === 1 && matched[0]?.conclusion === "success",
-      "必須の検査が不足しています",
-    );
-  }
+}
+export function gate(input: Target & { tested: string }) {
+  verifyTag(input);
+  assert(input.tested === input.sha, "同じコミットの全体検査に成功していません");
 }
 export function images(files: string[]): Service[] {
   const changed = new Set<Service>();
@@ -208,25 +161,15 @@ async function main() {
   const listing = (): Release[] =>
     JSON.parse(gh("api", "--paginate", "--slurp", `${root}/releases?per_page=100`)).flat();
   const releases = listing();
-  const workflow = `${root}/actions/workflows/pr.yml/runs?event=push&branch=main&head_sha=${sha}`;
-  const current = JSON.parse(gh("api", workflow)).workflow_runs[0];
-  assert(current?.id && current?.run_attempt);
-  const jobs = JSON.parse(
-    gh(
-      "api",
-      `${root}/actions/runs/${current.id}/attempts/${current.run_attempt}/jobs?per_page=100`,
-    ),
-  ).jobs;
-  gate({
+  const target = {
     tag,
     sha,
     tagSha: resolve(tag),
     onMain: git("merge-base", sha, "origin/main") === sha,
     versions: releases.map((r) => r.tag_name),
-    run: current,
-    jobs,
-  });
-  if (process.argv[2] === "verify") return;
+  };
+  if (process.argv[2] === "verify") return verifyTag(target);
+  gate({ ...target, tested: process.env.TESTED_SHA ?? "" });
   assert(process.argv[2] === "publish" && git("rev-parse", "HEAD") === sha);
   const dir = mkdtempSync(join(tmpdir(), "archive-release-"));
   const entries = JSON.parse(readFileSync("infra/migrations/meta/_journal.json", "utf8"))

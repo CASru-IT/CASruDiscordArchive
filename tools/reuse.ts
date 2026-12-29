@@ -27,6 +27,7 @@ export function previousSuccess(
   sha: string,
   identity: string,
   api: (path: string) => unknown,
+  confirmed?: (id: number) => void,
 ) {
   try {
     const result = api(`workflows/pr.yml/runs?event=pull_request&head_sha=${sha}&per_page=100`) as {
@@ -70,7 +71,9 @@ export function previousSuccess(
         jobs.length === 0
       )
         continue;
-      return run.conclusion === "success" && reusable(identity, jobs);
+      if (run.conclusion !== "success" || !reusable(identity, jobs)) return false;
+      confirmed?.(run.id);
+      return true;
     }
   } catch {
     console.warn("版の照合に失敗したため再検査します");

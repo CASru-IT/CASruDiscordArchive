@@ -83,6 +83,17 @@ export function planned(selection: Selection) {
 export function measured(selection: Selection) {
   return selection === "all" || (typeof selection === "object" && selection.coverage);
 }
+export function recording(selection: Selection, event?: string, ref?: string) {
+  const pull = event === "pull_request";
+  const records =
+    (pull || (event === "push" && ref === "branch")) &&
+    (selection === "all" ||
+      (typeof selection === "object" &&
+        selection.coverage &&
+        selection.ui === "all" &&
+        selection.integration === "all"));
+  return { records, coverage: records || (pull && measured(selection)) };
+}
 export function complete(selection: Selection, jobs: unknown[]) {
   const expected = planned(selection).map((s) => `validate (${s})`);
   const results = jobs.filter(

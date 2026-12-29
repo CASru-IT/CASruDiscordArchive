@@ -28,6 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      records: ${{ steps.plan.outputs.records }}
       suites: ${{ steps.plan.outputs.suites }}
       selection: ${{ steps.plan.outputs.selection }}
       tree: ${{ steps.plan.outputs.tree }}
@@ -129,7 +130,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: シナリオごとの実行記録をまとめる
-        if: needs.plan.outputs.selection == '"all"' && github.ref_type != 'tag' && matrix.suite != 'check' && matrix.suite != 'dev-verify'
+        if: needs.plan.outputs.records == 'true' && matrix.suite != 'check' && matrix.suite != 'dev-verify'
         continue-on-error: true
         env:
           SUITE: ${{ matrix.suite }}
@@ -137,7 +138,7 @@ jobs:
           if [ -d coverage/raw ]; then sudo chmod -R a+rX coverage/raw; fi
           node tools/record.ts pack "$SUITE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: needs.plan.outputs.selection == '"all"' && github.ref_type != 'tag' && matrix.suite != 'check' && matrix.suite != 'dev-verify'
+        if: needs.plan.outputs.records == 'true' && matrix.suite != 'check' && matrix.suite != 'dev-verify'
         continue-on-error: true
         with:
           name: scenario-part-${{ strategy.job-index }}
@@ -169,8 +170,8 @@ jobs:
         run: node tools/coverage.ts report
   # Later pull requests choose scenarios from this. It must not decide whether main passed.
   records:
-    if: needs.validate.outputs.selection == '"all"' && github.ref_type != 'tag' && needs.validate.result == 'success'
-    needs: [validate]
+    if: needs.plan.outputs.records == 'true' && needs.validate.result == 'success'
+    needs: [plan, validate]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     continue-on-error: true

@@ -5,14 +5,23 @@ import { attempt } from "./coverage-record.ts";
 import { verificationTargets } from "./cycle.ts";
 import { command } from "./environment.ts";
 import { readHistory as history } from "./history.ts";
+import { documents } from "./impact.ts";
 import { mainSelection } from "./main-selection.ts";
 import { evaluate, impact, linked } from "./policy.ts";
 import { changesSince, fetchRecords } from "./record.ts";
 import { editOnly, previousSuccess } from "./reuse.ts";
-import { classify, verifyFiles } from "./standalone.ts";
-import { measured, parseSelection, planned, type Selection, suite, work } from "./suite.ts";
+import { classify, requiredFiles, verifyFiles } from "./standalone.ts";
+import { parseSelection, planned, recording, type Selection, suite, work } from "./suite.ts";
 
 function inspect(): Selection {
+  let direct: string[] = [];
+  const selection = select((files) => {
+    direct = files;
+  });
+  verifyFiles(requiredFiles(selection, direct));
+  return selection;
+}
+function select(collect: (files: string[]) => void): Selection {
   const event = process.env.GITHUB_EVENT_PATH;
   const number = process.argv[2];
   if (!event && (!number || !/^\d+$/.test(number))) throw Error("pnpm ci:verify <PR番号>");
@@ -22,7 +31,7 @@ function inspect(): Selection {
     : JSON.parse(command("gh", "api", `repos/${repository}/pulls/${number}`));
   if (!pr) {
     if (process.env.GITHUB_EVENT_NAME !== "push") throw Error("PR情報を取得できません");
-    return mainPush(repository, event!);
+    return mainPush(repository, event!, collect);
   }
   const { base, head, title } = pr;
   if (![base.sha, head.sha].every((sha) => /^[a-f0-9]{40}$/.test(sha)))
@@ -67,6 +76,7 @@ function inspect(): Selection {
       return "same";
   }
   return changed(
+    collect,
     files,
     commits.some((c) => c.parents.length !== 1 || c.removed.length > 0) ||
       command("git", "merge-base", base.sha, head.sha) !== base.sha,
@@ -102,7 +112,11 @@ function merged(
       ),
   );
 }
-function mainPush(repository: string, event: string): Selection {
+function mainPush(
+  repository: string,
+  event: string,
+  collect: (files: string[]) => void,
+): Selection {
   const { before, after, ref } = JSON.parse(readFileSync(event, "utf8"));
   if (ref !== "refs/heads/main" || after !== command("git", "rev-parse", "HEAD")) return "all";
   const selection = merged(repository, before, after, process.env.GITHUB_RUN_ATTEMPT ?? "");
@@ -119,33 +133,61 @@ function mainPush(repository: string, event: string): Selection {
     before,
     after,
   );
-  return changed(files, Boolean(deleted), before, after, repository);
+  return changed(collect, files, Boolean(deleted), before, after, repository);
 }
 
+// Skip only additions/edits that cannot change the measured product or its tests.
+function recordBase(base: string) {
+  let sha = base;
+  for (let depth = 0; depth < 12; depth++) {
+    const parent = command("git", "show", "-s", "--format=%P", sha);
+    if (!/^[a-f0-9]{40}$/.test(parent)) break;
+    const diff = command("git", "diff", "--no-renames", "--name-status", "-z", parent, sha)
+      .split("\0")
+      .filter(Boolean);
+    const files: string[] = [];
+    for (let i = 0; i < diff.length; i += 2) {
+      const file = diff[i + 1];
+      if (!file || !["A", "M"].includes(diff[i] ?? "")) return sha;
+      if (!documents.test(file)) files.push(file);
+    }
+    if (files.length && classify(files).rest.length) break;
+    sha = parent;
+  }
+  return sha;
+}
 function changed(
+  collect: (files: string[]) => void,
   files: string[],
   unsafe: boolean,
   base: string,
   head: string,
   repository: string,
 ): Selection {
-  if (unsafe || !files.length) return "all";
   const { direct, rest } = classify(files);
-  if (direct.length) verifyFiles(direct);
+  collect(direct);
+  if (unsafe || !files.length) return "all";
   const selection = rest.length
     ? impact(
         rest,
         false,
         (path) => command("git", "show", `${base}:${path}`),
         () => {
+          const origin = recordBase(base);
           let source: number | undefined;
-          merged(repository, command("git", "rev-parse", `${base}^`), base, "1", (id) => {
-            source = id;
-          });
+          merged(
+            repository,
+            command("git", "show", "-s", "--format=%P", origin),
+            origin,
+            "1",
+            (id) => {
+              source = id;
+            },
+          );
           const dir = resolve(".local/records");
           const records =
-            (source && fetchRecords(command, repository, base, dir, source)) ||
-            fetchRecords(command, repository, base, dir);
+            (source && fetchRecords(command, repository, origin, dir, source)) ||
+            fetchRecords(command, repository, origin, dir);
           return records && { records, change: changesSince(base) };
         },
       )
@@ -169,6 +211,8 @@ function passed(repository: string, pr: number, base: string, sha: string) {
 function pnpm(...args: string[]) {
   execFileSync("pnpm", args, { stdio: "inherit" });
 }
+const capture = (selection: Selection) =>
+  recording(selection, process.env.GITHUB_EVENT_NAME, process.env.GITHUB_REF_TYPE);
 const ci = process.env.GITHUB_ACTIONS === "true";
 if (ci && process.env.SUITE === "plan") {
   const selection = inspect();
@@ -177,7 +221,7 @@ if (ci && process.env.SUITE === "plan") {
   console.log("検査計画", JSON.stringify(selection), "起動", suites, "省略", skipped);
   appendFileSync(
     process.env.GITHUB_OUTPUT ?? "",
-    `selection=${JSON.stringify(selection)}\nsuites=${JSON.stringify(suites)}\n`,
+    `selection=${JSON.stringify(selection)}\nsuites=${JSON.stringify(suites)}\nrecords=${capture(selection).records}\n`,
   );
   if (process.env.GITHUB_STEP_SUMMARY)
     appendFileSync(
@@ -191,13 +235,8 @@ if (ci && (!process.env.SUITE || !planned(selection).includes(process.env.SUITE)
   throw Error("計画外の検査です");
 const run = suite(ci ? process.env.SUITE : undefined);
 if (selection === "same" || selection === "docs" || selection === "direct") process.exit(0);
-// Main records what each feature ran, for later pull requests to choose from. The review reads
-// the lines no scenario reached, which only a pull request has.
 const pullRequest = process.env.GITHUB_EVENT_NAME === "pull_request";
-const coverage =
-  (pullRequest || process.env.GITHUB_EVENT_NAME === "push") && measured(selection)
-    ? resolve("coverage/raw")
-    : undefined;
+const coverage = capture(selection).coverage ? resolve("coverage/raw") : undefined;
 const plan = typeof selection === "string" ? undefined : selection;
 // No later step needs access to GitHub.
 delete process.env.GH_TOKEN;

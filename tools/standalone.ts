@@ -29,7 +29,7 @@ export function classify(
       !supported.test(file)
     )
       return false;
-    if (source === read && !lstatSync(file).isFile()) return false;
+    if (source === read && !lstatSync(file, { throwIfNoEntry: false })?.isFile()) return false;
     dirs.add(dir);
     return true;
   });
@@ -78,6 +78,11 @@ export function classify(
   return { direct, rest: changes.filter((file) => !direct.includes(file)) };
 }
 
+const definition = "install/v0.1.0/compose.json";
+const clients = ["install/mac.sh", "install/windows.ps1"];
+export function requiredFiles(selection: unknown, direct: string[]) {
+  return selection === "all" ? [...new Set([...direct, ...clients, definition])] : direct;
+}
 export function verifyFiles(direct: string[]) {
   for (const file of direct) {
     const body = read(file);
@@ -121,8 +126,6 @@ export function verifyFiles(direct: string[]) {
         "--no-interpolate",
       ]);
   }
-  const definition = "install/v0.1.0/compose.json";
-  const clients = ["install/mac.sh", "install/windows.ps1"];
   if (direct.some((file) => clients.includes(file) || file === definition)) {
     const hash = createHash("sha256").update(readFileSync(definition)).digest("hex");
     for (const path of clients) {

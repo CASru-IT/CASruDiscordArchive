@@ -257,6 +257,7 @@ Then(
     const empty = probe("");
     expect(empty.path).toBe("/api/guilds");
     expect(empty.accept([])).toBe(true);
+    expect(empty.accept([{ id: "12", name: "合成", enabledSince: null, nodes: [] }])).toBe(true);
     expect(empty.accept({ ok: false })).toBe(false);
     expect(empty.accept([{}])).toBe(false);
     const post = probe("12|34|56");

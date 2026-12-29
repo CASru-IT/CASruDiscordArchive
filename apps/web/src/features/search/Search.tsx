@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   ArrowRight,
   AtSign,
-  ChevronDown,
   Hash,
   ListFilter,
   Search as Magnifier,
@@ -20,14 +19,7 @@ import { useExport } from "../export/ExportContext";
 import { Avatar, PostIdentity } from "../PostIdentity";
 import { buildSearchCriteria, searchAuthors, searchGateway } from "./gateway";
 import { createSearchNavigation, describePlace } from "./navigation";
-import {
-  methodControls,
-  methodOf,
-  parseSearchInput,
-  searchIncludesThreads,
-  setMethod,
-  setOption,
-} from "./query";
+import { completionAt, parseSearchInput, searchIncludesThreads } from "./query";
 import "./Search.css";
 
 function Snippet({ text, term }: { text: string; term: string }) {
@@ -74,34 +66,20 @@ export function Search({
     }),
   );
   const [view, setView] = useState(nav.snapshot);
-  const [showScopes, setShowScopes] = useState(false);
-  const menu = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!showScopes) return;
-    const outside = (e: Event) => {
-      if (e.target instanceof Node && !menu.current?.contains(e.target)) setShowScopes(false);
-    };
-    document.addEventListener("pointerdown", outside, true);
-    document.addEventListener("focusin", outside, true);
-    return () => {
-      document.removeEventListener("pointerdown", outside, true);
-      document.removeEventListener("focusin", outside, true);
-    };
-  }, [showScopes]);
   const [candidateError, setCandidateError] = useState("");
   const list = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
+  const [cursor, setCursor] = useState(0);
   const memberFocus = useRef<string | undefined>(undefined);
   const pendingRestore = useRef<{ scrollTop: number; focusedHitId: string | null } | null>(null);
   const refresh = () => setView(nav.snapshot());
   useEffect(() => {
     nav.setGuilds(guilds);
     const current = nav.snapshot();
-    if (current.candidates.open) nav.openCandidates(current.draft.query);
+    if (current.candidates.open) nav.openCandidates(current.draft.query, cursor);
     setView(nav.snapshot());
-  }, [guilds, nav]);
+  }, [guilds, nav, cursor]);
   useEffect(() => {
-    setShowScopes(false);
     nav.setCurrentLocation(guild.id, node.id);
     setView(nav.snapshot());
   }, [nav, guild.id, node.id]);
@@ -115,14 +93,14 @@ export function Search({
   });
   useLayoutEffect(() => {
     const input = view.draft.query;
-    const match = /(?:^|[\s(])from:([^\s()]*)$/i.exec(input);
+    const match = /^from:(.*)$/i.exec(completionAt(input, cursor).fragment);
     if (!view.candidates.open || !match) {
       setCandidateError("");
       return;
     }
     const controller = new AbortController();
     nav.setAuthors([]);
-    nav.openCandidates(input);
+    nav.openCandidates(input, cursor);
     setView(nav.snapshot());
     setCandidateError("");
     const scope = JSON.parse(scopeKey) as {
@@ -136,7 +114,7 @@ export function Search({
           const current = nav.snapshot();
           if (!current.candidates.open || current.draft.query !== input) return;
           nav.setAuthors(authors);
-          nav.openCandidates(input);
+          nav.openCandidates(input, cursor);
           setView(nav.snapshot());
         })
         .catch((error: unknown) => {
@@ -153,7 +131,7 @@ export function Search({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [nav, onUnauthorized, scopeKey, view.candidates.open, view.draft.query]);
+  }, [nav, onUnauthorized, scopeKey, view.candidates.open, view.draft.query, cursor]);
   useEffect(() => () => nav.invalidateSession(), [nav]);
   useLayoutEffect(() => {
     if (removedId) {
@@ -187,7 +165,6 @@ export function Search({
   const back = () =>
     switchView("search", () => {
       pendingRestore.current = nav.returnToResults();
-      setShowScopes(false);
       setView(nav.snapshot());
     });
   const searchStatus =
@@ -209,7 +186,6 @@ export function Search({
     exporter.clearSearch();
     nav.closeSearch();
     clearHighlight();
-    setShowScopes(false);
     searchInput.current?.focus({ preventScroll: true });
     if (view.mode === "results") switchView("search", refresh);
     else refresh();
@@ -226,13 +202,6 @@ export function Search({
       ? `${view.result.hits.length}件${view.result.nextCursor || view.result.indexLag ? "を表示" : ""}`
       : "";
   const input = view.draft.query;
-  const method = methodOf(input);
-  const controls = methodControls(input);
-  const change = (query: string) => {
-    nav.updateDraft({ query });
-    nav.closeCandidates();
-    refresh();
-  };
   const visit = (hit: { id: string; guildId: string }, memberId?: string) =>
     switchView(hit.guildId === guild.id ? "channel" : "server", () => {
       memberFocus.current = memberId;
@@ -247,17 +216,31 @@ export function Search({
       }
       refresh();
     });
+  const suggest = (field: HTMLInputElement) => {
+    const pos = field.selectionStart ?? field.value.length;
+    setCursor(pos);
+    nav.openCandidates(field.value, pos);
+    refresh();
+  };
   const completeCandidate = () => {
-    nav.selectCandidate();
+    const pos = nav.selectCandidate();
     const next = nav.snapshot().draft.query;
     refresh();
     const field = searchInput.current;
     field?.focus({ preventScroll: true });
-    if (/(?:semantic|image):""$/.test(next))
+    if (pos !== undefined) {
+      setCursor(pos);
       requestAnimationFrame(() => {
-        if (field?.value === next) field.setSelectionRange(next.length - 1, next.length - 1);
+        if (field?.value === next) field.setSelectionRange(pos, pos);
       });
+    }
   };
+  useLayoutEffect(() => {
+    if (showingCandidates)
+      document
+        .getElementById("search-candidate-" + view.candidates.activeIndex)
+        ?.scrollIntoView({ block: "nearest" });
+  }, [showingCandidates, view.candidates.activeIndex]);
   const canReturn = view.canReturn && view.mode === "conversation";
   return (
     <div className="search-panel">
@@ -271,6 +254,7 @@ export function Search({
         <TextField
           ref={searchInput}
           label="投稿を検索"
+          aria-description={`検索範囲 ${activeRoots.length}件 ${activeRoots.map((r) => (r.nodeId ? (describePlace(guilds, r.guildId, r.nodeId)?.breadcrumb ?? r.nodeId) : guilds.find((g) => g.id === r.guildId)?.name)).join("、")}`}
           placeholder="投稿を検索"
           autoComplete="off"
           reserveHint
@@ -284,23 +268,26 @@ export function Search({
               ? `search-candidate-${view.candidates.activeIndex}`
               : undefined
           }
-          onClick={() => {
-            if (!input) {
-              nav.openCandidates("");
-              refresh();
-            }
-          }}
+          onClick={(e) => suggest(e.currentTarget)}
           onChange={(e) => {
-            nav.updateDraft({ query: e.target.value });
-            nav.openCandidates(e.target.value);
-            refresh();
+            nav.updateDraft({ query: e.currentTarget.value });
+            suggest(e.currentTarget);
+          }}
+          onKeyUp={(e) => {
+            if (
+              !e.nativeEvent.isComposing &&
+              ["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)
+            )
+              suggest(e.currentTarget);
           }}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return;
-            if (e.key === "ArrowDown" && !showingCandidates && !input) {
+            if (
+              (e.key === "ArrowDown" && !showingCandidates) ||
+              (e.ctrlKey && e.code === "Space")
+            ) {
               e.preventDefault();
-              nav.openCandidates("");
-              refresh();
+              suggest(e.currentTarget);
               return;
             }
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -308,7 +295,7 @@ export function Search({
               nav.moveCandidate(e.key === "ArrowDown" ? 1 : -1);
               refresh();
             } else if (
-              e.key === "Enter" &&
+              (e.key === "Enter" || (e.key === "Tab" && !e.shiftKey)) &&
               view.candidates.open &&
               view.candidates.items.length > 0
             ) {
@@ -382,132 +369,6 @@ export function Search({
         </div>
       </form>
       <div className="search-tools">
-        <div className="scope-menu" ref={menu}>
-          <button
-            className="scope-trigger"
-            type="button"
-            aria-label={`検索範囲を確認 ${activeRoots.length}件`}
-            title="検索方法と範囲"
-            aria-description="通常検索・意味検索・画像検索の切り替え、件数と表示順"
-            aria-controls="search-scopes"
-            aria-expanded={showScopes}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") setShowScopes(false);
-            }}
-            onClick={() => {
-              nav.closeCandidates();
-              refresh();
-              setShowScopes(!showScopes);
-            }}
-          >
-            <CrossfadeText>
-              {method === "plain" ? "通常" : method === "image" ? "画像" : "意味"}
-            </CrossfadeText>{" "}
-            <CrossfadeText>{`${activeRoots.length}件`}</CrossfadeText>
-            <ChevronDown size={13} />
-          </button>
-          <section
-            id="search-scopes"
-            className="search-scopes"
-            aria-label="検索設定"
-            onKeyDown={(event) => {
-              if (event.key === "Escape") searchInput.current?.focus();
-            }}
-            inert={!showScopes}
-            aria-hidden={!showScopes}
-          >
-            <SmoothHeight>
-              <strong>検索方法</strong>
-              <div className="method-row">
-                {(["plain", "semantic", "image"] as const).map((kind) => (
-                  <button
-                    key={kind}
-                    type="button"
-                    aria-pressed={method === kind}
-                    onClick={() => {
-                      const next = setMethod(input, kind);
-                      change(next);
-                      if (kind === "plain" || next.includes(':""')) {
-                        const field = searchInput.current;
-                        field?.focus({ preventScroll: true });
-                        const start = next.indexOf(':""') + 2;
-                        if (start > 1)
-                          requestAnimationFrame(() => {
-                            if (field?.value === next) field.setSelectionRange(start, start);
-                          });
-                      }
-                    }}
-                  >
-                    {kind === "plain" ? "通常検索" : kind === "semantic" ? "意味検索" : "画像検索"}
-                  </button>
-                ))}
-              </div>
-              <div
-                className="method-collapse"
-                inert={method === "plain"}
-                aria-hidden={method === "plain"}
-              >
-                <div className="method-options">
-                  <label>
-                    上位{" "}
-                    <input
-                      aria-label="検索件数"
-                      type="number"
-                      min="1"
-                      max="100"
-                      value={controls.limit}
-                      onChange={(e) => change(setOption(input, "limit", e.target.value))}
-                    />{" "}
-                    件
-                  </label>
-                  <select
-                    aria-label="表示順"
-                    value={controls.order}
-                    onChange={(e) => change(setOption(input, "sort", e.target.value))}
-                  >
-                    <option value="relevance">関連度順</option>
-                    <option value="newest">新しい順</option>
-                    <option value="oldest">古い順</option>
-                  </select>
-                  <small>最新版のみ</small>
-                </div>
-              </div>
-              <section aria-label="検索範囲">
-                <strong>検索範囲</strong>
-                {activeRoots.length === 0 && (
-                  <p>検索欄にチャンネル名を入力して候補から選択してください。</p>
-                )}
-                {activeRoots.map((root) => {
-                  const g = guilds.find((item) => item.id === root.guildId);
-                  const nodeName = g?.nodes.find((item) => item.id === root.nodeId)?.name;
-                  const label =
-                    (root.nodeId && describePlace(guilds, root.guildId, root.nodeId)?.breadcrumb) ??
-                    `${g?.name ?? root.guildId} / ${nodeName ?? root.nodeId ?? "全体"}`;
-                  return (
-                    <button
-                      key={`${root.guildId}/${root.nodeId}`}
-                      type="button"
-                      aria-label={`${label}を範囲から外す`}
-                      title="範囲から外す"
-                      onKeyDown={(event) => {
-                        if (event.key === "Escape") searchInput.current?.focus();
-                      }}
-                      onClick={() => {
-                        nav.updateDraft({ roots: activeRoots.filter((item) => item !== root) });
-                        refresh();
-                        setShowScopes(false);
-                        searchInput.current?.focus({ preventScroll: true });
-                      }}
-                    >
-                      <span>{label}</span>
-                      <X size={15} />
-                    </button>
-                  );
-                })}
-              </section>
-            </SmoothHeight>
-          </section>
-        </div>
         <div
           className="search-return"
           data-visible={canReturn}

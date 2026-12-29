@@ -8,7 +8,7 @@ export type InputCondition =
     }
   | { type: "createdAt"; from?: string; to?: string }
   | { type: "hasAttachment" | "edited" | "deleted"; value: boolean };
-export type Method = "plain" | "semantic" | "image";
+
 export type VectorOptions = {
   kind: "conversation" | "image";
   text: string;
@@ -79,6 +79,16 @@ function parseOptions(input: string) {
   const tokens = rawTokens.filter((token, index) => {
     if (token === "(") depth++;
     if (token === ")") depth--;
+    if (/^in:/i.test(token)) {
+      if (!token.slice(3).trim()) throw Error("in: の後に検索範囲を入力してください。");
+      if (
+        depth ||
+        ["AND", "OR", "NOT"].includes(rawTokens[index - 1] ?? "") ||
+        ["AND", "OR"].includes(rawTokens[index + 1] ?? "")
+      )
+        throw Error("検索範囲は論理式の外で指定してください。");
+      return false;
+    }
     const setting = /^(semantic|image|limit|sort):(.*)$/i.exec(token);
     if (setting) {
       const key = setting[1]!.toLowerCase();
@@ -224,77 +234,31 @@ export function parseSearchInput(input: string): ParsedInput {
   }
 }
 
-function terms(input: string) {
-  const parts: string[] = [];
-  let token = "",
+export function scopeNames(input: string) {
+  return tokensOf(input)
+    .filter((t) => /^in:/i.test(t))
+    .map((t) => t.slice(3));
+}
+export function completionAt(input: string, caret = input.length) {
+  let start = 0,
     quoted = false,
     escaped = false;
-  for (const c of input) {
-    if (!quoted && /[\s()]/.test(c)) {
-      if (token) parts.push(token);
-      token = "";
-      if (c === "(" || c === ")") parts.push(c);
-      continue;
+  for (let i = 0; i <= input.length; i++) {
+    const c = input[i] ?? "";
+    if (!quoted && (!c || /[\s()]/.test(c))) {
+      if (i >= caret) return { start, end: i, fragment: input.slice(start, caret) };
+      start = i + 1;
     }
-    token += c;
     if (escaped) escaped = false;
     else if (quoted && c === "\\") escaped = true;
     else if (c === '"') quoted = !quoted;
   }
-  if (token) parts.push(token);
-  return parts;
+  return { start, end: input.length, fragment: input.slice(start, caret) };
 }
-export function methodControls(input: string) {
-  const parts = terms(input).map((token) => {
-    try {
-      return tokensOf(token)[0] ?? token;
-    } catch {
-      return token;
-    }
-  });
-  return {
-    limit: parts.find((p) => /^limit:/i.test(p))?.slice(6) ?? "20",
-    order: parts.find((p) => /^sort:/i.test(p))?.slice(5) ?? "relevance",
-  };
-}
-export function methodOf(input: string): Method {
-  const token = terms(input).find((t) => /^(image|semantic):/i.test(t));
-  return !token ? "plain" : /^image:/i.test(token) ? "image" : "semantic";
-}
-export function setMethod(input: string, method: Method) {
+export function hasMethod(input: string) {
   try {
-    tokensOf(input);
+    return tokensOf(input).some((t) => /^(semantic|image):/i.test(t));
   } catch {
-    return input;
+    return false;
   }
-  const parts = terms(input);
-  const ix = parts.findIndex((t) => /^(image|semantic):/i.test(t));
-  if (ix >= 0) {
-    const text = parts[ix]!.slice(parts[ix]!.indexOf(":") + 1);
-    parts[ix] =
-      method === "plain"
-        ? !text || text === '""'
-          ? ""
-          : text.startsWith('"')
-            ? text
-            : JSON.stringify(text)
-        : method + ":" + text;
-    return parts
-      .filter((t) => method !== "plain" || !/^(limit|sort):/i.test(t))
-      .join(" ")
-      .trim();
-  }
-  if (method === "plain") return input;
-  const first = parts.findIndex(
-    (t) => (t.includes(":") && !t.startsWith('"')) || ["AND", "OR", "NOT", "(", ")"].includes(t),
-  );
-  const words = parts.splice(0, first < 0 ? parts.length : first);
-  const text = words
-    .map((word) => (word.startsWith('"') ? tokensOf(word)[0]?.slice(1) : word))
-    .join(" ");
-  return [method + ":" + JSON.stringify(text), ...parts].join(" ");
-}
-export function setOption(input: string, key: "sort" | "limit", value: string) {
-  const parts = terms(input).filter((t) => !t.toLowerCase().startsWith(key + ":"));
-  return [...parts, key + ":" + value].join(" ");
 }

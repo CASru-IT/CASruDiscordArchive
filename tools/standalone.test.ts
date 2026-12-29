@@ -60,3 +60,29 @@ it("導入ファイルは直接検査し、破損したデータとシェルを�
     rmSync(dir, { recursive: true, force: true });
   }
 });
+it("削除と混在しても残るスクリプトと全件時の導入ファイルを検査する", async () => {
+  const { requiredFiles } = await import("./standalone.ts");
+  const paths = ["install/mac.sh", "install/windows.ps1", "install/v0.1.0/compose.json"];
+  expect(requiredFiles("all", ["kit/sample.sh", paths[0]!]).sort()).toEqual(
+    [...paths, "kit/sample.sh"].sort(),
+  );
+  expect(requiredFiles("same", [])).toEqual([]);
+  expect(requiredFiles("direct", ["kit/sample.sh"])).toEqual(["kit/sample.sh"]);
+  expect(classify(["missing/deleted.sh"]).direct).toEqual([]);
+});
+it("配布と部分的なmainの計測を省き、全シナリオを通るサーバー変更では記録する", async () => {
+  const { recording } = await import("./suite.ts");
+  const server = impact(["apps/api/src/app.ts"]);
+  if (typeof server === "string") throw Error("サーバーの計画が必要です");
+  expect(recording(server, "pull_request", "branch")).toEqual({ records: true, coverage: true });
+  expect(recording("all", "push", "tag")).toEqual({ records: false, coverage: false });
+  expect(recording("all", "push", "branch")).toEqual({ records: true, coverage: true });
+  expect(recording({ ...server, ui: [] }, "push", "branch")).toEqual({
+    records: false,
+    coverage: false,
+  });
+  expect(recording({ ...server, ui: [] }, "pull_request", "branch")).toEqual({
+    records: false,
+    coverage: true,
+  });
+});

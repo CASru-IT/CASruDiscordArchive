@@ -107,7 +107,7 @@ jobs:
           path: .turbo/ci-build
           key: ${{ steps.api-build.outputs.cache-primary-key }}
       - name: シナリオの通過をまとめる
-        if: github.event_name == 'pull_request' && matrix.suite != 'dev-verify'
+        if: github.event_name == 'pull_request' && matrix.suite != 'dev-verify' && (needs.plan.outputs.selection == '"all"' || contains(needs.plan.outputs.selection, '"coverage":true'))
         continue-on-error: true
         env:
           SUITE: ${{ matrix.suite }}
@@ -116,7 +116,7 @@ jobs:
           if [ -d coverage/raw ]; then sudo chmod -R a+rX coverage/raw; fi
           node tools/coverage.ts pack "$SUITE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: github.event_name == 'pull_request' && matrix.suite != 'dev-verify'
+        if: github.event_name == 'pull_request' && matrix.suite != 'dev-verify' && (needs.plan.outputs.selection == '"all"' || contains(needs.plan.outputs.selection, '"coverage":true'))
         continue-on-error: true
         with:
           name: gherkin-coverage-${{ strategy.job-index }}

@@ -100,7 +100,7 @@ export function complete(selection: Selection, jobs: unknown[]) {
 }
 function isPlan(value: unknown): value is Plan {
   if (!value || typeof value !== "object") return false;
-  const { check, bdd, ui, integration, verify, coverage, ...rest } = value as Record<
+  const { check, tools, bdd, ui, integration, verify, coverage, ...rest } = value as Record<
     string,
     unknown
   >;
@@ -109,6 +109,7 @@ function isPlan(value: unknown): value is Plan {
   const scope = (item: unknown) => item === "all" || list(item, /^features\/[\w/-]+\.feature$/);
   return (
     !Object.keys(rest).length &&
+    (check === null ? tools === "all" : list(tools, /^tools\/[\w.-]+\.test\.ts$/)) &&
     (check === null || list(check, /^(apps|packages)\/[a-z0-9-]+$/)) &&
     scope(ui) &&
     scope(integration) &&

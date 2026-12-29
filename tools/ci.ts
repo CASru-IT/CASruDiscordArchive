@@ -124,34 +124,29 @@ const plan = typeof selection === "string" ? undefined : selection;
 delete process.env.GH_TOKEN;
 if (run.check) {
   const roots = plan?.check;
-  if (!roots || roots.some((root) => !existsSync(`${root}/package.json`))) {
+  const full = !roots || roots.some((root) => !existsSync(`${root}/package.json`));
+  if (full) {
     console.log("通常検査の全体");
-    pnpm("check");
+    pnpm("check:base");
   } else {
     const filters = roots.map((dir) => `--filter=...{./${dir}}`);
     console.log("影響範囲の検査", roots);
     pnpm("arch");
-    // rebuild.test imports the search adapter and its workspace dependencies from dist.
-    pnpm("exec", "turbo", "run", "build", "--filter=@casru/search");
-    pnpm("test:tools");
     pnpm("exec", "biome", "check", ...roots);
     pnpm("exec", "turbo", "run", "typecheck", "build", "test", ...filters);
-    if (plan.bdd) {
-      // The scenarios load the API, which a change to the screens or the Bot does not build.
-      pnpm("exec", "turbo", "run", "build", "--filter=@casru/api");
-      pnpm("test:bdd");
-    }
-    if (roots.some((dir) => dir === "apps/api" || dir.startsWith("packages/"))) pnpm("api:verify");
+    if (plan.tools !== "all" && plan.tools.length) pnpm("test:tools", ...plan.tools);
+    if (roots.includes("apps/api"))
+      execFileSync(process.execPath, ["tools/contract.ts"], { stdio: "inherit" });
+    else if (roots.includes("packages/api-client")) pnpm("api:verify");
+    else if (plan.bdd) pnpm("exec", "turbo", "run", "build", "--filter=@casru/api");
   }
-}
-if (run.check && coverage && pullRequest) {
-  // Repeat after the checks passed: measuring must never change their result.
-  const finished = attempt(coverage, () => {
-    pnpm("build:maps");
-    process.env.GHERKIN_COVERAGE = coverage;
+  if (full || plan.bdd) {
+    if (coverage && pullRequest) {
+      if (attempt(coverage, () => pnpm("build:maps"))) process.env.GHERKIN_COVERAGE = coverage;
+      else console.warn("::warning::シナリオの通過を計測できませんでした");
+    }
     pnpm("test:bdd");
-  });
-  if (!finished) console.warn("::warning::シナリオの通過を計測できませんでした");
+  }
 }
 if (coverage && (run.ui || run.integration)) process.env.GHERKIN_COVERAGE = coverage;
 const { ui, integration, verify } = work(selection, ci ? process.env.SUITE : undefined);

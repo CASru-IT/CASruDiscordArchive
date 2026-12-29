@@ -10,6 +10,7 @@ export type Scope = "all" | string[];
 export type Plan = {
   /** Workspaces for the narrowed common check. null runs the whole of it. */
   check: string[] | null;
+  tools: Scope;
   /** Whether the narrowed check needs the scenarios without services. */
   bdd: boolean;
   ui: Scope;
@@ -339,14 +340,20 @@ function tracer(tracked: string[]) {
   };
 }
 
-/** Features whose steps load the module in the test process, where no container records it. */
-export function loaders(tracked: string[], files: string[]) {
+function loadedBy(imports: Map<string, string[]>, files: string[]) {
   const importers = new Map<string, string[]>();
-  for (const [file, targets] of references(tracked).imports)
+  for (const [file, targets] of imports)
     for (const target of targets) importers.set(target, [...(importers.get(target) ?? []), file]);
-  const reached = closure(files, (file) => importers.get(file) ?? []);
+  const reached = [...closure(files, (file) => importers.get(file) ?? [])];
+  return { reached, tools: reached.filter((f) => /^tools\/.*\.test\.ts$/.test(f)).sort() };
+}
+
+/** Features whose steps load the module in the test process, where no container records it. */
+export function loaders(tracked: string[], files: string[], imports = references(tracked).imports) {
+  const { reached, tools } = loadedBy(imports, files);
   const { used } = stepUsers(tracked);
   return {
+    tools,
     features: [...reached].flatMap((file) => [...(used.get(file) ?? [])]),
     screens: [...reached].some((file) => file.startsWith("apps/web/")),
   };
@@ -382,6 +389,8 @@ export function impact(
     return tracked;
   };
   let trace: ReturnType<typeof tracer> | undefined;
+  let graph: ReturnType<typeof references> | undefined;
+  const refs = () => (graph ??= references(list()));
   for (const file of files) {
     if (documents.test(file)) {
       console.log(file, "→ 資料");
@@ -391,7 +400,7 @@ export function impact(
     const web = /^apps\/web\/(index\.html|vite\.config\.ts|public\/)/.test(file);
     if (root || web) {
       const dir = root ?? "apps/web";
-      if (/\.test\.tsx?$/.test(file) && !references(list()).users.get(file)) {
+      if (/\.test\.tsx?$/.test(file) && !refs().users.get(file)) {
         if (!workspaceRoot.test(dir)) return everything(`${file} 未知のワークスペース`);
         unitOnly.add(dir);
         console.log(file, "→ 単体テストのみ");
@@ -450,16 +459,17 @@ export function impact(
     console.log("変更した製品コードの推移的な利用側", [...roots]);
   }
   const server = [...roots].some((dir) => !webOnly.has(dir));
-  if (roots.size && !server) {
-    // Some scenarios without services load screen modules directly.
-    const { users } = references(list());
-    const reached = closure(sources, (f) => users.get(f) ?? []);
-    bdd = [...reached].some((f) => f.startsWith("features/"));
+  let tools: Scope = full ? "all" : [];
+  if (roots.size) {
+    const { users } = refs();
+    const reached = [...closure(sources, (f) => users.get(f) ?? [])];
+    if (!server) bdd = reached.some((f) => f.startsWith("features/"));
+    if (!full) tools = loadedBy(refs().imports, sources).tools;
   }
   if (!files.some((file) => !documents.test(file))) return "docs";
   let screens = [...changed].some((dir) => webOnly.has(dir));
   if (server && !unrecorded) {
-    const loaded = loaders(list(), sources);
+    const loaded = loaders(list(), sources, refs().imports);
     screens ||= loaded.screens;
     const known = new Set(runtime?.records.features);
     const unknown = list().filter((path) => path.endsWith(".feature") && !known.has(path));
@@ -472,6 +482,7 @@ export function impact(
   } else if (server) console.log("実行記録で絞らない", unrecorded);
   const whole = server && !!unrecorded;
   const plan: Plan = {
+    tools,
     check: full ? null : [...new Set([...roots, ...unitOnly])].sort(),
     bdd: bdd || server,
     ui: whole || screens || (roots.size && !server) ? "all" : [...ui].sort(),

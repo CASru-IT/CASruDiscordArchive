@@ -65,15 +65,15 @@ function inspect(): Selection {
       return "same";
   }
   const show = (path: string) => command("git", "show", `${base.sha}:${path}`);
-  const records = files.some((file) => /^(apps\/(api|bot)|packages\/[^/]+)\/src\//.test(file))
-    ? fetchRecords(command, repository, base.sha, resolve(".local/records"))
-    : undefined;
   const selection = impact(
     files,
     commits.some((c) => c.parents.length !== 1 || c.removed.length > 0) ||
       command("git", "merge-base", base.sha, head.sha) !== base.sha,
     show,
-    records && { records, change: changesSince(base.sha) },
+    () => {
+      const records = fetchRecords(command, repository, base.sha, resolve(".local/records"));
+      return records && { records, change: changesSince(base.sha) };
+    },
   );
   if (selection === "docs") command("git", "diff", "--check", base.sha, head.sha);
   return selection;
@@ -129,7 +129,7 @@ if (run.check) {
     console.log("通常検査の全体");
     pnpm("check:base");
   } else {
-    const filters = roots.map((dir) => `--filter=...{./${dir}}`);
+    const filters = roots.map((dir) => `--filter={./${dir}}`);
     console.log("影響範囲の検査", roots);
     pnpm("arch");
     pnpm("exec", "biome", "check", ...roots);

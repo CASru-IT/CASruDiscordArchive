@@ -49,7 +49,6 @@ jobs:
       selection: ${{ needs.plan.outputs.selection }}
     runs-on: ubuntu-latest
     strategy:
-      fail-fast: false
       matrix:
         suite: ${{ fromJSON(needs.plan.outputs.suites) }}
     timeout-minutes: 25

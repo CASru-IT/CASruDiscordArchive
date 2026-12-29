@@ -300,8 +300,7 @@ export function stepUsers(tracked: string[]) {
 type Targets = { features: Set<string>; verify: boolean } | string;
 
 /** Follows test-side files to what runs them. A string explains why everything must run. */
-function tracer(tracked: string[]) {
-  const { users, imports, typed } = references(tracked);
+function tracer(tracked: string[], { users, imports, typed }: ReturnType<typeof references>) {
   const planner = closure(planners, (file) => imports.get(file) ?? []);
   const scripts = [...(read("package.json") ?? "").matchAll(/tools\/[\w.-]+\.(?:ts|mjs)/g)].map(
     (m) => m[0],
@@ -359,11 +358,22 @@ export function loaders(tracked: string[], files: string[], imports = references
   };
 }
 
+// One invocation plans against a single checkout. Multiple selections share its read-only index.
+function once<T>(build: () => T) {
+  let value: T | undefined;
+  return () => (value ??= build());
+}
+const list = once(() =>
+  execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" }).split("\0").filter(Boolean),
+);
+const refs = once(() => references(list()));
+const trace = once(() => tracer(list(), refs()));
+type Runtime = { records: Records; change: (path: string) => Change };
 export function impact(
   files: string[],
   unsafe = false,
   base: Reader = () => undefined,
-  runtime?: { records: Records; change: (path: string) => Change },
+  input?: Runtime | (() => Runtime | undefined),
 ): "all" | "docs" | Plan {
   const everything = (reason: string) => {
     console.log("全体を選択", reason);
@@ -379,18 +389,6 @@ export function impact(
   let bdd = false;
   let verify = false;
   const ran = new Set<string>();
-  // Why the execution records cannot narrow the server side.
-  let unrecorded = runtime ? undefined : "実行記録がない";
-  let tracked: string[] | undefined;
-  const list = () => {
-    tracked ??= execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" })
-      .split("\0")
-      .filter(Boolean);
-    return tracked;
-  };
-  let trace: ReturnType<typeof tracer> | undefined;
-  let graph: ReturnType<typeof references> | undefined;
-  const refs = () => (graph ??= references(list()));
   for (const file of files) {
     if (documents.test(file)) {
       console.log(file, "→ 資料");
@@ -407,13 +405,7 @@ export function impact(
       } else {
         changed.add(dir);
         sources.push(file);
-        const found =
-          runtime && !webOnly.has(dir)
-            ? reach(runtime.records, file, runtime.change(file))
-            : undefined;
-        if (typeof found === "string") unrecorded ??= found;
-        else for (const feature of found ?? []) ran.add(feature);
-        console.log(file, "→ 製品コード", dir, found ?? "");
+        console.log(file, "→ 製品コード", dir);
       }
       continue;
     }
@@ -430,8 +422,7 @@ export function impact(
       continue;
     }
     if (!traced.test(file)) return everything(`${file} 影響を限定する規則がない`);
-    trace ??= tracer(list());
-    const targets = trace(file);
+    const targets = trace()(file);
     if (typeof targets === "string") return everything(`${file} ${targets}`);
     full = true;
     const added: string[] = [];
@@ -459,17 +450,31 @@ export function impact(
     console.log("変更した製品コードの推移的な利用側", [...roots]);
   }
   const server = [...roots].some((dir) => !webOnly.has(dir));
+  const runtime = !server ? undefined : typeof input === "function" ? input() : input;
+  let unrecorded = runtime ? undefined : "実行記録がない";
+  if (server && runtime) {
+    for (const file of sources) {
+      if (webOnly.has(file.split("/").slice(0, 2).join("/"))) continue;
+      const found = reach(runtime.records, file, runtime.change(file));
+      console.log(file, "→ 実行記録", found);
+      if (typeof found === "string") {
+        unrecorded = found;
+        break;
+      }
+      for (const feature of found) ran.add(feature);
+    }
+  }
   let tools: Scope = full ? "all" : [];
-  if (roots.size) {
+  if (roots.size && !server) {
     const { users } = refs();
     const reached = [...closure(sources, (f) => users.get(f) ?? [])];
-    if (!server) bdd = reached.some((f) => f.startsWith("features/"));
-    if (!full) tools = loadedBy(refs().imports, sources).tools;
+    bdd = reached.some((f) => f.startsWith("features/"));
   }
   if (!files.some((file) => !documents.test(file))) return "docs";
   let screens = [...changed].some((dir) => webOnly.has(dir));
   if (server && !unrecorded) {
     const loaded = loaders(list(), sources, refs().imports);
+    if (!full) tools = loaded.tools;
     screens ||= loaded.screens;
     const known = new Set(runtime?.records.features);
     const unknown = list().filter((path) => path.endsWith(".feature") && !known.has(path));
@@ -479,7 +484,10 @@ export function impact(
       if (found.has("integration")) integration.add(feature);
     }
     console.log("実行記録で絞る", { ui: screens ? "all" : ui.size, integration: integration.size });
-  } else if (server) console.log("実行記録で絞らない", unrecorded);
+  } else {
+    if (server) console.log("実行記録で絞らない", unrecorded);
+    if (!full && sources.length) tools = loadedBy(refs().imports, sources).tools;
+  }
   const whole = server && !!unrecorded;
   const plan: Plan = {
     tools,

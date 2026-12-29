@@ -13,6 +13,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiError } from "../../client";
 import { CrossfadeText } from "../../components/CrossfadeText";
 import { PageEdge } from "../../components/PageEdge";
+import { SmoothHeight } from "../../components/SmoothHeight";
+import { switchView } from "../../components/switchView";
 import { TextField } from "../../components/TextField";
 import { useExport } from "../export/ExportContext";
 import { Avatar, PostIdentity } from "../PostIdentity";
@@ -40,7 +42,6 @@ type Props = {
   select: (guild: Guild, node: Channel) => void;
   onUnauthorized: () => void;
   onModeChange: (results: boolean) => void;
-  openExport: () => void;
   clearHighlight: () => void;
   removedId?: { id: string; sequence: number } | undefined;
   openMessage: (guildId: string, channelId: string, id: string) => void;
@@ -52,7 +53,6 @@ export function Search({
   select,
   onUnauthorized,
   onModeChange,
-  openExport,
   clearHighlight,
   openMessage,
   removedId,
@@ -171,11 +171,12 @@ export function Search({
     );
     (target ?? searchInput.current)?.focus({ preventScroll: true });
   }, [view.mode]);
-  const back = () => {
-    pendingRestore.current = nav.returnToResults();
-    setShowScopes(false);
-    setView(nav.snapshot());
-  };
+  const back = () =>
+    switchView("search", () => {
+      pendingRestore.current = nav.returnToResults();
+      setShowScopes(false);
+      setView(nav.snapshot());
+    });
   const searchStatus =
     view.loading && view.result.kind !== "ok"
       ? "検索中…"
@@ -191,12 +192,14 @@ export function Search({
   const searchError = view.result.kind !== "ok" && view.result.kind !== "idle";
   const activeRoots = view.draft.roots ?? [{ guildId: guild.id, nodeId: node.id }];
   const clearSearch = () => {
+    // Close immediately, even if the user confirms a ZIP or starts another query this frame.
     exporter.clearSearch();
     nav.closeSearch();
     clearHighlight();
     setShowScopes(false);
-    setView(nav.snapshot());
     searchInput.current?.focus({ preventScroll: true });
+    if (view.mode === "results") switchView("search", refresh);
+    else refresh();
   };
   const showingCandidates =
     view.candidates.open && (view.candidates.items.length > 0 || !!candidateError);
@@ -285,37 +288,40 @@ export function Search({
           inert={!showingCandidates}
           aria-hidden={!showingCandidates}
         >
-          {view.candidates.items.map((item, i) => (
-            <div
-              key={item.key}
-              id={`search-candidate-${i}`}
-              role="option"
-              tabIndex={-1}
-              aria-selected={i === view.candidates.activeIndex}
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  while (nav.snapshot().candidates.activeIndex !== i) nav.moveCandidate(1);
-                  nav.selectCandidate();
-                  refresh();
-                }}
+          <SmoothHeight>
+            {view.candidates.items.map((item, i) => (
+              <div
+                key={item.key}
+                id={`search-candidate-${i}`}
+                className="enter"
+                role="option"
+                tabIndex={-1}
+                aria-selected={i === view.candidates.activeIndex}
               >
-                {item.kind === "filter" ? (
-                  <ListFilter size={15} />
-                ) : item.kind === "author" ? (
-                  <AtSign size={15} />
-                ) : (
-                  <Hash size={15} />
-                )}
-                <span>{item.label}</span>{" "}
-                <small>{item.kind === "filter" ? item.description : item.affiliation}</small>
-              </button>
-            </div>
-          ))}
-          <p role="status">
-            <CrossfadeText>{candidateError}</CrossfadeText>
-          </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    while (nav.snapshot().candidates.activeIndex !== i) nav.moveCandidate(1);
+                    nav.selectCandidate();
+                    refresh();
+                  }}
+                >
+                  {item.kind === "filter" ? (
+                    <ListFilter size={15} />
+                  ) : item.kind === "author" ? (
+                    <AtSign size={15} />
+                  ) : (
+                    <Hash size={15} />
+                  )}
+                  <span>{item.label}</span>{" "}
+                  <small>{item.kind === "filter" ? item.description : item.affiliation}</small>
+                </button>
+              </div>
+            ))}
+            <p role="status">
+              <CrossfadeText>{candidateError}</CrossfadeText>
+            </p>
+          </SmoothHeight>
         </div>
       </form>
       <div className="search-tools">
@@ -345,37 +351,39 @@ export function Search({
             inert={!showScopes}
             aria-hidden={!showScopes}
           >
-            <strong>検索範囲</strong>
-            {activeRoots.length === 0 && (
-              <p>検索欄にチャンネル名を入力して候補から選択してください。</p>
-            )}
-            {activeRoots.map((root) => {
-              const g = guilds.find((item) => item.id === root.guildId);
-              const nodeName = g?.nodes.find((item) => item.id === root.nodeId)?.name;
-              const label =
-                (root.nodeId && describePlace(guilds, root.guildId, root.nodeId)?.breadcrumb) ??
-                `${g?.name ?? root.guildId} / ${nodeName ?? root.nodeId ?? "全体"}`;
-              return (
-                <button
-                  key={`${root.guildId}/${root.nodeId}`}
-                  type="button"
-                  aria-label={`${label}を範囲から外す`}
-                  title="範囲から外す"
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape") searchInput.current?.focus();
-                  }}
-                  onClick={() => {
-                    nav.updateDraft({ roots: activeRoots.filter((item) => item !== root) });
-                    refresh();
-                    setShowScopes(false);
-                    searchInput.current?.focus({ preventScroll: true });
-                  }}
-                >
-                  <span>{label}</span>
-                  <X size={15} />
-                </button>
-              );
-            })}
+            <SmoothHeight>
+              <strong>検索範囲</strong>
+              {activeRoots.length === 0 && (
+                <p>検索欄にチャンネル名を入力して候補から選択してください。</p>
+              )}
+              {activeRoots.map((root) => {
+                const g = guilds.find((item) => item.id === root.guildId);
+                const nodeName = g?.nodes.find((item) => item.id === root.nodeId)?.name;
+                const label =
+                  (root.nodeId && describePlace(guilds, root.guildId, root.nodeId)?.breadcrumb) ??
+                  `${g?.name ?? root.guildId} / ${nodeName ?? root.nodeId ?? "全体"}`;
+                return (
+                  <button
+                    key={`${root.guildId}/${root.nodeId}`}
+                    type="button"
+                    aria-label={`${label}を範囲から外す`}
+                    title="範囲から外す"
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") searchInput.current?.focus();
+                    }}
+                    onClick={() => {
+                      nav.updateDraft({ roots: activeRoots.filter((item) => item !== root) });
+                      refresh();
+                      setShowScopes(false);
+                      searchInput.current?.focus({ preventScroll: true });
+                    }}
+                  >
+                    <span>{label}</span>
+                    <X size={15} />
+                  </button>
+                );
+              })}
+            </SmoothHeight>
           </section>
         </div>
         <div
@@ -418,13 +426,13 @@ export function Search({
                   places: scope.places,
                   cursor: null,
                 });
+                const indexPending = view.result.indexLag;
                 exporter.chooseSearch({
                   ...criteria,
                   places: scope.places,
-                  indexPending: view.result.indexLag,
+                  indexPending,
                 });
                 setExportMode(true);
-                openExport();
               }}
             >
               検索結果を書き出す
@@ -455,18 +463,20 @@ export function Search({
                 data-hit={hit.id}
                 key={hit.id}
                 type="button"
-                onClick={() => {
-                  const target = nav.openHit(hit.id, list.current?.scrollTop ?? 0);
-                  if (target) {
-                    const g = guilds.find((g) => g.id === target.guildId);
-                    const n = g?.nodes.find((n) => n.id === target.channelId);
-                    if (g && n) {
-                      openMessage(target.guildId, target.channelId, target.messageId);
-                      select(g, n);
+                onClick={() =>
+                  switchView(hit.guildId === guild.id ? "channel" : "server", () => {
+                    const target = nav.openHit(hit.id, list.current?.scrollTop ?? 0);
+                    if (target) {
+                      const g = guilds.find((g) => g.id === target.guildId);
+                      const n = g?.nodes.find((n) => n.id === target.channelId);
+                      if (g && n) {
+                        openMessage(target.guildId, target.channelId, target.messageId);
+                        select(g, n);
+                      }
                     }
-                  }
-                  refresh();
-                }}
+                    refresh();
+                  })
+                }
               >
                 <Avatar author={hit.author} avatar={hit.avatar ?? null} />
                 <span className="hit-content">

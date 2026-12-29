@@ -1,0 +1,91 @@
+.settings > header {
+  padding: 0 8px;
+  gap: 4px;
+}
+.settings .management-mode {
+  margin-right: 0;
+}
+.settings .management-mode button {
+  padding: 0;
+  white-space: nowrap;
+  font-size: var(--caption-size);
+}
+.vector-mode {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  position: relative;
+  border-bottom: 1px solid var(--line);
+  margin: 4px 16px 0;
+}
+.vector-mode button {
+  color: var(--muted);
+  font-size: var(--label-size);
+  padding: 10px 0;
+}
+.vector-mode button:is(:hover, [aria-pressed="true"]) {
+  color: #eee;
+}
+.vector-mode::after {
+  content: "";
+  position: absolute;
+  bottom: -1px;
+  width: 50%;
+  height: 2px;
+  background: #ddd;
+  border-radius: 2px;
+  transition: transform var(--panel);
+}
+.vector-mode[data-auto="false"]::after {
+  transform: translateX(100%);
+}
+.vector-report {
+  display: grid;
+  gap: 7px;
+  padding-top: 4px;
+}
+.vectors .report {
+  overflow-wrap: anywhere;
+}
+.vectors .report .action {
+  justify-content: center;
+}
+.vectors .fold > div {
+  min-width: 0;
+}
+
+.vectors .scroll:first-child > section:not(.reports) {
+  padding: 22px 19px;
+}
+
+.vector-disclosure {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 0;
+  font-size: var(--label-size);
+  color: #ddd;
+  font-weight: 600;
+}
+.vector-disclosure svg {
+  color: var(--muted);
+  transition: transform var(--panel);
+}
+
+.vector-disclosure:hover {
+  color: white;
+}
+.vector-attention {
+  display: block;
+  color: #e8ba79;
+  padding: 2px 0 4px 22px;
+}
+.vector-list {
+  max-height: min(60dvh, 540px);
+  padding-right: 6px;
+  display: block;
+  overflow-y: auto;
+  overscroll-behavior-y: none;
+  scrollbar-gutter: stable;
+}

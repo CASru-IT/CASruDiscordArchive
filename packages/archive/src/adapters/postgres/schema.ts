@@ -315,3 +315,9 @@ export const vectorCaptions = pgTable(
   },
   (t) => [primaryKey({ columns: [t.messageId, t.attachmentId] })],
 );
+
+export const vectorPolicies = pgTable("vector_policies", {
+  guildId: text("guild_id").primaryKey(),
+  enabledSince: timestamp("enabled_since", { withTimezone: true }),
+  overrides: jsonb("overrides").$type<Record<string, "include" | "exclude">>().notNull(),
+});

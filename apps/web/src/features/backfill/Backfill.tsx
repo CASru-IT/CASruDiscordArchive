@@ -6,10 +6,10 @@ import { decimalInteger } from "../../components/numericInput";
 import { useToast } from "../../components/Toast";
 import { createRequestScope } from "../../requestScope";
 import { useProgress } from "./useProgress";
+import { useVectors } from "./useVectors";
 
 type Props = {
   guilds: Guild[];
-  open: boolean;
   refresh: (keepError?: boolean) => Promise<void>;
   fail: (e: unknown) => void;
 };
@@ -17,13 +17,18 @@ type Selection = JobRequest["selection"];
 type Draft = { selection: Selection; limited: boolean; count: string; retry?: JobRequest };
 const initial: Draft = { selection: [], limited: false, count: "100" };
 
-function useManagement({ guilds, open, fail, refresh }: Props) {
-  const [manual, setManual] = useState(false);
+function useManagement({ guilds, fail, refresh }: Props) {
+  const [mode, setMode] = useState<"manual" | "vectors" | "settings">("settings");
+  const manual = mode === "manual";
+  const vectors = useVectors(guilds, mode === "vectors", fail);
+  function setManual(enabled: boolean) {
+    setMode(enabled ? "manual" : "settings");
+  }
   const [draft, setDraft] = useState(initial);
   const [busy, setBusy] = useState<string>();
   const [scope] = useState(createRequestScope);
   useEffect(() => scope.invalidate, [scope]);
-  const visible = open && manual;
+  const visible = manual;
   const progress = useProgress(visible, refresh, fail);
   const notify = useToast();
   const { selection, limited, count, retry } = draft;
@@ -98,6 +103,8 @@ function useManagement({ guilds, open, fail, refresh }: Props) {
   }
   return {
     manual,
+    vectors,
+    showVectors: () => setMode("vectors"),
     setManual,
     visible,
     progress,

@@ -76,7 +76,9 @@ When(
     await button(page, "再送する").click();
     await expect.poll(() => ids.length).toBe(2);
     expect(ids[0]).toEqual(ids[1]);
-    await expect(settings(page)).toContainText("待機中");
+    await button(page, "取得履歴").click();
+    await expect(page.getByRole("dialog", { name: "取得履歴" })).toContainText("待機中");
+    await page.keyboard.press("Escape");
   },
 );
 Then("依頼は1件でチャンネルと配下のスレッドの重複はない", async ({ demo }) => {
@@ -94,12 +96,15 @@ When("実行中のBotが止まり管理画面を開き直す", async ({ page, de
   await page.emulateMedia({ reducedMotion: "reduce" });
   await open(page, () => page.reload());
   await manual(page).click();
-  await expect(settings(page)).toContainText("中断");
+  await expect(settings(page).getByText("中断・部分完了 1件")).toBeVisible();
 });
 Then("中断した依頼を手動で再開でき、場所ごとに走査数、追加数と理由が分かる", async ({ page }) => {
+  await button(page, "取得履歴").click();
   await button(page, "再開する").click();
-  await expect(settings(page)).toContainText("部分完了");
-  const report = settings(page).getByRole("region", { name: "対象別の進捗" });
+  await expect(page.getByRole("dialog", { name: "取得履歴" })).toContainText("部分完了");
+  const report = page
+    .getByRole("dialog", { name: "取得履歴" })
+    .getByRole("region", { name: "対象別の進捗" });
   await expect(report).toContainText(/議事録.*2件走査.*2件追加/s);
   await expect(report).toContainText(/春の展示会.*1件走査.*1件追加.*終端/s);
   await expect(report).toContainText(/会計.*権限不足/s);
@@ -107,10 +112,13 @@ Then("中断した依頼を手動で再開でき、場所ごとに走査数、�
 Then(
   "取得したスレッドを開いても進捗が消えず、取得モードを閉じて通常の管理に戻れる",
   async ({ page }) => {
+    await page.keyboard.press("Escape");
     await choose(page, "春の展示会");
     await expect(page.getByRole("article")).toHaveCount(1);
-    await expect(settings(page)).toContainText("部分完了");
-    await button(page, "保存設定").click();
+    await button(page, "取得履歴").click();
+    await expect(page.getByRole("dialog", { name: "取得履歴" })).toContainText("部分完了");
+    await page.keyboard.press("Escape");
+    await button(page, "自動取得").click();
     await expect(toggle(page)).toBeChecked();
     await expect(check(page, "議事録")).toHaveCount(0);
   },

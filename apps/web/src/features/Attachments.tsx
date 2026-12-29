@@ -100,11 +100,9 @@ function Covered(props: MediaProps) {
   return (
     <div className="spoiler-media" data-open={open}>
       <Media {...props} covered={!open} />
-      {!open && (
-        <button type="button" onClick={() => setOpen(true)}>
-          ネタバレを表示
-        </button>
-      )}
+      <button inert={open} aria-hidden={open} type="button" onClick={() => setOpen(true)}>
+        ネタバレを表示
+      </button>
     </div>
   );
 }

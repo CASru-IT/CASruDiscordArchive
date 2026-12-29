@@ -28,6 +28,7 @@ const check = (page: Page, name: string, action: "取得" | "書き出す") =>
     exact: true,
   });
 async function mode(page: Page, name: "手動取得" | "書き出し") {
+  if (name === "手動取得") await button(page, "バックアップ").click();
   await expect(button(page, name)).toBeVisible();
   await button(page, name).click();
 }
@@ -431,25 +432,26 @@ Then("書き出しの通信も保存も行われない", async ({ page }) => {
   });
 });
 
-When("書き出しで閉じたカテゴリを選び、右設定を閉じて再び開く", async ({ page }) => {
+When("書き出しで閉じたカテゴリを選び、別のモードに切り替えて戻る", async ({ page }) => {
   await mode(page, "書き出し");
   await button(page, "コミュニティを閉じる").click();
   await check(page, "コミュニティ", "書き出す").check();
-  await button(page, "保存設定を閉じる").click();
+  await button(page, "バックアップ").click();
   await expect(
     page
       .locator(".target-check")
-      .filter({ has: page.locator('input[aria-label="コミュニティを書き出す"]') }),
+      .filter({ has: page.locator('input[aria-label="コミュニティを取得"]') }),
   ).toHaveAttribute("inert", "");
+  await mode(page, "書き出し");
   await button(page, "コミュニティ").click();
 });
-Then("カテゴリの選択は保たれ、閉じた右設定ではチェックを操作できない", async ({ page }) => {
+Then("カテゴリの選択は保たれ、保存設定ではチェックを操作できない", async ({ page }) => {
   await expect(check(page, "コミュニティ", "書き出す")).toBeChecked();
 });
 Then(
   "3つのモードを連続して切り替えても選択とフォーカスを保ち、動きの軽減時にも操作できる",
   async ({ page }) => {
-    for (const name of ["保存設定", "手動取得", "書き出し"] as const) {
+    for (const name of ["バックアップ", "自動取得", "手動取得", "書き出し"] as const) {
       await button(page, name).focus();
       await page.keyboard.press("Enter");
       await expect(button(page, name)).toBeFocused();
@@ -457,6 +459,7 @@ Then(
     }
     await expect(check(page, "コミュニティ", "書き出す")).toBeChecked();
     await page.emulateMedia({ reducedMotion: "reduce" });
+    await button(page, "バックアップ").click();
     await button(page, "手動取得").click();
     await button(page, "書き出し").click();
     await expect(check(page, "コミュニティ", "書き出す")).toBeChecked();
@@ -466,6 +469,7 @@ Then(
 When("書き出しと手動取得を続けて切り替える", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await mode(page, "書き出し");
+  await button(page, "バックアップ").click();
   await button(page, "手動取得").click();
   await button(page, "書き出し").click();
 });
@@ -475,6 +479,7 @@ Then("表示中だけが操作可能で、軽減設定でも書き出しに復�
   await button(page, "書き出し").focus();
   await expect(button(page, "書き出し")).toBeFocused();
   await page.emulateMedia({ reducedMotion: "reduce" });
+  await button(page, "バックアップ").click();
   await button(page, "手動取得").click();
   await button(page, "書き出し").click();
 });

@@ -10,6 +10,7 @@
 @import "./features/Simulation.css";
 @import "./features/Management.css";
 @import "./features/backfill/backfill.css";
+@import "./features/backfill/vectors.css";
 
 :root {
   color-scheme: dark;
@@ -33,6 +34,13 @@
 * {
   scrollbar-color: #38383a transparent;
   scrollbar-width: thin;
+}
+html,
+body {
+  overscroll-behavior-y: none;
+}
+html:has(.workspace) {
+  overflow-y: hidden;
 }
 body {
   min-width: 1024px;
@@ -159,9 +167,7 @@ b {
   overflow: hidden;
   transition: grid-template-columns var(--panel);
 }
-.workspace[data-panel="false"] {
-  grid-template-columns: 64px clamp(218px, 19vw, 250px) minmax(0, 1fr) 0;
-}
+
 .workspace > aside,
 .timeline,
 .servers {
@@ -232,6 +238,7 @@ header button:hover,
   text-decoration: underline;
 }
 .scroll {
+  overscroll-behavior-y: none;
   overflow-y: auto;
   flex: 1;
   min-height: 0;
@@ -306,4 +313,68 @@ i {
   .enter {
     animation: none;
   }
+}
+
+/* Selection is opt-in, including for nested controls and generated labels. */
+*,
+*::before,
+*::after,
+*::placeholder {
+  -webkit-user-select: none;
+  user-select: none;
+}
+:where(
+  input:not([type]),
+  input[type="text"],
+  input[type="password"],
+  input[type="search"],
+  input[type="number"],
+  textarea,
+  .post > p,
+  .version-list > li > p,
+  pre.extra,
+  .file-line .truncate,
+  .hit-snippet,
+  .error[role="alert"]
+),
+:where(.post > p, .hit-snippet)
+  :where(span, strong, em, b, i, s, u, a, code, mark, .spoiler[data-open="true"]) {
+  -webkit-user-select: text;
+  user-select: text;
+}
+.spoiler[data-open="false"],
+.spoiler[data-open="false"] *,
+.crossfade [aria-hidden="true"] {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+:root[data-switch-view] {
+  view-transition-name: none;
+}
+:root[data-switch-view="server"] .channels {
+  view-transition-name: channels;
+}
+:root[data-switch-view] .timeline {
+  view-transition-name: conversation;
+}
+:root:is([data-switch-view="server"], [data-switch-view="channel"]) .settings-body {
+  view-transition-name: inspector;
+}
+:root[data-switch-view]::view-transition {
+  pointer-events: none;
+}
+::view-transition-group(channels),
+::view-transition-group(conversation),
+::view-transition-group(inspector) {
+  animation-duration: 160ms;
+  overflow: clip;
+}
+.smooth-height {
+  overflow: clip;
+  overflow-clip-margin: 3px;
+  transition: height var(--panel);
+}
+.smooth-height > div {
+  display: flow-root;
 }

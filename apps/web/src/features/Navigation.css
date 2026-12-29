@@ -174,22 +174,12 @@
   font-size: var(--control-size);
 }
 .channels .capacity {
-  flex: none;
   display: grid;
-  grid-template-columns: 16px 1fr;
-  align-items: center;
-  gap: 4px 8px;
-  padding: 12px 16px;
-  font-size: var(--label-size);
-  line-height: 1.45;
+  font-size: 10px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
-  transition:
-    color var(--swap),
-    background-color var(--swap);
-  border-top: 1px solid var(--line);
-}
-.capacity > .crossfade:last-child {
-  grid-column: 1 / -1;
+  transition: color var(--swap);
 }
 .capacity[data-level="warning"],
 .capacity[data-level="text"] {
@@ -199,4 +189,10 @@
 .capacity[data-level="stop"] {
   color: #ffaca5;
   background-color: #2a1918;
+}
+
+.servers .common-settings {
+  margin-top: auto;
+  margin-bottom: 12px;
+  flex: none;
 }

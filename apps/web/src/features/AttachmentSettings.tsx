@@ -1,4 +1,4 @@
-import { ChevronRight, Paperclip } from "lucide-react";
+import { Settings } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { api, byteLimitError } from "../client";
 import { Dialog, useDialog } from "../components/Dialog";
@@ -11,15 +11,19 @@ import { type Fail, useDialogTask } from "./useDialogTask";
 export function AttachmentSettings({ fail }: { fail: Fail }) {
   const { open, key, action, dismiss } = useDialog<"policy">();
   return (
-    <section>
-      <h3>全サーバー共通</h3>
-      <button type="button" className="attachment-trigger" onClick={() => open("policy")}>
-        <Paperclip size={15} />
-        添付の保存設定
-        <ChevronRight size={15} />
+    <>
+      <button
+        type="button"
+        className="common-settings"
+        aria-label="共通設定"
+        aria-haspopup="dialog"
+        onClick={() => open("policy")}
+      >
+        <Settings size={20} />
+        <span>共通設定</span>
       </button>
       {action && <PolicyDialog key={key} dismiss={dismiss} fail={fail} />}
-    </section>
+    </>
   );
 }
 
@@ -63,7 +67,7 @@ function PolicyDialog({ dismiss, fail }: { dismiss: () => void; fail: Fail }) {
   }
   return (
     <Dialog
-      title="添付の保存設定"
+      title="共通設定"
       dismiss={dismiss}
       cancel="キャンセル"
       busy={ready && busy}
@@ -80,6 +84,7 @@ function PolicyDialog({ dismiss, fail }: { dismiss: () => void; fail: Fail }) {
         </button>
       }
     >
+      <h3>添付の保存設定</h3>
       <p>
         全サーバーの新着と手動取得に適用します。
         <br />

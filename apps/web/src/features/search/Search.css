@@ -3,7 +3,7 @@
   --search-width: clamp(260px, 56%, 520px);
 }
 .timeline > header h2 {
-  max-width: calc(100% - var(--search-width) - 96px);
+  max-width: calc(100% - var(--search-width) - 54px);
 }
 .timeline > header :is(h2, .channel-icon) {
   transition: opacity var(--motion);
@@ -22,7 +22,7 @@
   position: absolute;
   z-index: 5;
   top: -46px;
-  right: 60px;
+  right: 18px;
   width: var(--search-width);
   display: grid;
   grid-template-columns: minmax(0, 1fr) 24px 34px;
@@ -105,7 +105,7 @@
 .scope-menu {
   position: absolute;
   top: -42px;
-  right: 60px;
+  right: 18px;
   width: var(--search-width);
   z-index: 6;
 }
@@ -141,8 +141,9 @@
   border: 1px solid #323236;
   border-radius: 10px;
   padding: 6px;
-  max-height: min(55vh, 390px);
+
   overflow-y: auto;
+  overscroll-behavior-y: none;
   opacity: 0;
   transform: translateY(-4px);
   transition:
@@ -227,8 +228,9 @@
   border-radius: 10px;
   box-shadow: 0 14px 36px #0009;
   padding: 5px;
-  max-height: min(45vh, 340px);
+
   overflow-y: auto;
+  overscroll-behavior-y: none;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -445,4 +447,14 @@
   .results-title .export-results {
     opacity: 0;
   }
+}
+
+.search-candidates .smooth-height > div,
+.search-scopes .smooth-height > div {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  max-height: calc(min(45vh, 340px) - 12px);
+}
+.search-scopes .smooth-height > div {
+  max-height: calc(min(55vh, 390px) - 14px);
 }

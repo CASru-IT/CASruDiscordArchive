@@ -121,7 +121,16 @@ const builds = vectorJobs(
   () => listGuilds(db),
   () => capacity().level === "normal",
 );
+let nextPolicyCheck = 0;
 async function buildVectors() {
+  if (Date.now() >= nextPolicyCheck) {
+    nextPolicyCheck = Date.now() + 30000;
+    try {
+      await builds.reconcilePolicies();
+    } catch {
+      console.error("ベクトル化の対象を確認できません");
+    }
+  }
   try {
     await runVectorJob(
       builds,

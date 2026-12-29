@@ -4,7 +4,6 @@ import {
   Aperture,
   Boxes,
   ChevronDown,
-  HardDrive,
   Hash,
   Layers,
   LockKeyhole,
@@ -17,6 +16,7 @@ import {
 import { useEffect, useState } from "react";
 import { api, type Capacity } from "../client";
 import { CrossfadeText } from "../components/CrossfadeText";
+import { AttachmentSettings } from "./AttachmentSettings";
 import { useBackfill } from "./backfill/Backfill";
 import { activeTargets, Period, type Target } from "./backfill/Period";
 import { captureNames } from "./CaptureStatus";
@@ -24,9 +24,8 @@ import { DiscordImage } from "./DiscordImage";
 import { useExport } from "./export/ExportContext";
 import { TargetCheck as ControlledTargetCheck } from "./TargetCheck";
 
-const places = { db: "データベース", attachments: "添付", search: "検索索引" };
 const stages = {
-  normal: "空き容量は十分です",
+  normal: "",
   warning: "空き容量が少なくなっています",
   text: "添付の保存・手動取得を停止中",
   stop: "新規取得を停止中",
@@ -48,26 +47,36 @@ function CapacityNotice() {
       window.clearTimeout(timer);
     };
   }, []);
-  const label = data
-    ? `${places[data.source]}　${data.used === null ? "計測不能" : `${Math.floor(data.used)}% 使用`}`
-    : "保存先の容量";
-  const status = data ? stages[data.level] : data === null ? "容量を確認できません" : "確認中…";
+  const bytes = data?.archiveBytes;
+  const label = bytes == null ? "— GiB" : `${(bytes / 2 ** 30).toFixed(2)} GiB`;
+  const status = data ? stages[data.level] : data === null ? "容量を確認できません" : "";
   return (
-    <div className="capacity" role="status" aria-atomic="true" data-level={data?.level}>
-      <HardDrive size={15} />
+    <div
+      className="capacity"
+      role="status"
+      aria-atomic="true"
+      data-level={data?.level}
+      title="アーカイブの使用量（DB・添付・検索索引の合計）"
+    >
       <CrossfadeText>{label}</CrossfadeText>
-      <CrossfadeText>{status}</CrossfadeText>
+      <div className="fold" aria-hidden={!status}>
+        <div>
+          <CrossfadeText>{status}</CrossfadeText>
+        </div>
+      </div>
     </div>
   );
 }
 
 export function Servers({
+  fail,
   guilds,
   active,
   select,
 }: {
   guilds: Guild[];
   active: Guild;
+  fail: ((error: unknown) => void) | undefined;
   select: (guild: Guild) => void;
 }) {
   const icons = [Orbit, Aperture, Boxes, Layers];
@@ -92,31 +101,52 @@ export function Servers({
           </button>
         );
       })}
+      {fail && <AttachmentSettings fail={fail} />}
     </nav>
   );
 }
 
-function RowStatus({ node, target }: { node: Channel; target: Target | undefined }) {
+function RowStatus({
+  node,
+  target,
+  vector,
+}: {
+  node: Channel;
+  target: Target | undefined;
+  vector: boolean | undefined;
+}) {
   const locked = !node.accessible || node.decision === "denied";
+  const saving = node.decision === "included";
+  const paused = !target && !locked && (!saving || vector === false);
   return (
     <span
       className="row-status"
       aria-hidden="true"
-      title={target ? undefined : captureNames[locked ? "denied" : node.decision]}
+      data-partial={saving && vector === false}
+      data-hint={paused ? description(node, target, vector) : undefined}
+      title={target || paused ? "" : captureNames[locked ? "denied" : node.decision]}
     >
       <Period target={target} />
       <LockKeyhole size={14} data-visible={!target && locked} />
-      <Pause
-        size={11}
-        fill="currentColor"
-        strokeWidth={1}
-        data-visible={!target && !locked && node.decision !== "included"}
-      />
+      <Pause size={11} fill="currentColor" strokeWidth={1} data-visible={paused} />
     </span>
   );
 }
 
-function description(node: Channel, target: Target | undefined) {
+function description(node: Channel, target: Target | undefined, vector: boolean | undefined) {
+  if (!target && node.accessible && node.decision === "included" && vector === false)
+    return "新着を保存中・ベクトル化の自動構築はオフ";
+  if (!target && node.accessible && node.decision !== "denied" && node.decision !== "included") {
+    const backup =
+      node.decision === "excluded"
+        ? "バックアップ対象外"
+        : node.decision === "unknown"
+          ? "階層不明で保存停止中"
+          : "バックアップ停止中";
+    return vector === undefined
+      ? backup
+      : backup + (vector ? "・ベクトル化の自動構築はオン" : "・ベクトル化の自動構築はオフ");
+  }
   if (!target) return captureNames[node.accessible ? node.decision : "denied"];
   return `${node.kind === "category" ? "配下の" : ""}手動取得中・期間の${target.periodPercent}%`;
 }
@@ -124,7 +154,6 @@ function description(node: Channel, target: Target | undefined) {
 function TargetCheck({
   guild,
   node,
-  open,
   exportMode,
   exporter,
   view,
@@ -133,7 +162,6 @@ function TargetCheck({
 }: {
   guild: Guild;
   node?: Channel;
-  open: boolean;
   exportMode: boolean;
   exporter: ReturnType<typeof useExport>["exporter"];
   view: ReturnType<ReturnType<typeof useExport>["exporter"]["snapshot"]>;
@@ -142,10 +170,23 @@ function TargetCheck({
 }) {
   const id = node?.id ?? null;
   const inherited = id !== null && tree?.inherited.has(id) === true;
+  if (!exportMode && manual.vectors.active) {
+    const v = manual.vectors;
+    return (
+      <ControlledTargetCheck
+        label={`${node?.name ?? guild.name + "全体"}を構築`}
+        visible={!v.automatic}
+        inherited={inherited}
+        checked={inherited || !!tree?.selected.has(id)}
+        disabled={inherited || !!v.busy}
+        toggle={() => v.toggle(guild.id, id)}
+      />
+    );
+  }
   return (
     <ControlledTargetCheck
       label={`${node?.name ?? `${guild.name}全体`}${exportMode ? "を書き出す" : "を取得"}`}
-      visible={exportMode ? open : manual.visible}
+      visible={exportMode || manual.visible}
       inherited={inherited}
       checked={inherited || !!tree?.selected.has(id)}
       disabled={inherited || (exportMode ? view.pending : !!manual.busy)}
@@ -159,17 +200,28 @@ export function Channels({
   selected,
   select,
   logout,
-  open,
 }: {
   guild: Guild;
   selected: Channel;
   select: (node: Channel) => void;
   logout: () => void;
-  open: boolean;
 }) {
   const [closed, setClosed] = useState<string[]>([]);
   const { exportMode, exporter } = useExport();
   const manual = useBackfill();
+  const policy = manual.vectors.policies.find((p) => p.guildId === guild.id);
+  const vectorIds = new Set(
+    manual.vectors.updates.filter((t) => t.guildId === guild.id).map((t) => t.channelId),
+  );
+  if (policy?.enabled) {
+    const excluded = new Set(
+      policy.overrides.filter((r) => r.rule === "exclude").map((r) => r.nodeId),
+    );
+    for (const n of guild.nodes)
+      if (n.kind === "category" && !excluded.has(n.id)) vectorIds.add(n.id);
+  }
+  const vectorEnabled = (id: string) =>
+    manual.vectors.settingsLoaded ? vectorIds.has(id) : undefined;
   const targets = activeTargets(manual.progress.jobs, guild);
   const view = exporter.snapshot();
   const tree = exportMode
@@ -177,8 +229,10 @@ export function Channels({
         guild,
         view.selection.filter((item) => item.guildId === guild.id),
       )
-    : manual.summary.tree.get(guild.id);
-  const checkProps = { guild, open, exportMode, exporter, view, tree, manual };
+    : manual.vectors.active
+      ? manual.vectors.tree.get(guild.id)
+      : manual.summary.tree.get(guild.id);
+  const checkProps = { guild, exportMode, exporter, view, tree, manual };
   function row(node: Channel) {
     const target = targets.get(node.id);
     const Icon = node.kind === "thread" ? MessagesSquare : Hash;
@@ -191,11 +245,11 @@ export function Channels({
           aria-current={node.id === selected.id}
           aria-label={node.name}
           title={node.name}
-          aria-description={description(node, target)}
+          aria-description={description(node, target, vectorEnabled(node.id))}
         >
           <Icon size={17} />
           <span className="truncate">{node.name}</span>
-          <RowStatus node={node} target={target} />
+          <RowStatus node={node} vector={vectorEnabled(node.id)} target={target} />
         </button>
         <TargetCheck {...checkProps} node={node} />
       </div>
@@ -241,12 +295,12 @@ export function Channels({
                   type="button"
                   aria-label={node.name}
                   aria-current={selected.id === node.id}
-                  aria-description={description(node, current)}
+                  aria-description={description(node, current, vectorEnabled(node.id))}
                   title={node.name}
                   onClick={() => select(node)}
                 >
                   <span className="truncate">{node.name}</span>
-                  <RowStatus node={node} target={current} />
+                  <RowStatus node={node} vector={vectorEnabled(node.id)} target={current} />
                 </button>
                 <TargetCheck {...checkProps} node={node} />
               </div>
@@ -257,10 +311,12 @@ export function Channels({
           );
         })}
       </nav>
-      <CapacityNotice />
       <footer>
         <ShieldCheck size={18} />
-        管理者
+        <div>
+          管理者
+          <CapacityNotice />
+        </div>
         <button type="button" onClick={logout} aria-label="ログアウト" title="ログアウト">
           <LogOut size={16} />
         </button>

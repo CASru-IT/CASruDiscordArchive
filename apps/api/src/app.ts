@@ -56,18 +56,23 @@ import {
   rule,
   updateRequest,
   updateStatus,
+  vectorPolicies,
+  vectorPolicyChange,
   vectorProgress,
 } from "./schemas.js";
 
 export { createExportService } from "./export-service.js";
 
 const capacityStatus = t.Object({
+  archiveBytes: t.Union([t.Number(), t.Null()]),
   source: t.Union([t.Literal("db"), t.Literal("attachments"), t.Literal("search")]),
   used: t.Union([t.Number(), t.Null()]),
   level: t.Union([t.Literal("normal"), t.Literal("warning"), t.Literal("text"), t.Literal("stop")]),
 });
 type Runtime = {
   vectorJobs: {
+    policies: () => Promise<Static<typeof vectorPolicies>>;
+    changePolicy: (input: Static<typeof vectorPolicyChange>) => Promise<boolean>;
     configure: (input: Static<typeof updateRequest>) => Promise<boolean>;
     updates: () => Promise<Static<typeof updateStatus>>;
     request: (input: JobRequest) => Promise<Receipt | "limited">;
@@ -370,6 +375,26 @@ export async function buildApp(runtime?: Runtime) {
   );
   app.get("/api/capture-gaps", { schema: { response: { 200: gapList, ...authErrors } } }, () =>
     getRuntime().listGaps(),
+  );
+
+  app.get(
+    "/api/vector-policies",
+    { schema: { response: { 200: vectorPolicies, ...authErrors } } },
+    () => getRuntime().vectorJobs.policies(),
+  );
+  app.put(
+    "/api/vector-policies",
+    {
+      schema: {
+        body: vectorPolicyChange,
+        headers: writeHeaders,
+        response: { 200: ok, 400: ok, 422: ok, ...authErrors },
+      },
+    },
+    async (req, reply) => {
+      const updated = await getRuntime().vectorJobs.changePolicy(req.body);
+      return reply.code(updated ? 200 : 422).send({ ok: updated });
+    },
   );
   app.get(
     "/api/vector-updates",

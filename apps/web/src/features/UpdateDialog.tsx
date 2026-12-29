@@ -7,7 +7,7 @@ import { Dialog, useDialog } from "../components/Dialog";
 function advice(data: UpdateInfo) {
   if (data.blocked || data.busy) return data.message;
   if (!data.latest) return "公開版を確認できません。時間をおいて再読み込みしてください。";
-  if (data.current === data.latest) return data.message || "最新版を使用しています。";
+  if (data.current === data.latest) return "最新版を使用しています。";
   if (!data.backup)
     return "更新前に運用者がバックアップの復元を確認し、サーバーで confirm-backup を実行してください。";
   return "更新は画面を閉じても続きます。接続が切れたら同じURLを再読み込みしてください。";
@@ -121,6 +121,9 @@ function Confirmation({
             {notice || (data ? advice(data) : "稼働版を確認しています…")}
           </CrossfadeText>
         </p>
+        {data?.message && !data.busy && !data.blocked && !notice && (
+          <p>前回の結果　{data.message}</p>
+        )}
         {data && available && (
           <div className="update-detail">
             <dl>
@@ -133,7 +136,6 @@ function Confirmation({
             </dl>
             <h3>変更内容</h3>
             <p>{data.notes || "公開版の説明はありません。"}</p>
-            {data.message && !data.busy && !data.blocked && <p>前回の結果　{data.message}</p>}
           </div>
         )}
       </section>

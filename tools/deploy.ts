@@ -360,14 +360,26 @@ async function execute(dir: string, tag: string): Promise<Outcome> {
     assert(/^127\.0\.0\.1:\d+$/.test(address));
     const origin = `http://${address}`;
     const request = (path: string, init: RequestInit = {}) =>
-      fetch(origin + path, { ...init, signal: AbortSignal.timeout(15000), redirect: "error" });
+      // A fixed port can point to a different Web container after the switch.
+      fetch(origin + path, {
+        ...init,
+        headers: { ...init?.headers, connection: "close" },
+        signal: AbortSignal.timeout(15000),
+        redirect: "error",
+      });
     const health = await request("/api/health");
     assert(health.ok && ((await health.json()) as { ok: boolean }).ok === true);
-    const login = await request("/api/session", {
-      method: "POST",
-      headers: { origin, "x-casru": "1", "content-type": "application/json" },
-      body: JSON.stringify({ password: readFileSync(file("admin_password"), "utf8").trim() }),
-    });
+    const signIn = () =>
+      request("/api/session", {
+        method: "POST",
+        headers: { origin, "x-casru": "1", "content-type": "application/json" },
+        body: JSON.stringify({ password: readFileSync(file("admin_password"), "utf8").trim() }),
+      });
+    let login = await signIn();
+    if (login.status === 429) {
+      await new Promise((resolve) => setTimeout(resolve, 61000));
+      login = await signIn();
+    }
     const cookie = login.headers.get("set-cookie")?.split(";")[0];
     assert(login.ok && cookie);
     try {

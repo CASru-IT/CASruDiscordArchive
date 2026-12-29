@@ -14,6 +14,22 @@ export const jobRequest = t.Object(
   },
   { additionalProperties: false },
 );
+export const vectorOptions = t.Object(
+  {
+    kind: t.Union([t.Literal("conversation"), t.Literal("image")]),
+    text: t.String({ pattern: "\\S", maxLength: 4096 }),
+    limit: t.Optional(t.Integer({ minimum: 1, maximum: 100 })),
+    order: t.Optional(t.Union([t.Literal("relevance"), t.Literal("oldest"), t.Literal("newest")])),
+  },
+  { additionalProperties: false },
+);
+export const vectorGroup = t.Object({
+  id: t.String(),
+  messageIds: t.Array(t.String()),
+  matchedIds: t.Array(t.String()),
+  replyIds: t.Array(t.String()),
+  attachmentId: t.Optional(t.String()),
+});
 const exportScope = {
   selection: jobRequest.properties.selection,
   includeThreads: t.Optional(t.Boolean()),
@@ -25,6 +41,7 @@ export const exportRequest = t.Union([
       ...exportScope,
       selection: t.Array(jobRequest.properties.selection.items),
       condition: t.Any(),
+      vector: t.Optional(vectorOptions),
       includeHistory: t.Optional(t.Boolean()),
     },
     { additionalProperties: false },

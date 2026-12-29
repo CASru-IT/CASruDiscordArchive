@@ -405,6 +405,64 @@
                     }
                   },
                   "condition": {},
+                  "vector": {
+                    "type": "object",
+                    "required": [
+                      "kind",
+                      "text"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "conversation"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "image"
+                            ]
+                          }
+                        ]
+                      },
+                      "text": {
+                        "type": "string",
+                        "pattern": "\\S",
+                        "maxLength": 4096
+                      },
+                      "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100
+                      },
+                      "order": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "relevance"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "oldest"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "newest"
+                            ]
+                          }
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  },
                   "includeHistory": {
                     "type": "boolean"
                   },
@@ -455,6 +513,44 @@
                       "enum": [
                         true
                       ]
+                    },
+                    "groups": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "messageIds",
+                          "matchedIds",
+                          "replyIds"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "messageIds": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "matchedIds": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "replyIds": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "attachmentId": {
+                            "type": "string"
+                          }
+                        }
+                      }
                     },
                     "hits": {
                       "type": "array",
@@ -513,6 +609,28 @@
                           },
                           "edited": {
                             "type": "boolean"
+                          },
+                          "files": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "id",
+                                "name",
+                                "size"
+                              ],
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "size": {
+                                  "type": "number"
+                                }
+                              }
+                            }
                           }
                         }
                       }
@@ -4932,6 +5050,64 @@
                         "type": "boolean"
                       },
                       "condition": {},
+                      "vector": {
+                        "type": "object",
+                        "required": [
+                          "kind",
+                          "text"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "conversation"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "image"
+                                ]
+                              }
+                            ]
+                          },
+                          "text": {
+                            "type": "string",
+                            "pattern": "\\S",
+                            "maxLength": 4096
+                          },
+                          "limit": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                          },
+                          "order": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "relevance"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "oldest"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "newest"
+                                ]
+                              }
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
+                      },
                       "includeHistory": {
                         "type": "boolean"
                       }

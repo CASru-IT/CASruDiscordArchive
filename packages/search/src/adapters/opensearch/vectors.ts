@@ -10,12 +10,14 @@ export function vectorIndexName(space: Space) {
     throw Error("不正なベクトル設定");
   return "vectors-" + space.kind + "-" + space.dimensions + "-" + space.profile;
 }
-async function send(url: URL, method: string, body?: unknown) {
+async function send(url: URL, method: string, body?: unknown, signal?: AbortSignal) {
   return fetch(url, {
     method,
     headers: { "content-type": "application/json" },
     redirect: "error",
-    signal: AbortSignal.timeout(15000),
+    signal: signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(15000)])
+      : AbortSignal.timeout(15000),
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
 }
@@ -79,26 +81,33 @@ export async function vectorScores(
   vector: number[],
   ids: string[],
   deadline: number,
+  signal?: AbortSignal,
 ) {
   const name = vectorIndexName(space);
   const scores = new Map<string, number>();
   for (let start = 0; start < ids.length; start += 500) {
+    signal?.throwIfAborted();
     if (Date.now() > deadline) throw new DOMException("検索時間を超えました", "TimeoutError");
     const values = ids.slice(start, start + 500);
-    const response = await send(new URL("/" + name + "/_search", base), "POST", {
-      size: values.length,
-      _source: false,
-      query: {
-        script_score: {
-          query: { bool: { filter: [{ ids: { values } }, { term: { erased: false } }] } },
-          script: {
-            source: "knn_score",
-            lang: "knn",
-            params: { field: "vector", query_value: vector, space_type: "cosinesimil" },
+    const response = await send(
+      new URL("/" + name + "/_search", base),
+      "POST",
+      {
+        size: values.length,
+        _source: false,
+        query: {
+          script_score: {
+            query: { bool: { filter: [{ ids: { values } }, { term: { erased: false } }] } },
+            script: {
+              source: "knn_score",
+              lang: "knn",
+              params: { field: "vector", query_value: vector, space_type: "cosinesimil" },
+            },
           },
         },
       },
-    });
+      signal,
+    );
     if (!response.ok) {
       await response.body?.cancel();
       throw Error("ベクトルを検索できません");

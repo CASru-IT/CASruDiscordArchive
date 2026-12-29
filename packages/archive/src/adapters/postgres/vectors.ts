@@ -12,6 +12,7 @@ import {
   vectorRefs,
   vectorRemovals,
   vectorUnits,
+  vectorUpdates,
 } from "./schema.js";
 
 type Place = { guildId: string; channelId: string };
@@ -282,6 +283,22 @@ export function vectorStore(db: Database) {
     });
   }
   return {
+    async pending(places: Place[], kind: "image" | "conversation") {
+      if (!places.length) return false;
+      const rows = await db
+        .select({ state: vectorUpdates.state })
+        .from(vectorUpdates)
+        .where(
+          sql`${vectorUpdates.channelId} in (select jsonb_array_elements_text(${JSON.stringify(places.map((p) => p.channelId))}::jsonb))`,
+        );
+      return rows.some((r) =>
+        r.state.some(
+          (u) =>
+            (u.primary.length === 0) === (kind === "image") &&
+            ["waiting", "running", "manual"].includes(u.state),
+        ),
+      );
+    },
     async erasureCount() {
       const [row] = await db
         .select({ count: erasures.count })

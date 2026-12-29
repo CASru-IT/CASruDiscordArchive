@@ -37,6 +37,7 @@ export async function post(
   target: { base: string; model: string; key: string | undefined },
   path: string,
   body: object,
+  signal?: AbortSignal,
 ) {
   try {
     const response = await request(target.base + "/" + path, {
@@ -47,7 +48,9 @@ export async function post(
       },
       body: JSON.stringify({ model: target.model, ...body }),
       redirect: "error",
-      signal: AbortSignal.timeout(60000),
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(60000)])
+        : AbortSignal.timeout(60000),
     });
     const result = await read(response);
     if (result && typeof result === "object" && "model" in result && result.model !== target.model)

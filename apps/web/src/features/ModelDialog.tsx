@@ -320,7 +320,7 @@ export function ModelDialog({
                     disabled={busy}
                     onChange={(e) => setConfirmed(e.target.checked)}
                   />{" "}
-                  自動更新を含め、会話・画像・検索語の送信先と費用への影響を確認しました
+                  自動更新を含む会話・画像・検索語の送信先、目的、費用を確認しました。外部送信時は事業者の保存・学習利用の条件を確認し、許可された情報だけを送ります。
                 </label>
                 <label>
                   管理パスワードを再入力

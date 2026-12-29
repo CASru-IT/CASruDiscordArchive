@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+
 import type {
   ModelSettings,
   ModelTarget,
@@ -7,10 +7,12 @@ import type {
   VisibleTarget,
 } from "../../application/model-settings.js";
 import {
+  fileConfig,
   type Generation,
   type GenerationConfig,
   GenerationError,
   generation,
+  localUrls,
   resolve,
 } from "./client.js";
 import { endpoint, transport } from "./endpoint.js";
@@ -59,16 +61,9 @@ function configOf(rows: ModelTarget[]): GenerationConfig {
     rows.map(({ purpose, key, ...row }) => [purpose, key ? { ...row, key } : row]),
   );
 }
-function initial() {
+function initial(local: string[]) {
   const rows: ModelTarget[] = [];
-  const path = process.env.GENERATION_CONFIG_FILE;
-  if (!path) return rows;
-  let config: GenerationConfig;
-  try {
-    config = JSON.parse(readFileSync(path, "utf8"));
-  } catch {
-    return rows;
-  }
+  const config = fileConfig(process.env.GENERATION_CONFIG_FILE, local);
   for (const purpose of purposes) {
     try {
       const target = resolve(config, purpose);
@@ -155,17 +150,8 @@ export function managedGeneration(
   }
   async function current() {
     const { revision, data } = await store.read();
-    const fallback = initial();
-    const local = [
-      ...new Set([
-        ...fallback.map((r) => r.url),
-        ...(process.env.GENERATION_LOCAL_URLS ?? "")
-          .split(",")
-          .map((s) => s.trim().replace(/\/+$/, ""))
-          .filter(Boolean),
-      ]),
-    ];
-    return { revision, rows: revision ? open(data) : fallback, local };
+    const local = localUrls();
+    return { revision, rows: revision ? open(data) : initial(local), local };
   }
   type Pending = {
     token: string;

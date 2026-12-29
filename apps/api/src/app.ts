@@ -84,6 +84,7 @@ type Runtime = {
   };
   capacity: () => Static<typeof capacityStatus>;
   vectors?: import("./vector-search.js").Vectors;
+  erasureCount: () => Promise<bigint>;
   searchContext?: (
     ids: string[],
     anchor?: string,
@@ -375,38 +376,46 @@ export async function buildApp(runtime?: Runtime) {
     },
     async (req, reply) => {
       const { cursor, anchorId, ...criteria } = req.body;
-      const result = criteria.vector
-        ? await vectorPage(
-            getRuntime().vectors,
-            criteria.scope,
-            criteria.vector,
-            criteria.condition,
-            cursor,
-          )
-        : await getRuntime().searchPosts(criteria, cursor);
-      if (!result.ok)
-        return reply.code(searchFailureStatus(result)).send(searchFailureBody(result));
-      const context = getRuntime().searchContext;
-      if (!context || !result.hits.length) return result;
-      const ids = result.hits.map((hit) => hit.id);
-      const anchor = cursor ? anchorId : undefined;
-      const rows = await context(ids, anchor);
-      const neighbors = new Map<string, string[]>(ids.map((id) => [id, []]));
-      if (anchor) neighbors.set(anchor, []);
-      for (const [id, { previous }] of rows) {
-        if (previous && neighbors.has(previous) && neighbors.has(id)) {
-          neighbors.get(previous)?.push(id);
-          neighbors.get(id)?.push(previous);
+      const { searchContext: context, erasureCount } = getRuntime();
+      const unavailable = () => reply.code(503).send({ ok: false, code: "unavailable" });
+      try {
+        const before = context ? await erasureCount() : undefined;
+        const result = criteria.vector
+          ? await vectorPage(
+              getRuntime().vectors,
+              criteria.scope,
+              criteria.vector,
+              criteria.condition,
+              cursor,
+            )
+          : await getRuntime().searchPosts(criteria, cursor);
+        if (!result.ok)
+          return reply.code(searchFailureStatus(result)).send(searchFailureBody(result));
+        if (!context || !result.hits.length) return result;
+        const ids = result.hits.map((hit) => hit.id);
+        const anchor = cursor ? anchorId : undefined;
+        const rows = await context(ids, anchor);
+        if (ids.some((id) => !rows.has(id)) || (await erasureCount()) !== before)
+          return unavailable();
+        const neighbors = new Map<string, string[]>(ids.map((id) => [id, []]));
+        if (anchor) neighbors.set(anchor, []);
+        for (const [id, { previous }] of rows) {
+          if (previous && neighbors.has(previous) && neighbors.has(id)) {
+            neighbors.get(previous)?.push(id);
+            neighbors.get(id)?.push(previous);
+          }
         }
+        return {
+          ...result,
+          hits: result.hits.map((hit) => ({
+            ...hit,
+            neighbors: neighbors.get(hit.id) ?? [],
+            ...(!criteria.vector ? { files: rows.get(hit.id)?.files ?? [] } : {}),
+          })),
+        };
+      } catch {
+        return unavailable();
       }
-      return {
-        ...result,
-        hits: result.hits.map((hit) => ({
-          ...hit,
-          neighbors: neighbors.get(hit.id) ?? [],
-          ...(!criteria.vector ? { files: rows.get(hit.id)?.files ?? [] } : {}),
-        })),
-      };
     },
   );
   app.get(

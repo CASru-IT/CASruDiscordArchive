@@ -183,7 +183,6 @@ function blocks(text: string, context: Context): ReactNode[] {
     pending = "";
   };
   const block = (kind: string, content: ReactNode, level?: number) => {
-    flush(true);
     out.push(
       <span key={at} className={`md-${kind}`} data-level={level}>
         {content}
@@ -195,11 +194,13 @@ function blocks(text: string, context: Context): ReactNode[] {
     if (at === 0 || text[at - 1] === "\n") {
       const all = /^>>> /.exec(rest);
       if (all) {
+        flush(true);
         block("quote", blocks(rest.slice(all[0].length), context));
         return out;
       }
       const quoted = /^(?:> [^\n]*(?:\n|$))+/.exec(rest)?.[0];
       if (quoted) {
+        flush(true);
         block("quote", blocks(quoted.replace(/\n$/, "").replace(/^> /gm, ""), context));
         at += quoted.length;
         continue;
@@ -207,6 +208,7 @@ function blocks(text: string, context: Context): ReactNode[] {
       const row = /^[^\n]*/.exec(rest)?.[0] ?? "";
       const found = lines.find(([pattern]) => pattern.test(row));
       if (found) {
+        flush(true);
         const [pattern, kind] = found;
         block(kind, inline(row.replace(pattern, ""), context), pattern.exec(row)?.[1]?.length);
         at += row.length + 1;

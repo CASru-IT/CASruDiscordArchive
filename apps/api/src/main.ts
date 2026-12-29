@@ -124,6 +124,7 @@ const app = await buildApp({
   changes: () => `${boot}:${changed}`,
   vectors,
   searchPosts: search.page,
+  erasureCount: () => vectors.erasureCount(),
   searchContext: (ids, anchor) => searchContext(db, ids, anchor),
   exportArchive: createExportService({ port: exportPort, search, vectors }),
   searchAuthors: (places, query) => searchAuthors(db, places, query),

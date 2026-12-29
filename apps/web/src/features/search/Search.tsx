@@ -17,24 +17,13 @@ import { PageEdge } from "../../components/PageEdge";
 import { SmoothHeight } from "../../components/SmoothHeight";
 import { switchView } from "../../components/switchView";
 import { TextField } from "../../components/TextField";
+import { Content } from "../Content";
 import { useExport } from "../export/ExportContext";
 import { Avatar, PostIdentity } from "../PostIdentity";
 import { buildSearchCriteria, searchAuthors, searchGateway } from "./gateway";
 import { createSearchNavigation, describePlace } from "./navigation";
 import { completionAt, parseSearchInput, searchIncludesThreads } from "./query";
 import "./Search.css";
-
-function Snippet({ text, term }: { text: string; term: string }) {
-  const index = term ? text.indexOf(term) : -1;
-  if (index < 0) return text;
-  return (
-    <>
-      {text.slice(0, index)}
-      <mark>{term}</mark>
-      {text.slice(index + term.length)}
-    </>
-  );
-}
 
 type Props = {
   guilds: Guild[];
@@ -205,6 +194,7 @@ export function Search({
       ? `${view.result.hits.length}件${view.result.nextCursor || view.result.indexLag ? "を表示" : ""}`
       : "";
   const input = view.draft.query;
+  const channels = new Map(guilds.flatMap((g) => g.nodes.map((n) => [n.id, n.name] as const)));
   const visit = (hit: { id: string; guildId: string }, memberId?: string) =>
     switchView(hit.guildId === guild.id ? "channel" : "server", () => {
       memberFocus.current = memberId;
@@ -556,7 +546,11 @@ export function Search({
                             </span>
                             {member.snippet && (
                               <span className="hit-snippet">
-                                <Snippet text={member.snippet} term={term} />
+                                <Content
+                                  text={member.snippet}
+                                  channels={channels}
+                                  searchTerm={term}
+                                />
                               </span>
                             )}
                             {files?.length ? (

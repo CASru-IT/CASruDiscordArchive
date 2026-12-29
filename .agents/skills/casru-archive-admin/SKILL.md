@@ -1,4 +1,5 @@
 ---
+
 name: casru-archive-admin
 description: CASruDiscordArchive の導入団体から依頼を受けたとき、管理 API で検索、設定、ZIP 出力、投稿の消去と復旧確認を行う。
 ---

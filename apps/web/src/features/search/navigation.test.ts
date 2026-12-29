@@ -498,6 +498,8 @@ it("スレッドの結果へ移って戻っても検索時の既定範囲を維�
   nav.setCurrentLocation("1", "12");
   nav.returnToResults();
   expect(nav.snapshot().draft.roots).toEqual([{ guildId: "1", nodeId: "11" }]);
+  nav.updateDraft({ query: "次の検索" });
+  expect(nav.snapshot().draft.roots).toBeNull();
 });
 it("入力欄の誤りを編集中に示し、訂正したら消す", async () => {
   const { createSearchNavigation } = await loadNavigation();

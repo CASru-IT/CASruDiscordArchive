@@ -8,6 +8,7 @@ import type { Demo } from "../deployment.ts";
 import { Given, Then, When } from "../fixtures.ts";
 import {
   archiveOf,
+  confirmExport,
   eraseDuringExport,
   expectNoSecrets,
   exportRoute,
@@ -279,7 +280,7 @@ When("「議事録」を書き出し、応答が届く前にログアウトす�
   await installSavePicker(page);
   const cancelled = page.waitForEvent("requestfailed", (r) => r.url().endsWith("/api/exports"));
   const held = await holdResponse(page, exportRoute);
-  await save(page).click();
+  await confirmExport(page);
   await held.ready;
   await button(page, "ログアウト").click();
   await expect(login(page)).toBeVisible();
@@ -332,7 +333,7 @@ When("「議事録」の書き出しで通信が失敗する", async ({ page }) 
   const failed = page.waitForEvent("requestfailed", (request) =>
     request.url().endsWith("/api/exports"),
   );
-  await save(page).click();
+  await confirmExport(page);
   await failed;
 });
 Then("書き出しの失敗が分かり、完全保存とは表示されない", async ({ page }) => {
@@ -398,7 +399,7 @@ When("保存先の選択を保留する", async ({ page }) => {
   await mode(page, "書き出し");
   await check(page, "議事録", "書き出す").check();
   await holdSavePicker(page);
-  await save(page).click();
+  await confirmExport(page);
   await expect.poll(() => page.evaluate(() => (window as any).__pickerRequests)).toBe(1);
 });
 Then("別の対象を変更できない", async ({ page }) => {

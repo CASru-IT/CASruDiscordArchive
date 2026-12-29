@@ -12,6 +12,10 @@ export const targets = (page: Page) =>
   settings(page).getByRole("list", { name: "書き出す対象" }).getByRole("listitem");
 export const outcome = (page: Page) =>
   settings(page).getByRole("region", { name: "書き出しの結果" });
+export async function confirmExport(page: Page) {
+  await save(page).click();
+  await button(page, "保存先を選ぶ").click();
+}
 export const save = (page: Page) => button(page, "ZIPを保存");
 
 // #68 defines the format in docs/search-export.md. Everything the scenarios read from it is here.
@@ -77,7 +81,7 @@ export async function installSavePicker(page: Page) {
 export async function saveArchive(page: Page) {
   await installSavePicker(page);
   await expect(save(page)).toBeEnabled();
-  const [sent] = await Promise.all([page.waitForRequest(exportRoute), save(page).click()]);
+  const [sent] = await Promise.all([page.waitForRequest(exportRoute), confirmExport(page)]);
   await expect
     .poll(() => page.evaluate(() => (window as any).__archivePicker.committed))
     .toBe(true);
@@ -136,7 +140,7 @@ export async function eraseDuringExport(page: Page, erase: () => Promise<void>) 
     const failed = page.waitForEvent("requestfailed", (request) =>
       request.url().endsWith("/api/exports"),
     );
-    await save(page).click();
+    await confirmExport(page);
     await ready;
     try {
       await erase();

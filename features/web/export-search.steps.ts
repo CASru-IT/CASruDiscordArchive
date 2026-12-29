@@ -5,6 +5,7 @@ import { Given, Then, When } from "../fixtures.ts";
 import {
   type Archive,
   archiveOf,
+  confirmExport,
   eraseDuringExport,
   expectNoSecrets,
   holdSavePicker,
@@ -461,7 +462,7 @@ Then(
     await expect(settings(page)).toContainText("検索結果");
     await expect(channel).not.toBeChecked();
     await holdSavePicker(page);
-    await save.click();
+    await confirmExport(page);
     await expect.poll(() => page.evaluate(() => (window as any).__pickerRequests)).toBe(1);
     await search("別の検索");
     await expect(exportButton).toBeVisible();
@@ -474,7 +475,7 @@ Then(
     expect(await page.evaluate(() => (window as any).__archivePicker.opened)).toBe(false);
     expect(exports).toEqual([]);
     await installSavePicker(page);
-    await save.click();
+    await confirmExport(page);
     await expect(outcome(page)).toContainText("manifest.json");
     expect(exports).toEqual([{ mode: "hierarchy", selection: [{ guildId: "1", nodeId: "11" }] }]);
     exports.length = 0;
@@ -490,7 +491,7 @@ Then(
     await search((await input.inputValue()) + "再選択");
     await exportButton.click();
     await holdSavePicker(page);
-    await save.click();
+    await confirmExport(page);
     await expect.poll(() => page.evaluate(() => (window as any).__pickerRequests)).toBe(1);
     await button(page, "検索を閉じる").click();
     await page.evaluate(() => (window as any).__pickerRelease(false));

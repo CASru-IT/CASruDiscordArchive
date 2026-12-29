@@ -55,6 +55,7 @@ When("管理者が階層ZIP出力を「{word}」で要求する", async ({ archi
       ...adminRequest,
       method: "POST",
       url: "/api/exports",
+      headers: { ...adminRequest.headers, "x-casru-export": "1" },
       payload,
     });
     archiveExport.apiStatus = res.statusCode;
@@ -133,6 +134,7 @@ When(
         ...adminRequest,
         method: "POST",
         url: "/api/exports",
+        headers: { ...adminRequest.headers, "x-casru-export": "1" },
         payload,
       });
       archiveExport.apiStatus = response.statusCode;
@@ -217,6 +219,7 @@ When("「{word}」の条件で通常検索と検索ZIPを要求する", async ({
       ...adminRequest,
       method: "POST",
       url: "/api/exports",
+      headers: { ...adminRequest.headers, "x-casru-export": "1" },
       payload: { mode: "search", ...scope, condition },
     });
     archiveExport.apiStatus = zip.statusCode;

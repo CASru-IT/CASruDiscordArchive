@@ -20,7 +20,10 @@ it("ZIP出力は管理者のセッションと変更用ヘッダーを必要と�
     const url = "/api/exports";
     const method = "POST";
     expect((await app.inject({ method, url })).statusCode).toBe(403);
-    expect((await app.inject({ method, url, headers: { "x-casru": "1" } })).statusCode).toBe(401);
+    expect(
+      (await app.inject({ method, url, headers: { "x-casru-export": "1", "x-casru": "1" } }))
+        .statusCode,
+    ).toBe(401);
     const post = app.swagger().paths?.[url]?.post;
     expect(post?.responses).toMatchObject({
       200: expect.anything(),
@@ -105,6 +108,7 @@ it("クライアント切断で出力処理のAbortSignalを発火し、途中�
           method: "POST",
           headers: {
             "content-type": "application/json",
+            "x-casru-export": "1",
             "x-casru": "1",
             cookie,
           },
@@ -147,6 +151,7 @@ it("クライアント切断で出力処理のAbortSignalを発火し、途中�
             method: "POST",
             headers: {
               "content-type": "application/json",
+              "x-casru-export": "1",
               "x-casru": "1",
               cookie,
             },
@@ -203,7 +208,7 @@ it("検索条件とスレッド・履歴指定を全ページZIP出力へ渡す"
     const response = await app.inject({
       method: "POST",
       url: "/api/exports",
-      headers: { host: "127.0.0.1:8123", "x-casru": "1" },
+      headers: { host: "127.0.0.1:8123", "x-casru-export": "1", "x-casru": "1" },
       cookies: { casru_session_8123: "synthetic" },
       payload,
     });
@@ -222,7 +227,7 @@ it.each([422, 503, 504] as const)(
       const response = await app.inject({
         method: "POST",
         url: "/api/exports",
-        headers: { host: "127.0.0.1:8123", "x-casru": "1" },
+        headers: { host: "127.0.0.1:8123", "x-casru-export": "1", "x-casru": "1" },
         cookies: { casru_session_8123: "synthetic" },
         payload: {
           mode: "search",
@@ -256,7 +261,7 @@ it.each([
     const response = await app.inject({
       method: "POST",
       url: "/api/exports",
-      headers: { host: "127.0.0.1:8123", "x-casru": "1" },
+      headers: { host: "127.0.0.1:8123", "x-casru-export": "1", "x-casru": "1" },
       cookies: { casru_session_8123: "synthetic" },
       payload: {
         mode: "search",
@@ -290,7 +295,7 @@ it("ZIPの成功応答とJSONの失敗応答はHTTPとOpenAPIで異なる媒体�
   const request = {
     method: "POST" as const,
     url: "/api/exports",
-    headers: { host: "127.0.0.1:8123", "x-casru": "1" },
+    headers: { host: "127.0.0.1:8123", "x-casru-export": "1", "x-casru": "1" },
     cookies: { casru_session_8123: "synthetic" },
     payload: {
       mode: "search",
@@ -300,6 +305,11 @@ it("ZIPの成功応答とJSONの失敗応答はHTTPとOpenAPIで異なる媒体�
   };
   try {
     await app.ready();
+    const refused = await app.inject({
+      ...request,
+      headers: { host: "127.0.0.1:8123", "x-casru": "1" },
+    });
+    expect(refused.statusCode).toBe(400);
     for (const [code, status] of [
       [undefined, 200],
       ["invalid_condition", 422],

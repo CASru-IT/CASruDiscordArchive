@@ -4,6 +4,22 @@ CASるのDiscordサーバーにあるメッセージを保存し、管理者が�
 
 ## 配布版の利用
 
+**v0.1.0** は Docker Desktop（Linux コンテナ）または Linux の Docker Engine と Compose を起動し、以下のどちらかを実行します。初回は許可済みの Discord サーバー ID、管理パスワード（16〜256文字）、Bot トークンを順に入力します。次回も同じコマンドで起動できます。
+
+Mac・Linux のターミナル
+
+```sh
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/CASru-IT/CASruDiscordArchive/main/install/mac.sh)"
+```
+
+Windows の PowerShell
+
+```powershell
+irm https://raw.githubusercontent.com/CASru-IT/CASruDiscordArchive/main/install/windows.ps1 | iex
+```
+
+このコマンドはリポジトリの [シェルスクリプト](install/mac.sh) または [PowerShell スクリプト](install/windows.ps1) を実行します。[管理画面](http://127.0.0.1:4100)と[導入条件・設定の訂正方法](docs/operations/release.md#docker-compose-で導入)を確認してください。
+
 Windows・Mac・Linux では [Docker Compose で導入](docs/operations/release.md#docker-compose-で導入)できます。管理画面から更新する場合は [Ubuntu の更新サービス付き導入](docs/operations/release.md#初回導入)を使います。いずれもリポジトリのクローンは不要です。
 
 ## 開発環境の確認

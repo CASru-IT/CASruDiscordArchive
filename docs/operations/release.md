@@ -27,6 +27,8 @@
 
 ## Docker Compose で導入
 
+v0.1.0 の新規導入は [README の一行コマンド](../../README.md#配布版の利用)で下の手順1〜3をまとめて実行できる。初回公開後に追加した [v0.1.0 専用定義](../../install/v0.1.0/compose.json) の SHA-256 を検証し、初期設定が成功したらホームディレクトリの `casru-v0.1.0` に `compose.json` を保存する。再実行時には同じ定義を検証して起動だけ行う。Mac と Windows では起動後にブラウザが開く。手動で停止や訂正を行うときは `cd ~/casru-v0.1.0` で移動する。既に別の場所で導入済みなら、元の設定ファイルで操作する。
+
 Windows と Mac は Docker Desktop を起動する。Windows は Linux コンテナを選び、PowerShell を使う。Linux は Docker Engine と Compose を使う。確認環境は Engine 29.10.2、Compose v2.40.3。名前付きボリュームのサブディレクトリをマウントできる環境が必要。ホストの Node.js、systemd、Docker ソケットの共有は不要。
 
 1. [配布ページ](https://github.com/CASru-IT/CASruDiscordArchive/releases)から対象版の `compose.json` を専用フォルダに保存し、そこでターミナルを開く。v0.1.0 の公開時にはこのファイルは付属していない。別途生成した v0.1.0 用ファイルを使う場合、Apple Silicon では amd64 エミュレーションが必要。以降のマルチアーキテクチャ版は Linux amd64 と arm64 を自動選択する。

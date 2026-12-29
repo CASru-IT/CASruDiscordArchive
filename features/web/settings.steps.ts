@@ -95,3 +95,9 @@ Then("告知文をコピーでき、コピーが拒否されたポリシーは�
   await policy.selectText();
   expect(await policy.inputValue()).toContain("問い合わせ");
 });
+
+Given("検出済みのサーバーがない状態で開き直す", async ({ page }) => {
+  await page.route("**/api/guilds", (route) => route.fulfill({ json: [] }));
+  await page.reload();
+  await expect(page.getByText("検出済みのサーバーがありません")).toBeVisible();
+});

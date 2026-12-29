@@ -131,8 +131,9 @@ if (run.check) {
   } else if (!roots.length) {
     if (plan.tools === "all" || !plan.tools.length) throw Error("ツール試験がありません");
     pnpm("exec", "biome", "check", ...plan.tools);
-    pnpm("exec", "turbo", "run", "build", "--filter={./packages/*}");
-    pnpm("exec", "tsc", "-p", "tools");
+    // The tool tests import search and its dependencies. Integration scripts need API/Bot too.
+    pnpm("exec", "turbo", "run", "build", "--filter=@casru/search");
+    pnpm("exec", "tsc", "-p", "tools/tsconfig.tests.json");
     pnpm("test:tools", ...plan.tools);
   } else {
     const filters = roots.map((dir) => `--filter={./${dir}}`);

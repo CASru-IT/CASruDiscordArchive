@@ -927,3 +927,27 @@ it("日本語から日付や場所を補完し、指定済みの並び順を重�
   nav.updateDraft({ query: 'semantic:"予算"' });
   expect(await nav.submit()).toBe(true);
 });
+
+it("移動後の新規検索は移動先を使い、ID表記に似た名前も選択した場所に限定する", async () => {
+  const { createSearchNavigation } = await loadNavigation();
+  const search = vi
+    .fn()
+    .mockResolvedValue({ status: "ok", hits: [], nextCursor: null, indexLag: false });
+  const nav = createSearchNavigation({
+    guilds,
+    current: { guildId: "1", nodeId: "11" },
+    gateway: { search },
+  });
+  nav.updateDraft({ query: "会議" });
+  await nav.submit();
+  nav.setCurrentLocation("2", "21");
+  expect(nav.snapshot().draft.roots).toBeNull();
+  nav.updateDraft({ query: "予算" });
+  await nav.submit();
+  expect(nav.snapshot().exportScope?.places).toEqual([{ guildId: "2", channelId: "21" }]);
+  nav.setGuilds(guilds.map((g) => (g.id === "2" ? { ...g, name: "#1/11" } : g)));
+  nav.openCandidates("in:#1");
+  nav.selectCandidate();
+  await nav.submit();
+  expect(nav.snapshot().exportScope?.places).toEqual([{ guildId: "2", channelId: "21" }]);
+});

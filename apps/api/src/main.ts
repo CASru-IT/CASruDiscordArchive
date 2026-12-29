@@ -66,7 +66,8 @@ const vectors: import("./vector-search.js").Vectors = {
   ...vectorStore(db),
   guilds: () => listGuilds(db),
   model: configuredGeneration(),
-  scores: (space, query, ids, deadline) => vectorScores(searchUrl, space, query, ids, deadline),
+  scores: (space, query, ids, deadline, signal) =>
+    vectorScores(searchUrl, space, query, ids, deadline, signal),
 };
 const zipper = createZipper();
 const exportPort: ExportPort = {

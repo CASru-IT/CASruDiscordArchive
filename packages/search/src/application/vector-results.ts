@@ -22,7 +22,7 @@ export type VectorPorts = {
   erasureCount(): Promise<bigint>;
   guilds(): Promise<Guild[]>;
   model: {
-    query(kind: Kind, text: string): Promise<number[]>;
+    query(kind: Kind, text: string, signal?: AbortSignal): Promise<number[]>;
     profile(kind: Kind): string;
     dimensions(kind: Kind): number;
   };
@@ -38,6 +38,7 @@ export type VectorPorts = {
     vector: number[],
     ids: string[],
     deadline: number,
+    signal?: AbortSignal,
   ): Promise<Map<string, number>>;
 };
 export type VectorHit = {
@@ -159,7 +160,11 @@ function ordered(chosen: Ranked[], order: VectorCriteria["order"]) {
     hits.sort((a, b) => (order === "oldest" ? 1 : -1) * (a.at.getTime() - b.at.getTime()));
   return hits;
 }
-export async function vectorResults(ports: VectorPorts, criteria: VectorCriteria): Promise<Result> {
+export async function vectorResults(
+  ports: VectorPorts,
+  criteria: VectorCriteria,
+  signal?: AbortSignal,
+): Promise<Result> {
   const { kind, scope, limit = 20, order = "relevance" } = criteria;
   if (
     !["conversation", "image"].includes(kind) ||
@@ -185,19 +190,23 @@ export async function vectorResults(ports: VectorPorts, criteria: VectorCriteria
         reason: unknown.length ? "unknown" : "empty",
         unknown,
       };
+    signal?.throwIfAborted();
     const model = ports.model;
     const space = { kind, profile: model.profile(kind), dimensions: model.dimensions(kind) };
-    const query = await model.query(kind, criteria.text);
+    const query = await model.query(kind, criteria.text, signal);
     const chosen: Ranked[] = [];
     const deadline = Date.now() + 30000;
     const locations = new Map<string, SearchPlace>();
     for (const place of places) {
+      signal?.throwIfAborted();
       for (const id of await ports.candidateIds(place, space)) locations.set(id, place);
       if (Date.now() > deadline) return { ok: false, code: "timeout" };
     }
     const ids = [...locations.keys()];
     if (!ids.length) return { ok: true, hits: [] };
-    const scores = await ports.scores(space, query, ids, deadline);
+    signal?.throwIfAborted();
+    const scores = await ports.scores(space, query, ids, deadline, signal);
+    signal?.throwIfAborted();
     // Verify missing scores first. A live but unscored generation makes the ranking unknown.
     const scoreOf = (id: string) => {
       const value = scores.get(id);
@@ -218,6 +227,7 @@ export async function vectorResults(ports: VectorPorts, criteria: VectorCriteria
         groups.set(place, subset);
       }
       for (const [place, subset] of groups) {
+        signal?.throwIfAborted();
         if (Date.now() > deadline) return { ok: false, code: "timeout" };
         const primary =
           chosen.length === limit
@@ -246,6 +256,7 @@ export async function vectorResults(ports: VectorPorts, criteria: VectorCriteria
       if (Date.now() > deadline) return { ok: false, code: "timeout" };
       if (kind === "image" && chosen.length === limit) break;
     }
+    signal?.throwIfAborted();
     if ((await ports.erasureCount()) !== before) return { ok: false, code: "unavailable" };
     return { ok: true, hits: ordered(chosen, order) };
   } catch (e) {

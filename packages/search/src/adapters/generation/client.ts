@@ -89,12 +89,12 @@ function checkText(inputs: string[]) {
 }
 
 export function generation(config: GenerationConfig, request: typeof fetch = fetch) {
-  async function embed(purpose: Embedding, input: string | string[] | Photo) {
+  async function embed(purpose: Embedding, input: string | string[] | Photo, signal?: AbortSignal) {
     const target = resolve(config, purpose);
     const text = typeof input === "string" || Array.isArray(input);
     if (text) checkText(typeof input === "string" ? [input] : input);
     const body = text ? { input } : { messages: [{ role: "user", content: [picture(input)] }] };
-    const result = object(await post(request, target, "embeddings", body));
+    const result = object(await post(request, target, "embeddings", body, signal));
     return vectors(result.data, Array.isArray(input) ? input.length : 1, Number(target.dimensions));
   }
   return {
@@ -115,8 +115,8 @@ export function generation(config: GenerationConfig, request: typeof fetch = fet
     async image(photo: Photo) {
       return (await embed("image", photo))[0] as number[];
     },
-    async query(purpose: Embedding, input: string) {
-      return (await embed(purpose, input))[0] as number[];
+    async query(purpose: Embedding, input: string, signal?: AbortSignal) {
+      return (await embed(purpose, input, signal))[0] as number[];
     },
     async caption(photo: Photo) {
       const target = resolve(config, "caption");

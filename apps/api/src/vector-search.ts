@@ -24,15 +24,18 @@ export async function vectorPage(
   condition: unknown,
   cursor?: string | null,
   exportPlaces?: CapturePlace[],
+  signal?: AbortSignal,
 ) {
   if (!ports) return unavailable;
   if (cursor != null && !/^(20|40|60|80)\.[a-f0-9]{64}$/.test(cursor)) return invalid;
   try {
+    signal?.throwIfAborted();
     const guilds = await ports.guilds();
     const { places } = searchScope(guilds, scope.selection, {
       includeThreads: scope.includeThreads,
     });
     if (exportPlaces && JSON.stringify(places) !== JSON.stringify(exportPlaces)) return unavailable;
+    signal?.throwIfAborted();
     const indexPending = await ports.pending(places, options.kind);
     const result = await vectorResults(
       { ...ports, guilds: async () => guilds },
@@ -41,16 +44,22 @@ export async function vectorPage(
         scope,
         ...(condition == null ? {} : { condition: condition as SearchCondition }),
       },
+      signal,
     );
     if (!result.ok) return result.code === "invalid_query" ? unavailable : result;
     const signature = createHash("sha256")
       .update(
-        JSON.stringify([
-          scope,
-          options,
-          condition,
-          result.hits.map((h) => [h.id, h.posts.map((p) => p.id)]),
-        ]),
+        JSON.stringify(
+          [scope, options, condition, result.hits.map((h) => [h.id, h.posts.map((p) => p.id)])],
+          (_, v) =>
+            v && typeof v === "object" && !Array.isArray(v)
+              ? Object.fromEntries(
+                  Object.keys(v)
+                    .sort()
+                    .map((k) => [k, v[k]]),
+                )
+              : v,
+        ),
       )
       .digest("hex");
     if (cursor && !cursor.endsWith(signature)) return { ok: false, code: "expired" } as const;

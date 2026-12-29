@@ -45,7 +45,7 @@ export function createExportService({
               ...(input.includeThreads === undefined
                 ? {}
                 : { includeThreads: input.includeThreads }),
-              search: async (places: CapturePlace[]) => {
+              search: async (places: CapturePlace[], signal?: AbortSignal) => {
                 if (!input.vector) throw Error();
                 const result = await vectorPage(
                   vectors,
@@ -54,6 +54,7 @@ export function createExportService({
                   input.condition,
                   null,
                   places,
+                  signal,
                 );
                 if (!result.ok) throw new SearchExportFailure(result);
                 async function* ids() {

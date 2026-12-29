@@ -8,7 +8,7 @@ type Attachment = Revision["attachments"][number];
 export type ConfirmedSearch = {
   selection: Selection[];
   condition: unknown;
-  vector?: import("../search/query").VectorOptions;
+  vector?: import("../search/query.js").VectorOptions;
   places: CapturePlace[];
   includeThreads: boolean;
   includeHistory: boolean;

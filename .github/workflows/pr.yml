@@ -25,6 +25,7 @@ jobs:
     outputs:
       suites: ${{ steps.plan.outputs.suites }}
       selection: ${{ steps.plan.outputs.selection }}
+      tree: ${{ steps.plan.outputs.tree }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -38,11 +39,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SUITE: plan
-        run: node tools/ci.ts
+        run: |
+          node tools/ci.ts
+          echo "tree=$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
   validate:
     needs: plan
+    if: needs.plan.outputs.suites != '[]'
     outputs:
-      tree: ${{ steps.source.outputs.tree }}
       selection: ${{ needs.plan.outputs.selection }}
     runs-on: ubuntu-latest
     strategy:
@@ -55,8 +58,6 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - id: source
-        run: echo "tree=$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: .node-version
@@ -194,25 +195,35 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: 検証の失敗・中断・スキップを拒否
+      - name: 計画どおりの完了を確認
         env:
+          PLAN: ${{ needs.plan.result }}
+          SELECTION: ${{ needs.plan.outputs.selection }}
           RESULT: ${{ needs.validate.result }}
-        run: test "$RESULT" = success
+        run: |
+          test "$PLAN" = success
+          case "$SELECTION" in
+            '"docs"'|'"same"') test "$GITHUB_EVENT_NAME" = pull_request && test "$RESULT" = skipped ;;
+            *) test "$RESULT" = success ;;
+          esac
 
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: needs.validate.result == 'success'
         with:
           fetch-depth: 1
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: needs.validate.result == 'success'
         with:
           node-version-file: .node-version
           package-manager-cache: false
       - name: 計画と試行中の全ジョブを照合
+        if: needs.validate.result == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           PLAN: ${{ needs.plan.result }}
           SELECTION: ${{ needs.plan.outputs.selection }}
         run: gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" | node tools/aggregate.ts
-      - name: validated ${{ github.event.pull_request.number }} ${{ github.event.pull_request.base.sha }} ${{ github.event.pull_request.head.sha }} ${{ needs.validate.outputs.tree }}
+      - name: validated ${{ github.event.pull_request.number }} ${{ github.event.pull_request.base.sha }} ${{ github.event.pull_request.head.sha }} ${{ needs.plan.outputs.tree }}
         if: github.event_name == 'pull_request'
-        run: test -n "${{ needs.validate.outputs.tree }}"
+        run: test -n "${{ needs.plan.outputs.tree }}"

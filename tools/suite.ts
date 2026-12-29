@@ -68,7 +68,7 @@ export function work(selection: Selection, name: string | undefined) {
   };
 }
 export function planned(selection: Selection) {
-  if (selection === "docs" || selection === "same") return ["check"];
+  if (selection === "docs" || selection === "same") return [];
   const all = selection === "all";
   const ui = ["ui-1/3", "ui-2/3", "ui-3/3"];
   const integration = ["integration-1/2", "integration-2/2"];

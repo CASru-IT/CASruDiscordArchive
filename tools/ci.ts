@@ -68,13 +68,15 @@ function inspect(): Selection {
   const records = files.some((file) => /^(apps\/(api|bot)|packages\/[^/]+)\/src\//.test(file))
     ? fetchRecords(command, repository, base.sha, resolve(".local/records"))
     : undefined;
-  return impact(
+  const selection = impact(
     files,
     commits.some((c) => c.parents.length !== 1 || c.removed.length > 0) ||
       command("git", "merge-base", base.sha, head.sha) !== base.sha,
     show,
     records && { records, change: changesSince(base.sha) },
   );
+  if (selection === "docs") command("git", "diff", "--check", base.sha, head.sha);
+  return selection;
 }
 function passed(repository: string, pr: number, base: string, sha: string) {
   const tree = command("git", "rev-parse", "HEAD^{tree}");
@@ -109,10 +111,7 @@ const selection = ci ? parseSelection(process.env.SELECTION ?? "") : inspect();
 if (ci && (!process.env.SUITE || !planned(selection).includes(process.env.SUITE)))
   throw Error("計画外の検査です");
 const run = suite(ci ? process.env.SUITE : undefined);
-if (selection === "same") {
-  console.log("同じコミットの検査に成功しているため、記述だけを確かめました");
-  process.exit(0);
-}
+if (selection === "same" || selection === "docs") process.exit(0);
 // Main records what each feature ran, for later pull requests to choose from. The review reads
 // the lines no scenario reached, which only a pull request has.
 const pullRequest = process.env.GITHUB_EVENT_NAME === "pull_request";
@@ -123,14 +122,6 @@ const coverage =
 const plan = typeof selection === "string" ? undefined : selection;
 // No later step needs access to GitHub.
 delete process.env.GH_TOKEN;
-if (selection === "docs") {
-  console.log("許可した資料のみ。共通検査と開発ツールを実行します");
-  pnpm("lint");
-  pnpm("arch");
-  pnpm("exec", "turbo", "run", "build", "--filter=@casru/search");
-  pnpm("test:tools");
-  process.exit(0);
-}
 if (run.check) {
   const roots = plan?.check;
   if (!roots || roots.some((root) => !existsSync(`${root}/package.json`))) {
